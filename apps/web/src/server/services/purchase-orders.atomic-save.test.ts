@@ -46,9 +46,13 @@ vi.mock('./integration-events', () => ({ dispatchEvent: vi.fn(async () => undefi
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 vi.mock('./lib/inventory-list-cache', () => ({ invalidateInventoryListAfterWrite: invalidate }));
 vi.mock('./notifications', () => ({ createNotification: vi.fn(async () => 'n') }));
+// The keep-check reads the organization's lines as the service role: the
+// failing-save stubs hand it their own stub.
+const keepCheckAdmin = vi.hoisted(() => ({ client: undefined as unknown }));
 vi.mock('@/lib/supabase/admin', () => ({
   // The update notice's recipient lookup: no members, no overrides.
   createAdminClient: () =>
+    keepCheckAdmin.client ??
     makeSupabaseStub({
       'organization_members.select': { data: [], error: null },
       'role_permission_overrides.select': { data: [], error: null },
@@ -96,6 +100,7 @@ const DRAFT_PO = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  keepCheckAdmin.client = undefined;
   let n = 0;
   invCreate.mockImplementation(async () => ({ id: `custom-${++n}` }));
 });
@@ -155,7 +160,7 @@ function failingSaveStub(
   saveError: { code?: string; hint?: string; message: string },
   opts: { keepLines?: Array<Record<string, unknown>>; extra?: Record<string, unknown> } = {},
 ) {
-  return makeSupabaseStub({
+  const stub = makeSupabaseStub({
     'purchase_orders.select': { data: DRAFT_PO, error: null },
     'rpc:next_po_number': { data: 'PO-NEW', error: null },
     'rpc:save_purchase_order_draft': { data: null, error: saveError },
@@ -175,6 +180,8 @@ function failingSaveStub(
     }),
     ...(opts.extra ?? {}),
   });
+  keepCheckAdmin.client = stub.client;
+  return stub;
 }
 
 describe('create() — one transaction', () => {

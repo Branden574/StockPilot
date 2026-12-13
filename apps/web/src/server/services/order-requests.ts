@@ -3829,8 +3829,12 @@ export class OrderRequestsService {
       ));
     } else if (!result.changed) schedule = 'unchanged';
     else if (result.eventUpdated) schedule = 'moved';
-    else if (result.eventId !== null) schedule = 'left_closed';
-    else schedule = 'none_yet';
+    else if (result.eventId !== null) {
+      // An open entry the database left alone belongs to a warehouse the member
+      // may not write: the order moved, the entry did not (a closed entry is
+      // left as it was).
+      schedule = result.eventStatus && OPEN_EVENT_STATUSES.includes(result.eventStatus) ? 'not_moved' : 'left_closed';
+    } else schedule = 'none_yet';
 
     if (result.changed) {
       await audit(

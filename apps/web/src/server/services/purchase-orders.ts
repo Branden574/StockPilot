@@ -1849,11 +1849,12 @@ export class PurchaseOrdersService {
     // non-cancelled PO (a cancelled PO is excluded — and such an item may yet
     // receive stock + auto-unarchive there).
     //
-    // A LEFT embed, and a line whose PO the caller cannot read keeps its item.
-    // Purchase orders are read by purchase_orders_select alone (the read
-    // permission and, below manager, the warehouse scope), while their lines
-    // stay readable to every member, so such a line comes back with no PO and
-    // still counts as "on a live PO".
+    // A LEFT embed, and a line whose PO the keep-check cannot read keeps its
+    // item (fail closed). Purchase orders and their lines are both read by the
+    // member's own warehouses, so this one read, which must see EVERY line of
+    // the organization to know whether another warehouse's live PO still
+    // expects an item, runs as the service role, scoped by organization_id
+    // below. It only decides what NOT to archive.
     //
     // Batched AND paged: an unpaged read was cut at 1000 lines with no
     // error, and a dropped line that would have said "keep" archived an item
@@ -1864,7 +1865,7 @@ export class PurchaseOrdersService {
       poLines = await fetchAllRowsByIds<Record<string, unknown>>(
         candIds,
         (batch) => (from, to) =>
-          ctx.supabase
+          createAdminClient()
             .from('purchase_order_items')
             .select('item_id, quantity_received, po:purchase_orders(status)')
             .eq('organization_id', ctx.organizationId) // defense-in-depth: keep the keep-check single-org

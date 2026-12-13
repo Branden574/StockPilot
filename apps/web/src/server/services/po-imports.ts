@@ -2881,16 +2881,17 @@ export class PoImportsService {
 
       // Keep any item still referenced by a non-cancelled PO (it may yet receive
       // stock there). The just-cancelled import has no PO, so nothing to exclude
-      // on that account. A LEFT embed, and a line whose PO the caller cannot
-      // read keeps its item: purchase orders are read by purchase_orders_select
-      // alone (the read permission and, below manager, the warehouse scope),
-      // while their lines stay readable, so such a line comes back with no PO.
+      // on that account. A LEFT embed, and a line whose PO the keep-check
+      // cannot read keeps its item (fail closed). This read must see EVERY line
+      // of the organization (the member's own warehouse scope would hide another
+      // warehouse's live PO), so it runs as the service role, scoped by
+      // organization_id below, and only decides what NOT to archive.
       let poLines: Array<Record<string, unknown>>;
       try {
         poLines = await fetchAllRowsByIds<Record<string, unknown>>(
           cand.map((c) => c.id),
           (batch) => (from, to) =>
-            ctx.supabase
+            createAdminClient()
               .from('purchase_order_items')
               .select('item_id, po:purchase_orders(status)')
               .eq('organization_id', ctx.organizationId) // defense-in-depth: keep the keep-check single-org

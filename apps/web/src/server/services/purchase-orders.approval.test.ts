@@ -259,6 +259,12 @@ describe('PurchaseOrdersService.updateStatus — cancel cleans up auto-created i
     /** Rows the purchase_order_items lookup returns (item_id, quantity_received, po.status). */
     poLines?: Array<Record<string, unknown>>;
   }) {
+    // The keep-check reads the organization's lines as the service role.
+    admin = makeSupabaseStub({
+      'rpc:publish_outbox': { data: 'evt-1', error: null },
+      'purchase_order_items.select': { data: opts.poLines ?? [], error: null },
+    });
+    adminHolder.client = admin.client;
     return makeSupabaseStub({
       'purchase_orders.select': {
         data: { id: 'po-1', po_number: 'PO-1', status: 'ordered', total: 0, destination: null },

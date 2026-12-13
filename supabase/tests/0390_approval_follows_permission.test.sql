@@ -1,4 +1,5 @@
 -- supabase/tests/0390_approval_follows_permission.test.sql
+-- Re-pinned by 0561: R10 and R11 take 0561's three additions out of revise_order_needed_by first (0561's test G2 proves that gives this body), so their values are unchanged.
 -- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved. The values R8 and R11 derive from that body (bc2c551e; b6721af2) moved with it.
 -- That body gained one block, after the update that rewinds the order, that leaves the order with no
 -- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
@@ -409,7 +410,27 @@ select is(
   '2358dd33a5230f3719bb9d72c52f01fb|124e8503e55787e96d0a98797c47b0e2',
   'R9: resume_fulfillment has 0390''s body (md5 2e2d5aab), and putting the role term back gives production''s pre-0390 body exactly (e0f2ae5d): the gate is the only change');
 select is(
-  (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_org, ''orders:approve'')',
+  (select md5(replace(replace(replace(p.prosrc,
+    E'  v_event_wh      uuid;\n', ''),
+    E'e.details, e.warehouse_id\n    into v_event_id, v_event_status, v_event_details, v_event_wh\n', E'e.details\n    into v_event_id, v_event_status, v_event_details\n'),
+    $r$  -- The event moves only when the caller may write the event's own warehouse
+  -- (an event with no warehouse belongs to the whole organization). Otherwise
+  -- the order's date still changes and the event is left as it is.
+  if v_event_id is not null and v_event_status in ('scheduled', 'in_progress')
+     and (v_event_wh is null or public.user_can_access_warehouse(v_uid, v_event_wh, 'write')) then
+$r$,
+    $r$  if v_event_id is not null and v_event_status in ('scheduled', 'in_progress') then
+$r$)) || '|' || md5(replace(replace(replace(replace(p.prosrc,
+    E'  v_event_wh      uuid;\n', ''),
+    E'e.details, e.warehouse_id\n    into v_event_id, v_event_status, v_event_details, v_event_wh\n', E'e.details\n    into v_event_id, v_event_status, v_event_details\n'),
+    $r$  -- The event moves only when the caller may write the event's own warehouse
+  -- (an event with no warehouse belongs to the whole organization). Otherwise
+  -- the order's date still changes and the event is left as it is.
+  if v_event_id is not null and v_event_status in ('scheduled', 'in_progress')
+     and (v_event_wh is null or public.user_can_access_warehouse(v_uid, v_event_wh, 'write')) then
+$r$,
+    $r$  if v_event_id is not null and v_event_status in ('scheduled', 'in_progress') then
+$r$), 'public.has_permission(v_org, ''orders:approve'')',
                                               E'public.has_org_role(v_org, ''manager'')\n          or public.has_permission(v_org, ''orders:approve'')'))
      from pg_proc p where p.oid = to_regprocedure('public.revise_order_needed_by(uuid, timestamptz, timestamptz, text, text)')),
   'dd11c6a10d4ec6fe3543e86680130347|c2ce20a076301c95b2b9ef968db1b206',
@@ -452,7 +473,17 @@ select is(
                                   E'public.has_org_role(v_req.organization_id, ''manager'')\n          or public.has_permission(v_req.organization_id, ''orders:approve'')')) as m
     from pg_proc p where p.oid = to_regprocedure('public.resume_fulfillment(uuid)')
   union all
-  select 'revise_order_needed_by' as fn, md5(replace(pg_get_functiondef(p.oid), 'public.has_permission(v_org, ''orders:approve'')',
+  select 'revise_order_needed_by' as fn, md5(replace(replace(replace(replace(pg_get_functiondef(p.oid),
+    E'  v_event_wh      uuid;\n', ''),
+    E'e.details, e.warehouse_id\n    into v_event_id, v_event_status, v_event_details, v_event_wh\n', E'e.details\n    into v_event_id, v_event_status, v_event_details\n'),
+    $r$  -- The event moves only when the caller may write the event's own warehouse
+  -- (an event with no warehouse belongs to the whole organization). Otherwise
+  -- the order's date still changes and the event is left as it is.
+  if v_event_id is not null and v_event_status in ('scheduled', 'in_progress')
+     and (v_event_wh is null or public.user_can_access_warehouse(v_uid, v_event_wh, 'write')) then
+$r$,
+    $r$  if v_event_id is not null and v_event_status in ('scheduled', 'in_progress') then
+$r$), 'public.has_permission(v_org, ''orders:approve'')',
                                   E'public.has_org_role(v_org, ''manager'')\n          or public.has_permission(v_org, ''orders:approve'')')) as m
     from pg_proc p where p.oid = to_regprocedure('public.revise_order_needed_by(uuid, timestamptz, timestamptz, text, text)')) d),
   -- Re-pinned by 0416 (was approve_order_request=a133a783f3d4c2257e9979cb5ec90683,
