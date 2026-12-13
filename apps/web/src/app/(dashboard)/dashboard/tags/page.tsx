@@ -23,8 +23,9 @@ export const metadata: Metadata = { title: 'Tags' };
 const PAGE = 'mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7';
 
 export default async function TagsPage() {
-  // Tags has no dedicated permission — ride on items:update as the
-  // closest writer perm so viewers don't see the manager UI.
+  // The page opens for items:update (the permission that applies tags to
+  // items); creating, renaming and deleting a tag ask categories:manage, so
+  // New tag, Edit and Delete show only to holders of it (canManage).
   const ctx = await requireOrgContext();
   if (!can(ctx, 'items:update')) {
     redirect('/dashboard');
@@ -47,6 +48,7 @@ export default async function TagsPage() {
     <div className={PAGE} data-glass-page="ops" data-glass-view="tags">
       <TagsManager
         title={title}
+        canManage={can(ctx, 'categories:manage')}
         initial={rows.map((r) => ({
           id: r.id,
           name: r.name,

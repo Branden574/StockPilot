@@ -7,7 +7,16 @@ import { audit } from '@/server/services/audit';
 import { ServiceError, withContext } from '@/server/services/context';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 
-import { can, err, ok, planAllowsAutoReorder, type ActionResult, type OrgBillingState } from '@stockpilot/core';
+import {
+  ADMIN_ONLY_SETTING_COPY,
+  can,
+  canEditAdminOnlySetting,
+  err,
+  ok,
+  planAllowsAutoReorder,
+  type ActionResult,
+  type OrgBillingState,
+} from '@stockpilot/core';
 
 // ---------------------------------------------------------------------------
 // Per-org automatic-reordering settings, stored in the `purchase_orders`
@@ -47,6 +56,10 @@ export async function setAutoReorderSettingsAction(
     }
     if (!can(ctx, 'purchase_orders:manage')) {
       return err('forbidden', 'You do not have permission to manage purchase orders.');
+    }
+    // The module row's settings are written by owners and admins only.
+    if (!canEditAdminOnlySetting(ctx, 'purchase_orders:manage')) {
+      return err('forbidden', ADMIN_ONLY_SETTING_COPY);
     }
     if (!ctx.enabledModules.has('purchase_orders')) {
       return err('forbidden', 'Purchase Orders is not enabled for this organization.');
