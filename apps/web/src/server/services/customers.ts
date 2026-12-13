@@ -680,24 +680,14 @@ export class CustomersService {
           type: linkType,
           next: '/portal',
           userId: authUserId,
+          // The link names the customer it is for (docket S84): the id read
+          // above inside the caller's organization.
+          portalCustomerId: (customer as { id: string }).id,
         })
       : null;
     if (!hashedToken || !authUserId || !confirmUrl) {
       throw new ServiceError('internal_error', 'Invite link was empty.');
     }
-
-    const { error: mapErr } = await this.ctx.supabase
-      .from('customer_users')
-      .upsert(
-        {
-          customer_id: customerId,
-          user_id: authUserId,
-          email: normalized,
-          invited_by: this.ctx.userId,
-        },
-        { onConflict: 'customer_id,user_id' },
-      );
-    if (mapErr) throw new ServiceError('internal_error', mapErr.message);
 
     // Sender identity for the external es portal-invite: the portal
     // belongs to THIS org (the supplier), so the email is branded
@@ -737,6 +727,23 @@ export class CustomersService {
     // (Also fixes the old `if (!sent)` check — sendEmail returns an object,
     // so failures previously never threw.)
     if (!sent.ok) throw new ServiceError('internal_error', 'The invite email could not be sent.');
+
+    // The mapping is written only now, after the provider accepted the email,
+    // and by the server's own client (docket S84): a row is made only for an
+    // account this workspace just invited, and no pending row is left behind
+    // when no email went out. The customer was read in the caller's
+    // organization above, and `customer.id` is what the write names. The
+    // member's token holds no INSERT or UPDATE on this table (0568).
+    const { error: mapErr } = await admin.from('customer_users').upsert(
+      {
+        customer_id: (customer as { id: string }).id,
+        user_id: authUserId,
+        email: normalized,
+        invited_by: this.ctx.userId,
+      },
+      { onConflict: 'customer_id,user_id' },
+    );
+    if (mapErr) throw new ServiceError('internal_error', mapErr.message);
 
     await audit(
       {

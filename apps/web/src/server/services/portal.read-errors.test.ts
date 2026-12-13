@@ -221,6 +221,7 @@ describe('resolvePortalContext: the organization read', () => {
       customerId: CUSTOMER,
       organizationId: ORG,
     });
-    expect(state.updates).toEqual(['customer_users']);
+    // Re-pinned by fix/portal-invite-opens-its-workspace-web: a visit opens the person's only mapping and stores no acceptance.
+    expect(state.updates).toEqual([]);
   });
 });
