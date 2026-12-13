@@ -2598,6 +2598,11 @@ WEB_TESTS=(
   # files carry the "Security invariant" marker.
   src/test/api-key-platform-pause.guard.test.ts
   src/app/api/cron/release-api-key-pauses/route.test.ts
+  # The gate canary: reads the stage word the Data API's pre-request
+  # function sets on a signed-out request and reports a word below the minimum.
+  # The cron secret fails closed.
+  src/server/security/gate-canary.test.ts
+  src/app/api/cron/gate-canary/route.test.ts
   src/lib/auth/access-predicate.test.ts
   src/lib/auth/account-status.test.ts
   src/server/services/context.mfa.test.ts
