@@ -193,6 +193,9 @@ drop function public.tg_customer_users_server_stamps()
   $p$
 $f$;
 
+-- Re-pinned by 0568: the privileges 0568 revokes are held again inside this test's own transaction (rolled back), so the stamp trigger is still proved for a member's write.
+grant insert, update on table public.customer_users to anon, authenticated;
+
 -- ── Fixtures (as the test superuser) ────────────────────────────────────────
 insert into auth.users (id, email, raw_user_meta_data) values
   (:oa,    'stamps-owner@test.local',   '{}'::jsonb),

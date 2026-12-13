@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(87);
+select plan(89);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3894,6 +3894,38 @@ select is(
 revoke truncate on table public.organizations from authenticated;
 revoke insert on table public.maintenance_request_attachments from anon;
 revoke execute on function public.report_top_movers(uuid, timestamptz, integer) from service_role;
+
+-- INV-54. A portal user row is written only by the server (S84, INV-C24,
+-- 0568): anon and authenticated hold no INSERT, no UPDATE and no column
+-- privilege of either kind on customer_users, PUBLIC holds nothing, and they
+-- keep SELECT and DELETE; service_role keeps INSERT, UPDATE, SELECT and DELETE.
+select is(
+  (select string_agg(r || ':' || has_table_privilege(r, 'public.customer_users', 'INSERT')::text
+                       || ':' || has_table_privilege(r, 'public.customer_users', 'UPDATE')::text
+                       || ':' || has_any_column_privilege(r, 'public.customer_users', 'INSERT')::text
+                       || ':' || has_any_column_privilege(r, 'public.customer_users', 'UPDATE')::text
+                       || ':' || has_table_privilege(r, 'public.customer_users', 'SELECT')::text
+                       || ':' || has_table_privilege(r, 'public.customer_users', 'DELETE')::text, ' ' order by r)
+     from unnest(array['anon', 'authenticated', 'service_role']) r)
+  || ' public:' || (select count(*) from pg_class c cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                     where c.oid = 'public.customer_users'::regclass and a.grantee = 0)::text,
+  'anon:false:false:false:false:true:true authenticated:false:false:false:false:true:true service_role:true:true:true:true:true:true public:0',
+  'INV-54: anon and authenticated hold no INSERT or UPDATE (table or column) on customer_users and keep SELECT and DELETE; service_role holds all four; PUBLIC holds nothing'
+);
+
+-- INV-54b. VACUITY + MUTATION CONTROL for INV-54: a planted INSERT grant to
+-- authenticated and a planted column UPDATE grant to anon are each seen. Each
+-- is undone at once.
+grant insert on table public.customer_users to authenticated;
+grant update (email) on table public.customer_users to anon;
+select is(
+  has_table_privilege('authenticated', 'public.customer_users', 'INSERT')::text
+    || '|' || has_any_column_privilege('anon', 'public.customer_users', 'UPDATE')::text,
+  'true|true',
+  'INV-54b control: a planted INSERT grant to authenticated and a planted column UPDATE grant to anon are each seen'
+);
+revoke insert on table public.customer_users from authenticated;
+revoke update (email) on table public.customer_users from anon;
 
 select * from finish();
 rollback;
