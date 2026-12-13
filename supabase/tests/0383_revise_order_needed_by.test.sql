@@ -892,6 +892,7 @@ select is(
   -- unchanged for the API roles.
   'tg_order_requests_insert_guard()|caf69f8a23d03b9bfa6ea87a9cf94077|false|{search_path=public}|postgres',
   'Z1: the frozen functions (fulfilment, holds, readiness facts, PO, guards, read helper) are the text, SECURITY DEFINER, search_path and owner F2-4 was proven against');
+-- Re-pinned by 0564: the six report bodies no longer carry the role test.
 select is(
   (select string_agg(k || '|' || v, E'\n' order by k) from (
     select 'ledger.*' as k, md5(string_agg(p.oid::regprocedure::text || '|' || md5(p.prosrc) || '|' || p.prosecdef || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_userbyid(p.proowner) || '|' || coalesce(p.proacl::text, ''), E'\n' order by p.oid::regprocedure::text)) || '|' || count(*) as v
@@ -917,7 +918,7 @@ select is(
       from pg_policy pol join pg_class c on c.oid = pol.polrelid
      where c.relnamespace = 'public'::regnamespace and c.relname in ('order_requests', 'schedule_events')
   ) g),
-  E'0380 report functions|13e9b93da345dd302ad93629ff2d1690|6\n'
+  E'0380 report functions|0769b2794fa982df036c92971016b3cc|6\n'
   '0381 photo functions|cf3324efe7b21cab2352568f0b600675|5\n'
   '0381 photo policies|7e259c299ec06a104c10121f80c143e7|8\n'
   '0382 book functions|860fa55515d74980ce1c1d0a4a6f3e18|6\n'

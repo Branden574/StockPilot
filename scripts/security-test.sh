@@ -1920,6 +1920,13 @@ PGTAP_TESTS=(
   # once its row is gone is pinned per kind of request. The lock footprint is
   # scripts/db-concurrency/0553_migration_lock_footprint.sh.
   supabase/tests/0553_retry_key_retention.test.sql
+
+  # Grants and rules nobody uses, part one (0564, docket S9): the six report
+  # functions answer a signed-in caller only, the API roles hold none of
+  # TRUNCATE, REFERENCES, TRIGGER or MAINTAIN (nor by default for new tables)
+  # and no INSERT on the maintenance photo table. The lock footprint is
+  # scripts/db-concurrency/0564_migration_lock_footprint.sh.
+  supabase/tests/0564_privileges_no_caller_uses.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

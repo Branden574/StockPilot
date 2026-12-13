@@ -138,9 +138,9 @@ select ok(not has_function_privilege('anon',
 select ok(has_function_privilege('authenticated',
   'public.report_movement_type_summary(uuid, timestamptz)', 'execute'),
   'report_movement_type_summary: authenticated has EXECUTE (0380: gated in its body, RLS applies)');
-select ok(has_function_privilege('service_role',
+select ok(not has_function_privilege('service_role',
   'public.report_movement_type_summary(uuid, timestamptz)', 'execute'),
-  'report_movement_type_summary: service_role has EXECUTE');
+  'report_movement_type_summary: service_role has no EXECUTE (0564)');
 
 -- report_top_movers(uuid, timestamptz, integer) ──────────────────────────────
 select has_function('public', 'report_top_movers',
@@ -157,9 +157,9 @@ select ok(not has_function_privilege('anon',
 select ok(has_function_privilege('authenticated',
   'public.report_top_movers(uuid, timestamptz, integer)', 'execute'),
   'report_top_movers: authenticated has EXECUTE (0380: gated in its body, RLS applies)');
-select ok(has_function_privilege('service_role',
+select ok(not has_function_privilege('service_role',
   'public.report_top_movers(uuid, timestamptz, integer)', 'execute'),
-  'report_top_movers: service_role has EXECUTE');
+  'report_top_movers: service_role has no EXECUTE (0564)');
 
 -- report_shrinkage_totals(uuid, timestamptz) ─────────────────────────────────
 select has_function('public', 'report_shrinkage_totals',
@@ -176,9 +176,9 @@ select ok(not has_function_privilege('anon',
 select ok(has_function_privilege('authenticated',
   'public.report_shrinkage_totals(uuid, timestamptz)', 'execute'),
   'report_shrinkage_totals: authenticated has EXECUTE (0380: gated in its body, RLS applies)');
-select ok(has_function_privilege('service_role',
+select ok(not has_function_privilege('service_role',
   'public.report_shrinkage_totals(uuid, timestamptz)', 'execute'),
-  'report_shrinkage_totals: service_role has EXECUTE');
+  'report_shrinkage_totals: service_role has no EXECUTE (0564)');
 
 -- report_item_out_movements(uuid, timestamptz) ───────────────────────────────
 select has_function('public', 'report_item_out_movements',
@@ -195,9 +195,9 @@ select ok(not has_function_privilege('anon',
 select ok(has_function_privilege('authenticated',
   'public.report_item_out_movements(uuid, timestamptz)', 'execute'),
   'report_item_out_movements: authenticated has EXECUTE (0380: gated in its body, RLS applies)');
-select ok(has_function_privilege('service_role',
+select ok(not has_function_privilege('service_role',
   'public.report_item_out_movements(uuid, timestamptz)', 'execute'),
-  'report_item_out_movements: service_role has EXECUTE');
+  'report_item_out_movements: service_role has no EXECUTE (0564)');
 
 -- report_bundle_activity(uuid, timestamptz) ──────────────────────────────────
 select has_function('public', 'report_bundle_activity',
@@ -214,9 +214,9 @@ select ok(not has_function_privilege('anon',
 select ok(has_function_privilege('authenticated',
   'public.report_bundle_activity(uuid, timestamptz)', 'execute'),
   'report_bundle_activity: authenticated has EXECUTE (0380: gated in its body, RLS applies)');
-select ok(has_function_privilege('service_role',
+select ok(not has_function_privilege('service_role',
   'public.report_bundle_activity(uuid, timestamptz)', 'execute'),
-  'report_bundle_activity: service_role has EXECUTE');
+  'report_bundle_activity: service_role has no EXECUTE (0564)');
 
 -- report_bundle_component_value(uuid, timestamptz) ───────────────────────────
 select has_function('public', 'report_bundle_component_value',
@@ -233,9 +233,9 @@ select ok(not has_function_privilege('anon',
 select ok(has_function_privilege('authenticated',
   'public.report_bundle_component_value(uuid, timestamptz)', 'execute'),
   'report_bundle_component_value: authenticated has EXECUTE (0380: gated in its body, RLS applies)');
-select ok(has_function_privilege('service_role',
+select ok(not has_function_privilege('service_role',
   'public.report_bundle_component_value(uuid, timestamptz)', 'execute'),
-  'report_bundle_component_value: service_role has EXECUTE');
+  'report_bundle_component_value: service_role has no EXECUTE (0564)');
 
 -- ═════════════════════════════════════════════════════════════════════════════
 -- LIVE PRIVILEGE PROBES (3) — representative function.
@@ -272,11 +272,11 @@ select case
 end;
 reset role;
 
-set local role to 'service_role';
-select lives_ok(
-  $$ select * from public.report_movement_type_summary('ac022500-0000-0000-0000-000000000001'::uuid, now() - interval '30 days') $$,
-  'service_role can execute report_movement_type_summary');
-reset role;
+-- Re-pinned by 0564: service_role holds no EXECUTE on the six (not called, so no permission error is raised in this session).
+select is(
+  has_function_privilege('service_role', 'public.report_movement_type_summary(uuid, timestamptz)', 'execute'),
+  false,
+  'service_role cannot execute report_movement_type_summary');
 
 -- ═════════════════════════════════════════════════════════════════════════════
 -- BEHAVIORAL (8) — hand-computed roll-ups; out-of-window excluded, org-scoped.
