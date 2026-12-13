@@ -2322,6 +2322,9 @@ PGTAP_TESTS=(
   # public.request_api_config_reload() (0615): asks the Data API to reload its
   # config; executable by the service role only.
   supabase/tests/0615_api_config_reload_on_detection.test.sql
+  # The Data API's request gate, stage all (0616): GET and HEAD are refused
+  # too, off the allowlist.
+  supabase/tests/0616_data_api_request_gate_all_verbs.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
