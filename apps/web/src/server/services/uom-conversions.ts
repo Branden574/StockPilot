@@ -5,6 +5,8 @@ import { ADMIN_LIST_LIMIT } from '@/lib/list-limit-copy';
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
 
+import { isManagerOrAbove } from '@stockpilot/core';
+
 import type {
   UpsertUomConversionInput,
   RoundingRule,
@@ -27,6 +29,13 @@ export interface UomConversionRow {
  *  unit conversions. Who may delete is unchanged. */
 export const UOM_CONVERSION_DELETE_MANAGERS_ONLY_COPY =
   'Only managers can delete unit conversions.';
+
+/** A save the row policy would refuse: it lets only managers and above write
+ *  unit conversions, while items:update, the permission asked first, is held
+ *  by staff too. Who may write is unchanged; the refusal is named up front
+ *  instead of read as a failed save. */
+export const UOM_CONVERSION_WRITE_MANAGERS_ONLY_COPY =
+  'Only managers and admins can change unit conversions.';
 
 export class UomConversionsService {
   constructor(private readonly ctx: ServiceContext) {}
@@ -93,6 +102,9 @@ export class UomConversionsService {
 
   async upsert(input: UpsertUomConversionInput) {
     assertPermission(this.ctx, 'items:update');
+    if (!isManagerOrAbove(this.ctx.role)) {
+      throw new ServiceError('forbidden', UOM_CONVERSION_WRITE_MANAGERS_ONLY_COPY);
+    }
 
     // U1 + U3: validate item ownership BEFORE the identity short-circuit
     // and before any DB write. Previously the identity-conversion error
