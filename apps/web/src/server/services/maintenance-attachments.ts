@@ -756,11 +756,10 @@ export class MaintenanceAttachmentsService {
     const width = clean.width ?? sniffed.width;
     const height = clean.height ?? sniffed.height;
 
-    // The row is written with the SERVICE ROLE (L40), so the attachments
-    // INSERT policy can later be dropped: through it a requester could insert
-    // a row straight into the table, naming an upload that skipped every check
-    // above. The service role skips that policy too, so this call restates
-    // what it enforced:
+    // The row is written with the SERVICE ROLE (L40): the table has no INSERT
+    // policy and no INSERT privilege for the API roles (0564, 0569), and a
+    // row's path must be its own request's folder (0569). The service role
+    // skips row level security, so this call restates what the policy asked:
     //   - uploaded_by = the caller: written from ctx below, never an input;
     //   - module on: assertModuleEnabled at the top of finalize;
     //   - kind allowed for the caller: validateKind ('resolution' needs

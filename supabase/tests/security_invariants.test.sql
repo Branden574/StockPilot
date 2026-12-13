@@ -3856,8 +3856,10 @@ select is(
 
 -- INV-53. The six report functions answer a signed-in caller only (S9, 0564):
 -- service_role, anon and PUBLIC hold no EXECUTE, and no body tests the calling
--- role. The maintenance photo table gives neither anon nor authenticated
--- INSERT.
+-- role. Attachment tables (0569): item_attachments keeps row level security
+-- with no policy, the maintenance photo table has no INSERT policy and no
+-- INSERT privilege for anon or authenticated, and its rows carry the path
+-- rule (validated).
 select is(
   (select count(*)::text from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname in
@@ -3870,11 +3872,17 @@ select is(
   (select count(*)::text from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname like 'report\_%' and has_function_privilege('authenticated', p.oid, 'execute'))
   || '|' ||
+  (select (relrowsecurity and not exists (select 1 from pg_policy where polrelid = c.oid))::text from pg_class c where c.oid = 'public.item_attachments'::regclass)
+  || '|' ||
+  (select count(*)::text from pg_policy where polrelid = 'public.maintenance_request_attachments'::regclass and polcmd in ('a', '*'))
+  || '|' ||
   (select (has_table_privilege('anon', 'public.maintenance_request_attachments', 'INSERT')
            or has_table_privilege('authenticated', 'public.maintenance_request_attachments', 'INSERT'))::text)
-,
-  '0|6|false',
-  'INV-53: the report functions are authenticated-only and name no role; the maintenance photo table has no INSERT privilege for the API roles'
+  || '|' ||
+  (select count(*)::text from pg_constraint where conrelid = 'public.maintenance_request_attachments'::regclass
+      and conname = 'maintenance_request_attachments_path_in_request_folder' and convalidated),
+  '0|6|true|0|false|1',
+  'INV-53: the report functions are authenticated-only and name no role; item_attachments has no policy; the maintenance photo table has no INSERT policy or privilege for the API roles and carries its validated path rule'
 );
 
 -- INV-53b. VACUITY + MUTATION CONTROL for INV-52 and INV-53: a planted

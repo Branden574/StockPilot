@@ -2189,7 +2189,7 @@ actually fire.
 - **Tested at**:
   [`0561_order_date_moves_only_events_the_member_may_write.test.sql`](../../supabase/tests/0561_order_date_moves_only_events_the_member_may_write.test.sql).
 
-### INV-C9 — API roles hold none of TRUNCATE, REFERENCES, TRIGGER and MAINTAIN; the report functions answer a signed-in caller only
+### INV-C9 — API roles hold none of TRUNCATE, REFERENCES, TRIGGER and MAINTAIN; the report functions and the attachment tables hold their rules
 
 - **Invariant**: no relation of `public` that the migration role owns gives
   `anon` or `authenticated` any of `TRUNCATE`, `REFERENCES`, `TRIGGER` or
@@ -2197,20 +2197,28 @@ actually fire.
   and database-wide) give neither role any of them, so a new table starts
   without them. The six `report_*` functions are executable by `authenticated`
   only (not `anon`, `PUBLIC` or `service_role`), and their bodies refuse a call
-  with no signed-in user whatever role makes it. `maintenance_request_attachments`
-  gives neither `anon` nor `authenticated` INSERT (its rows are written by the
-  server).
+  with no signed-in user whatever role makes it. `item_attachments` keeps row
+  level security with no policy and the `item-attachments` bucket is gone;
+  `maintenance_request_attachments` has no INSERT policy and gives neither
+  `anon` nor `authenticated` INSERT (its rows are written by the server), and
+  every row's `storage_path` is `{organization_id}/{maintenance_request_id}/
+  {uuid}.{jpg|jpeg|png|webp}` with a `thumbnail_path` that is empty or that
+  photo's own `{uuid}-thumb.webp` (a validated CHECK).
 - **Why it matters**: the four privileges are for table administration, not
   for any call the apps make; the server's own role keeps them. A rule that the
   report functions answer a signed-in user only keeps the reports on the
-  caller's own rows.
-- **Enforced by**: migration 0564 (privileges, default privileges, the report
-  function bodies), behind a preflight and a post-check.
+  caller's own rows. A photo row that names only its own request's folder
+  keeps every reader of the row on one path shape.
+- **Enforced by**: migrations 0564 (privileges, default privileges, the report
+  function bodies) and 0569 (policies, the empty bucket, the path rule), each
+  behind a preflight and a post-check; 0569 also behind a lock prelude.
 - **Tested at**:
-  [`0564_privileges_no_caller_uses.test.sql`](../../supabase/tests/0564_privileges_no_caller_uses.test.sql)
+  [`0564_privileges_no_caller_uses.test.sql`](../../supabase/tests/0564_privileges_no_caller_uses.test.sql),
+  [`0569_unused_attachment_rules_and_photo_path_check.test.sql`](../../supabase/tests/0569_unused_attachment_rules_and_photo_path_check.test.sql)
   and `security_invariants.test.sql` INV-52, INV-53 and INV-53b (with planted
-  grants as the mutation control); lock footprint in
-  `scripts/db-concurrency/0564_migration_lock_footprint.sh`.
+  grants as the mutation control); lock footprints in
+  `scripts/db-concurrency/0564_migration_lock_footprint.sh` and
+  `scripts/db-concurrency/0569_migration_lock_footprint.sh`.
 
 ### INV-C23 — membership writes ask the permission the app asks
 
