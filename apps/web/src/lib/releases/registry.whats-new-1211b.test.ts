@@ -53,13 +53,14 @@ const everything: ReleaseViewer = {
 const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
 
 // Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the View items permission and charter saves release, and the Liquid Glass placeholder minute 2026-12-12T00:10:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-12T03:15:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the status and draft lists without the new draft): the draft release phone-email-status-workspace-removal-and-proof-of-delivery-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the five releases of wn/whats-new-1211b: order, status, minutes and offering', () => {
   it('are published, newest first, directly below the Liquid Glass placeholder and above the single label release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[0]!.status).toBe('draft');
     // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, the slices and reads of the newest releases, the id, status, draft, read and seen lists, and the Liquid Glass placeholder minute): one phone release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release below it is one place lower, the placeholder takes its minute from it, and every list of the newest releases, reads and drafts takes it. Nothing is loosened.
     // Re-pinned by wn/whats-new-security-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the web release of 2026-12-12 and 2026-12-13 (return links, signature photos, QuickBooks connecting, warehouse limits), and the Liquid Glass placeholder minute 2026-12-12T03:15:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-13T19:00:00Z. Nothing is loosened.
-    expect(RELEASES.slice(4, 10).map((r) => r.id)).toEqual([...NEW_IDS, SINGLE]);
+    expect(RELEASES.slice(5, 11).map((r) => r.id)).toEqual([...NEW_IDS, SINGLE]);
     for (const id of NEW_IDS) {
       expect(RELEASES.filter((r) => r.id === id)).toHaveLength(1);
       expect(rel(id).status).toBe('published');
@@ -92,7 +93,7 @@ describe('the five releases of wn/whats-new-1211b: order, status, minutes and of
     const minutes = [...NEW_IDS, SINGLE].map((id) => rel(id).publishedAt);
     expect(new Set(minutes).size).toBe(6);
     expect([...minutes].sort().reverse()).toEqual(minutes);
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
   });
 
   it('are offered, are in the key /api/version serves, and the newest one is unread first', () => {

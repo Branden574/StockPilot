@@ -25,8 +25,8 @@ import { RELEASES } from './registry';
  *
  * Re-pinned by wn/phone-n93-published (2026-12-10): the phone release is PUBLISHED at 2026-12-10T17:32:00Z, the whole minute after
  * its update was created (update id 01a26102-c336-7297-8ebb-d3a14a6c45b2, group 9ff8832d-a371-471d-9bf4-961534db11d2, runtime 1.5.0,
- * built from 79e3f0adc, which has #1060 and its follow-up #1062, created 2026-12-10T17:31:40.726Z). It is now RELEASES[1], directly
- * below the Liquid Glass placeholder, which holds the same minute; the PO import release is RELEASES[2]. The draft-only tests below
+ * built from 79e3f0adc, which has #1060 and its follow-up #1062, created 2026-12-10T17:31:40.726Z). It is now RELEASES[2], directly
+ * below the Liquid Glass placeholder, which holds the same minute; the PO import release is RELEASES[3]. The draft-only tests below
  * are turned round at full strength (offered to the readers its entry reaches, in the fingerprint, in old phone announcements).
  */
 const WEB_ID = 'po-import-long-descriptions-2026-12';
@@ -80,15 +80,16 @@ const noPermission: ReleaseViewer = { role: 'staff', permissions: [], enabledMod
 
 // Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
 // Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the View items permission and charter saves release, and the Liquid Glass placeholder minute 2026-12-12T00:10:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-12T03:15:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the status and draft lists without the new draft): the draft release phone-email-status-workspace-removal-and-proof-of-delivery-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the PO import release: order, status and date', () => {
   // Re-pinned by wn/phone-n93-published (2026-12-10; was: "is published directly below the Liquid Glass placeholder, above the phone release, ... and the placeholder takes the same minute"): the Grid one-column phone release is published above it, so this release is directly below that one and the placeholder takes the phone release's minute.
   it('is published directly below the Grid one-column phone release, above the phone release, on a whole minute in the past after the deployment, and the notice and label sheet release (not this one) sets the placeholder minute', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[1] and RELEASES[2]): the Grid one-column phone release is RELEASES[1], this release is RELEASES[2] and the phone release RELEASES[3].
-    expect(RELEASES[19]?.id).toBe(PHONE_ID);
-    expect(RELEASES[20]?.id).toBe(WEB_ID);
-    expect(RELEASES[21]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
+    expect(RELEASES[20]?.id).toBe(PHONE_ID);
+    expect(RELEASES[21]?.id).toBe(WEB_ID);
+    expect(RELEASES[22]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
     expect(web_().status).toBe('published');
     expect(web_().revision).toBe(1);
     expect(web_().publishedAt).toBe(WEB_AT);
@@ -96,7 +97,7 @@ describe('the PO import release: order, status and date', () => {
     expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse('2026-12-10T11:01:45Z'));
     expect(Date.parse(WEB_AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: toBe(WEB_AT) and the newest published release this one): the Grid one-column phone release is published at 2026-12-10T17:32:00Z above this one, so the placeholder takes that minute and that release is the newest published release.
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
     expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(WEB_AT));
     expect(RELEASES.find((r) => r.status === 'published')?.id).toBe('return-links-signature-photos-schedule-and-warehouse-limits-2026-12');
     expect(web_().entries.map((e) => e.id)).toEqual([WEB_ENTRY]);
@@ -166,8 +167,8 @@ describe('the PO import entry: the words are pinned to the code on main', () => 
 describe('the N93 phone release: published, offered to the readers its entry reaches', () => {
   it('sits below the five newer releases and above the PO import release, is published at the first whole minute after its update was created, and validates', () => {
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
-    expect(RELEASES[19]?.id).toBe(PHONE_ID);
-    expect(RELEASES[20]?.id).toBe(WEB_ID);
+    expect(RELEASES[20]?.id).toBe(PHONE_ID);
+    expect(RELEASES[21]?.id).toBe(WEB_ID);
     expect(phone_().status).toBe('published');
     expect(phone_().revision).toBe(1);
     expect(phone_().publishedAt).toBe(PHONE_AT);
@@ -176,7 +177,7 @@ describe('the N93 phone release: published, offered to the readers its entry rea
     expect(Date.parse(PHONE_AT) - Date.parse(PHONE_UPDATE_CREATED)).toBeLessThan(60_000);
     expect(Date.parse(PHONE_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(PHONE_AT)).toBeGreaterThan(Date.parse(web_().publishedAt));
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
     expect(phone_().entries.map((e) => e.id)).toEqual([PHONE_ENTRY]);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });

@@ -80,6 +80,7 @@ const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules:
 // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: this release at RELEASES[2], the release below it at RELEASES[3], the Liquid Glass placeholder at its own minute, and the release the newest notice with nothing read): the phone release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder, so every position below it moves down by one, the placeholder takes that minute, and this release is the newest notice once the phone release is read.
 // Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
 // Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the View items permission and charter saves release, and the Liquid Glass placeholder minute 2026-12-12T00:10:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-12T03:15:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the status and draft lists without the new draft): the draft release phone-email-status-workspace-removal-and-proof-of-delivery-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the printed PDF dates and count sheet parts release: order, status and date', () => {
   it('is published once, at revision 1, below the Liquid Glass draft, the phone release and the cost history release and above the Edit item, Receive items release, with five entries, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -88,10 +89,10 @@ describe('the printed PDF dates and count sheet parts release: order, status and
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[2]): the Grid one-column phone release is published at index 1, directly below the Liquid Glass placeholder, so the PO import review release is at 2, the phone release at 3, the filtered counts phone release at 4 and the releases from index 5 are where they were.
     // Re-pinned by n77-n86-phone-signout (2026-12-10; was: every pinned RELEASES index of 6 and above one number lower, and the lists of releases without the N77 phone draft): the N77 phone draft is added at index 6, directly below the N85 web draft, so every release from the old index 6 is one place lower and the lists of releases take it too. Nothing is loosened.
     // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
-    expect(RELEASES[21]?.id).toBe(PHONE_ID);
-    expect(RELEASES[23]?.id).toBe(NEWER_ID);
-    expect(RELEASES[24]?.id).toBe(ID);
-    expect(RELEASES[25]?.id).toBe('size-receive-headings-link-removal-and-count-sheet-speed-2026-12');
+    expect(RELEASES[22]?.id).toBe(PHONE_ID);
+    expect(RELEASES[24]?.id).toBe(NEWER_ID);
+    expect(RELEASES[25]?.id).toBe(ID);
+    expect(RELEASES[26]?.id).toBe('size-receive-headings-link-removal-and-count-sheet-speed-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -105,15 +106,15 @@ describe('the printed PDF dates and count sheet parts release: order, status and
     expect(Date.parse(AT) % 60_000).toBe(0);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[4]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[25]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[26]!.publishedAt));
     // #1043, the later of the two pull requests, merged 7ea565e12 well before this minute.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: toBe(PHONE_AT), '2026-12-10T10:05:00Z'): the PO import review release is published at 2026-12-10T11:02:00Z, so the placeholder takes that minute.
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: 2026-12-10T11:02:00Z): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so the placeholder takes that minute.
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[1]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[2]): the Grid one-column phone release is published at index 1, directly below the Liquid Glass placeholder, so the PO import review release is at 2, the phone release at 3, the filtered counts phone release at 4 and the releases from index 5 are where they were.
-    expect(RELEASES[21]!.publishedAt).toBe(PHONE_AT);
-    expect(RELEASES[23]!.publishedAt).toBe(NEWER_AT);
+    expect(RELEASES[22]!.publishedAt).toBe(PHONE_AT);
+    expect(RELEASES[24]!.publishedAt).toBe(NEWER_AT);
   });
 
   it('is the newest notice for an owner once the newer cost history release is read, and whoever it does not reach is not offered it', () => {

@@ -8,7 +8,7 @@ import { RELEASES } from './registry';
 /**
  * Added by wn/phone-n105-published (2026-12-10): the phone release for N105 (#1072) is PUBLISHED at 2026-12-10T22:37:00Z, the first
  * whole minute after its update was created (runtime 1.5.0, update group 63a5f0b7-2d16-48ab-8d53-e74f3bb8f518, update id
- * 01a26219-dea7-7d19-a89b-b31ddbbf99fd, created 2026-12-10T22:36:32Z, built from 24c9af92a). It is RELEASES[1], directly below the Liquid
+ * 01a26219-dea7-7d19-a89b-b31ddbbf99fd, created 2026-12-10T22:36:32Z, built from 24c9af92a). It is RELEASES[2], directly below the Liquid
  * Glass placeholder, which holds the same minute. Every sentence of its two entries is pinned below to the phone code it describes.
  */
 const ID = 'phone-select-bar-more-at-the-largest-text-sizes-2026-12';
@@ -28,6 +28,7 @@ const noComments = (src: string) =>
   src.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 // Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the View items permission and charter saves release, and the Liquid Glass placeholder minute 2026-12-12T00:10:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-12T03:15:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the status and draft lists without the new draft): the draft release phone-email-status-workspace-removal-and-proof-of-delivery-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the phone select bar More release (N105): order, status, minute and offering', () => {
   it('is published at 22:37, directly below the Liquid Glass placeholder (same minute) and above the notice release, with two entries', () => {
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
@@ -36,14 +37,14 @@ describe('the phone select bar More release (N105): order, status, minute and of
     // Re-pinned by wn/whats-new-1211b (2026-12-11; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-11T03:36:00Z): 5 releases are published at 1 to 5, directly below the Liquid Glass placeholder, so the single label release and every release below it are 5 places lower, the lists of newer releases take the 5 new ids, and the placeholder takes 2026-12-11T16:43:00Z. Nothing is loosened.
     // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, the slices and reads of the newest releases, the id, status, draft, read and seen lists, and the Liquid Glass placeholder minute): one phone release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release below it is one place lower, the placeholder takes its minute from it, and every list of the newest releases, reads and drafts takes it. Nothing is loosened.
     // Re-pinned by wn/whats-new-security-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the web release of 2026-12-12 and 2026-12-13 (return links, signature photos, QuickBooks connecting, warehouse limits), and the Liquid Glass placeholder minute 2026-12-12T03:15:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-13T19:00:00Z. Nothing is loosened.
-    expect(RELEASES[13]?.id).toBe(ID);
-    expect(RELEASES[14]?.id).toBe(NOTICE);
+    expect(RELEASES[14]?.id).toBe(ID);
+    expect(RELEASES[15]?.id).toBe(NOTICE);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-10T22:37:00Z');
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
     expect(rel().entries.map((e) => e.id)).toEqual([BAR_ENTRY, REVIEWS_ENTRY]);
-    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11', 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12']);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 

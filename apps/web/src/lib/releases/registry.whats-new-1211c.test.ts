@@ -27,12 +27,13 @@ const texts = () => [
 const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
 
 // Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the View items permission and charter saves release, and the Liquid Glass placeholder minute 2026-12-12T00:10:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-12T03:15:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the status and draft lists without the new draft): the draft release phone-email-status-workspace-removal-and-proof-of-delivery-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the phone release of wn/whats-new-1211c: published in its final place', () => {
   it('is held once, at revision 1, as the second release, directly below the Liquid Glass draft and above the procedure video release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/whats-new-security-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the web release of 2026-12-12 and 2026-12-13 (return links, signature photos, QuickBooks connecting, warehouse limits), and the Liquid Glass placeholder minute 2026-12-12T03:15:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-13T19:00:00Z. Nothing is loosened.
-    expect(RELEASES[3]!.id).toBe(ID);
-    expect(RELEASES[4]!.id).toBe(VIDEO);
+    expect(RELEASES[4]!.id).toBe(ID);
+    expect(RELEASES[5]!.id).toBe(VIDEO);
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(rel().revision).toBe(1);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
@@ -41,10 +42,10 @@ describe('the phone release of wn/whats-new-1211c: published in its final place'
   it('PUBLISHED TEST: is published, on a whole minute after the procedure video release and after the phone update was built, at the same minute as the Liquid Glass placeholder', () => {
     expect(rel().status).toBe('published');
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
-    expect(Date.parse(rel().publishedAt)).toBeLessThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeLessThan(Date.parse(RELEASES[3]!.publishedAt));
     expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES.find((r) => r.id === VIDEO)!.publishedAt));
     expect(Date.parse(rel().publishedAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-11T22:13:00Z'));
-    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11', 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12']);
   });
 
   it('PUBLISHED TEST: is offered to every reader, entry by entry, is the newest unread notice, and is first in the key /api/version serves', () => {

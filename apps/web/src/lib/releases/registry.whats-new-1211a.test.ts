@@ -48,6 +48,7 @@ const everything: ReleaseViewer = {
 const noItems: ReleaseViewer = { ...everything, permissions: [] };
 
 // Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the View items permission and charter saves release, and the Liquid Glass placeholder minute 2026-12-12T00:10:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-12T03:15:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the status and draft lists without the new draft): the draft release phone-email-status-workspace-removal-and-proof-of-delivery-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the four releases: order, status, minutes and offering', () => {
   // Re-pinned by wn/whats-new-1211b (2026-12-11; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-11T03:36:00Z): 5 releases are published at 1 to 5, directly below the Liquid Glass placeholder, so the single label release and every release below it are 5 places lower, the lists of newer releases take the 5 new ids, and the placeholder takes 2026-12-11T16:43:00Z. Nothing is loosened.
   it('are published, newest first, below the five releases of wn/whats-new-1211b and above the select bar release', () => {
@@ -55,14 +56,14 @@ describe('the four releases: order, status, minutes and offering', () => {
     expect(RELEASES[0]!.status).toBe('draft');
     // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, the slices and reads of the newest releases, the id, status, draft, read and seen lists, and the Liquid Glass placeholder minute): one phone release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release below it is one place lower, the placeholder takes its minute from it, and every list of the newest releases, reads and drafts takes it. Nothing is loosened.
     // Re-pinned by wn/whats-new-security-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the web release of 2026-12-12 and 2026-12-13 (return links, signature photos, QuickBooks connecting, warehouse limits), and the Liquid Glass placeholder minute 2026-12-12T03:15:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-13T19:00:00Z. Nothing is loosened.
-    expect(RELEASES.slice(9, 14).map((r) => r.id)).toEqual([
+    expect(RELEASES.slice(10, 15).map((r) => r.id)).toEqual([
       SINGLE,
       HEAD,
       SWITCH,
       SHEETS,
       SELECT_BAR,
     ]);
-    expect(RELEASES[14]!.id).toBe(NOTICE);
+    expect(RELEASES[15]!.id).toBe(NOTICE);
     for (const id of [SINGLE, HEAD, SWITCH, SHEETS]) {
       expect(RELEASES.filter((r) => r.id === id)).toHaveLength(1);
       expect(rel(id).status).toBe('published');
@@ -76,7 +77,7 @@ describe('the four releases: order, status, minutes and offering', () => {
     expect(rel(HEAD).publishedAt).toBe('2026-12-11T03:13:00Z');
     expect(rel(SWITCH).publishedAt).toBe('2026-12-11T03:12:00Z');
     expect(rel(SHEETS).publishedAt).toBe('2026-12-11T03:11:00Z');
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
     const minutes = [SINGLE, HEAD, SWITCH, SHEETS, SELECT_BAR].map((id) => rel(id).publishedAt);
     expect(new Set(minutes).size).toBe(5);
     expect([...minutes].sort().reverse()).toEqual(minutes);
