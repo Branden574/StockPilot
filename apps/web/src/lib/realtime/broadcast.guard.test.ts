@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sent topics are read from the topic literals of lib/realtime/broadcast.ts.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -41,13 +42,14 @@ describe('topicsOf', () => {
 });
 
 describe('every channel the web server sends on is joined by a client', () => {
+  // Sends now live only in lib/realtime/broadcast.ts (the guard in
+  // broadcast.private-channels.guard.test.ts pins that), so the sent topics are
+  // the topic template literals found there.
   const sent = new Set<string>();
-  for (const f of files(WEB_SRC)) {
-    if (f.endsWith(path.join('lib', 'realtime', 'broadcast.ts'))) continue;
-    for (const t of topicsOf(readFileSync(f, 'utf8'), /\bbroadcastToChannel/)) sent.add(t);
-  }
   const broadcastSource = readFileSync(path.join(WEB_SRC, 'lib', 'realtime', 'broadcast.ts'), 'utf8');
-  for (const t of topicsOf(broadcastSource, /\bbroadcastToChannel/)) sent.add(t);
+  for (const m of broadcastSource.matchAll(/`((?:user|perms):\$\{[^}]*\}(?::\w+)?)`/g)) {
+    sent.add(normalize(m[1]!));
+  }
 
   const joined = new Set<string>();
   for (const dir of [WEB_SRC, path.join(MOBILE, 'src'), path.join(MOBILE, 'app')]) {

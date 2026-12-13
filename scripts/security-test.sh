@@ -3242,6 +3242,16 @@ WEB_TESTS=(
   # never the server one, which is server-only and would fail the build.
   src/server/fire-and-forget.guard.test.ts
 
+  # The per-person session and permission channels are private: only their
+  # owner receives and only the server sends (service role key, one module).
+  # The listeners join them after the person's token is on the socket and
+  # never a channel anyone can join; a join that fails is said once.
+  src/lib/realtime/broadcast.test.ts
+  src/lib/realtime/broadcast.guard.test.ts
+  src/lib/realtime/broadcast.private-channels.guard.test.ts
+  src/components/realtime/session-revocation-listener.test.tsx
+  src/components/realtime/permissions-realtime.listener.test.tsx
+
   # One-click unsubscribe in member emails (B15): a link names one member, one
   # organization and one email kind under an HMAC keyed on UNSUBSCRIBE_SECRET,
   # domain-separated from the address links; a changed part, an unknown kind,

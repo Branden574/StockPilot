@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the held broadcast sends two copies (private and earlier channel names).
 // Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: the held broadcast is the permission-change one.
 // @vitest-environment node
 // FIRST: Next builds its request storages from this global when they load.
@@ -51,6 +52,7 @@ vi.mock('@/lib/env', () => ({
   env: {
     NEXT_PUBLIC_SUPABASE_URL: 'https://proj.supabase.test',
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'anon-key',
+    SUPABASE_SERVICE_ROLE_KEY: 'service-key',
     NEXT_PUBLIC_APP_URL: 'https://app.test',
   },
 }));
@@ -62,7 +64,7 @@ vi.mock('@/lib/email/resend', () => ({
 
 import { reportError } from '@/lib/error-reporter';
 import { reportError as reportFromAnywhere } from '@/lib/error-reporter-core';
-import { broadcastToChannel } from '@/lib/realtime/broadcast';
+import { broadcastPermissionsChanged } from '@/lib/realtime/broadcast';
 import { SUPPORT_EMAIL } from '@/lib/site';
 
 import { dispatchEvent } from './integration-events';
@@ -189,20 +191,21 @@ describe('a `void dispatchEvent()` as a route answers', () => {
   });
 });
 
-describe('a `void broadcastToChannel()` as a route answers', () => {
+describe('a `void broadcastPermissionsChanged()` as a route answers', () => {
   // Mutation caught: the broadcast POST left in flight, so the other open
   // order screens never heard of the change.
   it('the realtime POST is held', async () => {
     await runRouteThroughNext(
       {
         GET: async () => {
-          void broadcastToChannel('perms:org-1', 'changed', {});
+          void broadcastPermissionsChanged('org-1', { userId: 'user-1' });
           return Response.json({});
         },
       },
       get(),
     );
-    expect(h.done).toEqual(['POST proj.supabase.test']);
+    // Both copies: the private one and the one for earlier app versions.
+    expect(h.done).toEqual(['POST proj.supabase.test', 'POST proj.supabase.test']);
   });
 });
 

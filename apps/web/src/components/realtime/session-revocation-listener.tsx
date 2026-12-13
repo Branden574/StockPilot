@@ -8,7 +8,9 @@ import { toast } from 'sonner';
 import { purgeInterruptedRuns } from '@/lib/interrupted-run';
 import { forgetAppearanceAccount } from '@/components/theme/appearance-cookie';
 import { forgetTourState } from '@/lib/onboarding/tour-state-cache';
+import { noteJoinStatus } from '@/lib/realtime/private-join';
 import { createClient } from '@/lib/supabase/client';
+import { ensureRealtimeAuth } from '@/lib/supabase/realtime-auth';
 
 import { sessionIdFromAccessToken } from './session-id-from-token';
 
@@ -35,6 +37,7 @@ export function SessionRevocationListener({ userId }: { userId: string }) {
     if (!supabase) return;
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let cancelled = false;
+    let stopAuthSync: () => void = () => {};
 
     async function start() {
       const {
@@ -44,7 +47,15 @@ export function SessionRevocationListener({ userId }: { userId: string }) {
       // match a broadcast to this tab, never to authorize anything.
       mySessionIdRef.current = sessionIdFromAccessToken(session?.access_token);
       if (cancelled) return;
-      channel = supabase!.channel(`user:${userId}:sessions`);
+      // The channel is private: it is joined with this person's token already
+      // on the socket, and only the server can send on it.
+      const stop = await ensureRealtimeAuth(supabase!);
+      if (cancelled) {
+        stop();
+        return;
+      }
+      stopAuthSync = stop;
+      channel = supabase!.channel(`user:${userId}:sessions`, { config: { private: true } });
       channel.on('broadcast', { event: 'revoked' }, ({ payload }) => {
         const p = (payload ?? {}) as { sessionIds?: string[]; keepId?: string | null };
         const mine = mySessionIdRef.current;
@@ -52,15 +63,13 @@ export function SessionRevocationListener({ userId }: { userId: string }) {
           (Array.isArray(p.sessionIds) && !!mine && p.sessionIds.includes(mine)) ||
           ('keepId' in p && !!mine && p.keepId !== mine);
         if (!targeted) return;
-        // THE CHANNEL IS PUBLIC, so a message is a claim, not a fact: anyone
-        // holding the anon key and this user's id could send one, and signing
-        // out on the claim alone would let them sign a user's web tabs out at
-        // will. Every server path revokes BEFORE it broadcasts (sessions.ts),
-        // so a real message means GoTrue no longer knows this session. Ask it:
-        // a session it still accepts means the message is forged or stale, and
-        // nothing happens; a request that could not be made proves nothing
-        // either way, and token expiry still ends a revoked session. Only an
-        // answer that the session is gone signs this tab out. (The phone's
+        // Only the server sends on this channel, and it still checks: every
+        // server path revokes BEFORE it broadcasts (sessions.ts), so a real
+        // message means GoTrue no longer knows this session. Ask it: a session
+        // it still accepts means the message is stale, and nothing happens; a
+        // request that could not be made proves nothing either way, and token
+        // expiry still ends a revoked session. Only an answer that the session
+        // is gone signs this tab out. (The phone's
         // listener is use-session-revocation.ts, which states its own rule.)
         void (async () => {
           const { error } = await supabase!.auth.getUser();
@@ -85,12 +94,13 @@ export function SessionRevocationListener({ userId }: { userId: string }) {
           router.replace('/signin');
         })();
       });
-      channel.subscribe();
+      channel.subscribe((status) => noteJoinStatus('sessions', status));
     }
     void start();
 
     return () => {
       cancelled = true;
+      stopAuthSync();
       if (channel && supabase) {
         try {
           supabase.removeChannel(channel);

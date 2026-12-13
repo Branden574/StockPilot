@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -30,10 +31,10 @@ const cookieSet = vi.fn();
 const cookieDelete = vi.fn();
 const cookieGetAll = vi.fn();
 
-const { auditInsert, broadcastToChannel, revokeAllSessionsForUser, reportError, redirect } =
+const { auditInsert, broadcastSessionsRevoked, revokeAllSessionsForUser, reportError, redirect } =
   vi.hoisted(() => ({
     auditInsert: vi.fn(),
-    broadcastToChannel: vi.fn(),
+    broadcastSessionsRevoked: vi.fn(),
     revokeAllSessionsForUser: vi.fn(),
     reportError: vi.fn(),
     redirect: vi.fn(),
@@ -57,7 +58,7 @@ vi.mock('@/lib/error-reporter', () => ({
   reportError: (...args: unknown[]) => reportError(...args),
 }));
 vi.mock('@/lib/realtime/broadcast', () => ({
-  broadcastToChannel: (...args: unknown[]) => broadcastToChannel(...args),
+  broadcastSessionsRevoked: (...args: unknown[]) => broadcastSessionsRevoked(...args),
 }));
 vi.mock('@/server/services/platform/sessions', () => ({
   revokeAllSessionsForUser: (...args: unknown[]) => revokeAllSessionsForUser(...args),
@@ -143,7 +144,7 @@ beforeEach(() => {
     error: null,
   });
   cookieGetAll.mockReturnValue(BROWSER_COOKIES);
-  broadcastToChannel.mockResolvedValue(undefined);
+  broadcastSessionsRevoked.mockResolvedValue(undefined);
   revokeAllSessionsForUser.mockResolvedValue({ ok: true, sessionIds: [] });
 });
 
@@ -152,8 +153,8 @@ describe('signOutAction', () => {
     await signOutAction();
 
     expect(signOut).toHaveBeenCalledWith({ scope: 'global' });
-    expect(broadcastToChannel).toHaveBeenCalledTimes(1);
-    expect(broadcastToChannel).toHaveBeenCalledWith('user:u1:sessions', 'revoked', {
+    expect(broadcastSessionsRevoked).toHaveBeenCalledTimes(1);
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u1', {
       keepId: null,
     });
     expect(signedOutRow()).toEqual(
@@ -180,7 +181,7 @@ describe('signOutAction', () => {
 
     await signOutAction();
 
-    expect(broadcastToChannel).toHaveBeenCalledWith('user:u2:sessions', 'revoked', {
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u2', {
       keepId: null,
     });
     const row = signedOutRow();
@@ -208,7 +209,7 @@ describe('signOutAction', () => {
     await signOutAction();
 
     expect(signOut).toHaveBeenCalledWith({ scope: 'global' });
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(signedOutRow()).toBeUndefined();
     expect(revokeAllSessionsForUser).not.toHaveBeenCalled();
     expect(redirect).toHaveBeenCalledWith('/');
@@ -223,7 +224,7 @@ describe('signOutAction', () => {
 
     await signOutAction();
 
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(signedOutRow()).toBeUndefined();
     expect(revokeAllSessionsForUser).not.toHaveBeenCalled();
   });
@@ -236,7 +237,7 @@ describe('signOutAction', () => {
     expect(revokeAllSessionsForUser).toHaveBeenCalledTimes(1);
     expect(revokeAllSessionsForUser).toHaveBeenCalledWith('u1');
     // The database revoke tells the devices itself when it worked.
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(signedOutRow()).toEqual(
       expect.objectContaining({
         user_id: 'u1',
@@ -274,7 +275,7 @@ describe('signOutAction', () => {
 
     await signOutAction();
 
-    expect(broadcastToChannel).toHaveBeenCalledWith('user:u1:sessions', 'revoked', {
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u1', {
       keepId: null,
     });
     expect(signedOutRow()).toEqual(
@@ -295,7 +296,7 @@ describe('signOutAction', () => {
     await signOutAction();
 
     expect(revokeAllSessionsForUser).not.toHaveBeenCalled();
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(signedOutRow()).toBeUndefined();
     expect(expiredCookieNames().sort()).toEqual([
       'sb-x-auth-token',

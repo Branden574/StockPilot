@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -99,7 +100,7 @@ vi.mock('@/lib/auth/verify-password', () => ({
 vi.mock('@/lib/auth/platform-admin', () => ({ isPlatformAdmin: () => false }));
 vi.mock('@/lib/auth/login-device', () => ({ noteLoginDevice: vi.fn() }));
 vi.mock('@/lib/auth/password-reset-email', () => ({ sendPasswordResetEmail: vi.fn() }));
-vi.mock('@/lib/realtime/broadcast', () => ({ broadcastToChannel: vi.fn(async () => undefined) }));
+vi.mock('@/lib/realtime/broadcast', () => ({ broadcastSessionsRevoked: vi.fn(async () => undefined) }));
 vi.mock('@/server/services/platform/sessions', () => ({
   revokeAllSessionsForUser: vi.fn(async () => ({ ok: true })),
 }));

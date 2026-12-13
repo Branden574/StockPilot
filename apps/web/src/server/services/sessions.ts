@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { parseUserAgent } from '@/lib/auth/user-agent';
 import { reportError } from '@/lib/error-reporter';
-import { broadcastToChannel } from '@/lib/realtime/broadcast';
+import { broadcastSessionsRevoked } from '@/lib/realtime/broadcast';
 
 import { ServiceError, withContext, type ServiceContext } from './context';
 
@@ -116,11 +116,10 @@ export class SessionsService {
 /*
  * NAMING THE SESSIONS A SIGN-OUT ENDED (S5, integrator decision 2026-11-01).
  *
- * `user:<id>:sessions` is a PUBLIC Realtime channel (lib/realtime/broadcast.ts
- * sends `private: false`): anyone holding the anon key and a user's id can
- * read it. "Sign out all other devices" and Change password used to broadcast
- * `{ keepId: <the session that stays> }`, so the one LIVE session id of the
- * account went out on it. They now name the sessions they ended,
+ * `user:<id>:sessions` is the person's own Realtime channel (private,
+ * lib/realtime/broadcast.ts). "Sign out all other devices" and Change password
+ * used to broadcast `{ keepId: <the session that stays> }`, so the one LIVE
+ * session id of the account went out on it. They now name the sessions they ended,
  * `{ sessionIds }`, as "sign out this device" always has, and so does the
  * phone's sign-out (POST /api/v1/auth/signed-out). Both listeners already read
  * that payload: a device whose session is named signs out, the session that
@@ -169,7 +168,7 @@ export async function listMySessionIds(
  * nothing when the list could not be read or names no other session. Call it
  * only once the revoke has answered without error: the web listener asks the
  * Auth server before it signs a tab out, so a message ahead of the revoke is
- * ignored. Never rejects (broadcastToChannel never does).
+ * ignored. Never rejects (broadcastSessionsRevoked never does).
  */
 export async function broadcastEndedSessions(
   userId: string,
@@ -178,5 +177,5 @@ export async function broadcastEndedSessions(
 ): Promise<void> {
   const ended = (listed ?? []).filter((id) => id !== stays);
   if (ended.length === 0) return;
-  await broadcastToChannel(`user:${userId}:sessions`, 'revoked', { sessionIds: ended });
+  await broadcastSessionsRevoked(userId, { sessionIds: ended });
 }
