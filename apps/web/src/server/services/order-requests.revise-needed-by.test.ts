@@ -1,4 +1,5 @@
 // Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: no order-change message is sent any more.
+// Re-pinned by 0561: an open entry the database leaves alone answers not_moved (its test sets eventStatus completed for left_closed).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -527,10 +528,20 @@ describe('the Schedule entry', () => {
   });
 
   it('completed or cancelled: left as it was, none created', async () => {
-    const { admin, svc } = build({ rpc: { data: answer({ eventUpdated: false }), error: null } });
+    const { admin, svc } = build({ rpc: { data: answer({ eventUpdated: false, eventStatus: 'completed' }), error: null } });
     const out = await svc.reviseNeededBy(input());
     expect(out.schedule).toBe('left_closed');
     expect(admin.chains.get('schedule_events.insert')).toBeUndefined();
+  });
+
+  it('an open entry the database left alone (another warehouse): the order moved, the entry did not, none created', async () => {
+    for (const open of ['scheduled', 'in_progress']) {
+      const { admin, svc } = build({ rpc: { data: answer({ eventUpdated: false, eventStatus: open }), error: null } });
+      const out = await svc.reviseNeededBy(input());
+      expect(out.schedule, open).toBe('not_moved');
+      expect(out.changed, open).toBe(true);
+      expect(admin.chains.get('schedule_events.insert'), open).toBeUndefined();
+    }
   });
 
   it('a pending order has none yet, and none is created (approval makes it)', async () => {

@@ -1,5 +1,5 @@
 -- supabase/tests/0385_order_shortfall_po.test.sql
--- Re-pinned by 0560: Z2 purchase_order_items_select e8b9c078->e80ffac5 (lines follow the purchase order for members below manager rank).
+-- Re-pinned by 0560 and 0561: Z1 revise_order_needed_by dd11c6a1->9bb5fd5a (0561, one block: the event moves only when the member may write its warehouse; 0561 G2 proves it is the only change); Z2 purchase_order_items_select e8b9c078->e80ffac5 (0560: lines follow the purchase order for members below manager rank).
 -- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved.
 -- That body gained one block, after the update that rewinds the order, that leaves the order with no
 -- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
@@ -1094,7 +1094,7 @@ select is(
   'resume_fulfillment(uuid)|2358dd33a5230f3719bb9d72c52f01fb|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was c2ce20a076301c95b2b9ef968db1b206): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
-  'revise_order_needed_by(uuid,timestamp with time zone,timestamp with time zone,text,text)|dd11c6a10d4ec6fe3543e86680130347|true|{"search_path=public, pg_temp",lock_timeout=5s}|postgres\n'
+  'revise_order_needed_by(uuid,timestamp with time zone,timestamp with time zone,text,text)|9bb5fd5a0ac5a4f72a23a3a72a84ce27|true|{"search_path=public, pg_temp",lock_timeout=5s}|postgres\n'
   'save_purchase_order_draft(uuid,uuid,text,uuid,uuid,uuid,timestamp with time zone,text,jsonb,uuid[],uuid,boolean)|2b6eefbefb914cc71ecde820f215b477|false|{"search_path=public, pg_temp"}|postgres\n'
   'tg_order_request_lines_guard()|d899924c0f8fc1dfae4e8be7bd4c5cad|false|{search_path=public}|postgres\n'
   -- Re-pinned by 0392 (was 1b109d535811e9a21c43d01dcc344892, 0365's body): the

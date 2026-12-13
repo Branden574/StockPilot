@@ -1886,6 +1886,11 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0560_migration_lock_footprint.sh.
   supabase/tests/0560_receipts_and_po_lines_follow_warehouse_access.test.sql
 
+  # Changing an order's needed-by date moves the order's Schedule event only
+  # when the member may write the event's warehouse (0561); the order's date
+  # changes in every case, and the preflight and post-check are replayed.
+  supabase/tests/0561_order_date_moves_only_events_the_member_may_write.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice

@@ -2177,6 +2177,18 @@ actually fire.
   replayed from the recorded statements) and the lock footprint in
   `scripts/db-concurrency/0560_migration_lock_footprint.sh`.
 
+### INV-C22 — an order's date moves its Schedule event only within the member's warehouses
+
+- **Invariant**: `revise_order_needed_by` changes the order's needed-by for
+  every caller it admits, and changes the order's Schedule event only when the
+  event has no warehouse or the caller may write the event's warehouse
+  (`user_can_access_warehouse`, write).
+- **Why it matters**: the function runs with the owner's rights, so the check
+  on the event's own warehouse is made in the function.
+- **Enforced by**: migration 0561 (a preflight and a post-check).
+- **Tested at**:
+  [`0561_order_date_moves_only_events_the_member_may_write.test.sql`](../../supabase/tests/0561_order_date_moves_only_events_the_member_may_write.test.sql).
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
