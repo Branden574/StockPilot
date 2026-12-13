@@ -165,6 +165,7 @@ begin
 end $$;
 
 -- The state before 0550 (statements, as the superuser).
+-- Re-pinned by 0564: the last statement puts back the four privileges 0550's preflight pins on user_profiles.
 create function pg_temp.pre_state() returns text language sql as $$
 select $s$
 drop trigger trg_zz_user_profile_default_org on public.user_profiles;
@@ -211,7 +212,8 @@ begin
 
   return new;
 end;
-$f$
+$f$;
+grant truncate, references, trigger, maintain on table public.user_profiles to anon, authenticated
 $s$
 $$;
 

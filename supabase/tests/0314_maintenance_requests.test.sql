@@ -195,11 +195,14 @@ select is((select count(*)::int from public.maintenance_request_notes), 0, 'requ
 
 -- ── Attachments: ownership + cross-tenant guards (Fix 1 / exploit 1) ────────
 -- Requester inserts an attachment on their own request: allowed.
+-- Re-pinned by 0564 (INSERT is the server's alone): the row is written as the table owner.
+set local role to postgres;
 insert into public.maintenance_request_attachments
   (organization_id, maintenance_request_id, storage_path, original_filename, safe_filename, mime_type, byte_size, uploaded_by)
-select organization_id, id, 'a0000000-0000-0000-0000-00000000000a/photo.jpg', 'photo.jpg', 'photo.jpg',
+select organization_id, id, organization_id::text || '/' || id::text || '/0e314000-0000-4000-8000-000000000001.jpg', 'photo.jpg', 'photo.jpg',
        'image/jpeg', 12345, '10000000-0000-0000-0000-000000000001'
   from public.maintenance_requests where organization_id = :org_a and request_number = 1;
+set local role to 'authenticated';
 select is((select count(*)::int from public.maintenance_request_attachments), 1,
   'requester inserts an attachment on their own request');
 

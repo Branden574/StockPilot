@@ -1104,6 +1104,7 @@ select is(
   'tg_purchase_order_items_guard()|8c335327b4bd0337fbb9d608ef15dc34|false|{search_path=public}|postgres\n'
   'tg_purchase_orders_guard()|6f47ee97dbbace6e1249aa20eda48c96|false|{search_path=public}|postgres',
   'Z1: the frozen functions (fulfilment, holds, readiness facts and PO visibility, the needed-by revision, the PO draft save and number, receiving, the order and PO guards, the read helpers) are the text, SECURITY DEFINER, search_path and owner F2-5 was proven against');
+-- Re-pinned by 0564: the six report bodies no longer carry the role test and the 0384 column grants no longer count the four privileges.
 select is(
   (select string_agg(k || '|' || v, E'\n' order by k) from (
     select 'ledger.*' as k, md5(string_agg(p.oid::regprocedure::text || '|' || md5(p.prosrc) || '|' || p.prosecdef || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_userbyid(p.proowner) || '|' || coalesce(p.proacl::text, ''), E'\n' order by p.oid::regprocedure::text)) || '|' || count(*) as v
@@ -1141,7 +1142,7 @@ select is(
       from information_schema.column_privileges cp
      where cp.table_schema = 'public' and cp.table_name in ('order_requests', 'schedule_events') and cp.grantee in ('anon', 'authenticated')
   ) g),
-  E'0380 report functions|13e9b93da345dd302ad93629ff2d1690|6\n'
+  E'0380 report functions|0769b2794fa982df036c92971016b3cc|6\n'
   '0381 photo functions|cf3324efe7b21cab2352568f0b600675|5\n'
   '0381 photo policies|7e259c299ec06a104c10121f80c143e7|8\n'
   '0382 book functions|860fa55515d74980ce1c1d0a4a6f3e18|6\n'
@@ -1181,7 +1182,7 @@ select is(
   -- grant: server-owned). F2-5's function writes no order column. Computed
   -- from production's own column_privileges rows (which reproduce the old
   -- pin) plus exactly that row (2026-10-05); verify on the stack.
-  '0384 column grants (order_requests, schedule_events)|76d3805f145a1ca9c587f348cac0270d|213\n'
+  '0384 column grants (order_requests, schedule_events)|459bbfc2f7237a3c6e1256ddf57187e6|167\n'
   -- Re-pinned by 0394 (returns RX-1; was 8b442829be30fd47ab5cfef87da6a962|14):
   -- process_return_disposition restated (md5 69e46c8163600cb55ae70246ca3a85d3,
   -- header, owner and ACL unchanged; its reverse-replace proof is 0394 A20)

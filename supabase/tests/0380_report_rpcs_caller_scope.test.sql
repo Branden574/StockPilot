@@ -320,14 +320,14 @@ select is(
 select is(
   (select array_agg(f.fn order by f.fn) from fns f
     where has_function_privilege('service_role', f.sig, 'execute')),
-  (select array_agg(fn order by fn) from fns),
-  'S4: service_role keeps EXECUTE for the rollout only (the follow-up revoke must change this assertion)');
+  null::text[],
+  'S4: service_role holds EXECUTE on none of the six (0564)');
 
 select ok(
   (select bool_and(p.prosrc ~ 'auth\.uid\(\)'
                    and p.prosrc ~ 'is_org_member\(p_organization_id\)'
                    and p.prosrc ~ $re$has_permission\(p_organization_id, 'reports:read'\)$re$
-                   and p.prosrc ~ $re$current_user <> 'service_role'$re$
+                   and p.prosrc !~ 'service_role'
                    and (not f.bundle or p.prosrc ~ $re$module_enabled\(p_organization_id, 'bundles'\)$re$)
                    and p.prosrc !~ '40001|40P01'
                    -- The write forms are the security invariant suite's own
@@ -391,10 +391,42 @@ select is(
   'G5: bundles module off: the two bundle functions raise P0001 module_disabled, the other four still answer');
 update public.organization_modules set enabled = true where organization_id = :orgA and module_id = 'bundles';
 
-select isnt(
-  pg_temp.answer_svc('report_top_movers', :orgA, 30),
-  '[]',
-  'G6: the service role (no user) is still answered during the rollout');
+-- Re-pinned by 0564: the rollout reference below is rebuilt inside this rolled-back test (EXECUTE granted back, the role test put back in the bodies).
+create function pg_temp.err_svc(p_fn text, p_org uuid) returns text language plpgsql as $$
+declare v_state text; v_hint text;
+begin
+  perform set_config('role', 'service_role', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  begin
+    execute format('select count(*) from public.%I(%L::uuid, %L::timestamptz)', p_fn, p_org, pg_temp.since(30));
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint;
+    perform set_config('role', 'none', true);
+    return v_state || ':' || coalesce(v_hint, '');
+  end;
+  perform set_config('role', 'none', true);
+  return 'no error';
+end $$;
+do $$
+declare r record;
+begin
+  for r in select sig from fns loop
+    execute format('grant execute on function %s to service_role', r.sig);
+  end loop;
+end $$;
+select is(
+  (select array_agg(distinct pg_temp.err_svc(fn, :orgA)) from fns),
+  array['42501:unauthenticated'],
+  'G6: the service role (no user) is refused 42501 unauthenticated by every body');
+do $$
+declare r record;
+begin
+  for r in select sig from fns loop
+    execute replace(pg_get_functiondef(r.sig),
+      E'if (select auth.uid()) is null then\n    raise exception ''unauthenticated'' using errcode = ''42501'', hint = ''unauthenticated'';\n  elsif',
+      E'if (select auth.uid()) is null then\n    if current_user <> ''service_role'' then\n      raise exception ''unauthenticated'' using errcode = ''42501'', hint = ''unauthenticated'';\n    end if;\n  elsif');
+  end loop;
+end $$;
 
 -- ══ U. Unscoped readers: byte-identical to the service role ═══════════════
 select is(
