@@ -58,6 +58,9 @@ insert into public.organizations (id, name, slug) values
 insert into public.organization_members (organization_id, user_id, role, accepted_at, all_warehouses) values
   (:orgA, :mgr, 'manager', now(), true),
   (:orgA, :stf, 'staff',   now(), false);
+-- Re-pinned by 0547: a staff member adds a Schedule event only while holding schedule:manage, so the fixture grants it.
+insert into public.user_permission_overrides (organization_id, user_id, permission, granted) values
+  (:orgA, :stf, 'schedule:manage', true);
 insert into public.warehouses (id, organization_id, name, code, status) values
   (:whA, :orgA, 'S122 Main',  'WH-S122A', 'active'),
   (:whZ, :orgZ, 'S122 Other', 'WH-S122Z', 'active');
