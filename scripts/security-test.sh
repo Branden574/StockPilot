@@ -2440,6 +2440,18 @@ WEB_TESTS=(
   src/app/auth/confirm/press-gate.test.ts
   src/app/auth/confirm/route.recipient-session.test.ts
   src/app/auth/confirm/route.email-change-replaced.test.ts
+  # A portal invitation opens the customer workspace it was sent for: the
+  # press leaves a short-lived pass for the link's own account and customer
+  # (HttpOnly, sent to the portal only, never in the address), the signed
+  # reference and its recipient check cover a customer invitation, and the
+  # portal takes the pass only for the signed-in account it names and falls
+  # back to the member's own choice of workspace without one.
+  src/app/auth/confirm/route.portal-pass.test.ts
+  src/lib/auth/confirm-link.customer.test.ts
+  src/lib/auth/confirm-recipient.customer.test.ts
+  src/lib/auth/portal-invite-pass.test.ts
+  src/server/services/portal-invite-choice.test.ts
+  src/server/services/portal.invite-pass.test.ts
   src/lib/auth/platform-admin.test.ts
   src/lib/auth/platform-passphrase.test.ts
   src/lib/auth/api-key.test.ts
