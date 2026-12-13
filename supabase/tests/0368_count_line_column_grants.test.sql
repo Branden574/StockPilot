@@ -138,6 +138,11 @@ select ok(
   and not has_table_privilege('anon', 'public.cycle_count_lines', 'UPDATE')
   and not has_table_privilege('anon', 'public.cycle_count_lines', 'DELETE'),
   'A3: anon holds no write grant on cycle_count_lines');
+-- Re-pinned by 0574: the rules ask the AI shelf scan module for the writes below.
+insert into public.organization_modules (organization_id, module_id, tier, enabled)
+select o, 'ai_shelf_scan', 'premium', true from unnest(array[:org, :orgB]::uuid[]) o
+on conflict (organization_id, module_id) do update set enabled = true;
+
 
 set local "request.jwt.claim.sub"  to :counter;
 set local "request.jwt.claim.role" to 'authenticated';

@@ -27,6 +27,11 @@ insert into public.organization_members (organization_id, user_id, role, accepte
   (:orgA, :stfA, 'staff', now()) on conflict do nothing;
 insert into public.user_profiles (id, email) values
   (:stfA, 'stfA-0305@test.local') on conflict (id) do nothing;
+-- Re-pinned by 0574: the rules ask the Instant size count module for the writes below.
+insert into public.organization_modules (organization_id, module_id, tier, enabled)
+select o, 'instant_size_count', 'premium', true from unnest(array[:orgA]::uuid[]) o
+on conflict (organization_id, module_id) do update set enabled = true;
+
 
 set local "request.jwt.claim.sub" to '5c030500-0000-0000-0000-000000000003';
 set local "request.jwt.claim.role" to 'authenticated';
