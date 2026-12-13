@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * The gate canary cron: CRON_SECRET fail-closed, then the signed-out request
  * the health route sends, the X-SP-Gate header read and compared with
  * MIN_GATE_STAGE. Nothing is reported when the header is the expected word or
- * a later one. Every other state is reported.
+ * a later one. A header absent on an answer asks for ONE reload through the
+ * service client, waits three seconds, looks again and reports "healed" or
+ * "still off". Every other bad state is reported; no reload for them.
  *
  * Every value here is made up: the secret, the address and the keys.
  */
@@ -24,6 +26,7 @@ const h = vi.hoisted(() => ({
     NEXT_PUBLIC_SUPABASE_ANON_KEY: '' as string,
   },
   report: vi.fn(async (_err: unknown, _ctx: unknown) => undefined),
+  rpc: vi.fn(async (_fn: string) => ({ error: null as null | { code: string } })),
   admin: vi.fn(),
 }));
 
@@ -32,7 +35,7 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => {
     h.admin();
-    return {};
+    return { rpc: h.rpc };
   },
 }));
 
@@ -79,6 +82,8 @@ beforeEach(() => {
   h.env.CRON_SECRET = CRON_VALUE;
   h.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON_VALUE;
   h.report.mockClear();
+  h.rpc.mockReset();
+  h.rpc.mockResolvedValue({ error: null });
   h.admin.mockClear();
   answers = [{ status: 200, header: 'report' }];
   seen = [];
@@ -189,6 +194,7 @@ describe('the probe itself is refused', () => {
       expect(body.state).toBe('refused');
       expect(seen).toHaveLength(1);
       expect(h.admin).not.toHaveBeenCalled();
+      expect(h.rpc).not.toHaveBeenCalled();
       const r = reports();
       expect(r).toHaveLength(1);
       expect(r[0]!.ctx.level).toBe('warning');
@@ -196,26 +202,76 @@ describe('the probe itself is refused', () => {
     },
   );
 
-  it('a 200 with no header is still absent, an error', async () => {
+  it('a 200 with no header is still absent: one reload is asked for, and a header that stays away is an error', async () => {
     answers = [{ status: 200, header: null }];
     const { body } = await run();
-    expect(body.status).toBe('alarm');
+    expect(body.status).toBe('still_off');
     expect(body.state).toBe('absent');
+    expect(h.rpc).toHaveBeenCalledTimes(1);
     expect(reports()[0]!.ctx.level).toBe('error');
   });
 });
 
 describe('the header is absent', () => {
-  it('is reported as an error and the Data API is asked nothing more: 503', async () => {
+  it('asks for one reload, waits three seconds, looks again; back: reports healed (a warning), 200', async () => {
+    answers = [
+      { status: 200, header: null },
+      { status: 200, header: 'report' },
+    ];
+    const p = GET(request(`Bearer ${CRON_VALUE}`));
+    await vi.advanceTimersByTimeAsync(2_900);
+    expect(seen).toHaveLength(1); // still waiting
+    await vi.advanceTimersByTimeAsync(100);
+    const res = await p;
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(h.rpc.mock.calls).toEqual([['request_api_config_reload']]);
+    expect(seen).toHaveLength(2);
+    expect(res.status).toBe(200);
+    expect(body.status).toBe('healed');
+    expect(reports()).toEqual([
+      { message: 'Security gate canary: healed', ctx: expect.objectContaining({ tag: 'cron.gate-canary', level: 'warning' }) },
+    ]);
+  });
+
+  it('still absent after the reload: reports still off (an error), 503, one reload only', async () => {
     answers = [{ status: 200, header: null }];
     const { res, body } = await run();
     expect(res.status).toBe(503);
-    expect(body.status).toBe('alarm');
-    expect(seen).toHaveLength(1);
-    expect(h.admin).not.toHaveBeenCalled();
+    expect(body.status).toBe('still_off');
+    expect(h.rpc).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveLength(2);
     expect(reports()).toEqual([
-      { message: 'Security gate canary: header absent', ctx: expect.objectContaining({ tag: 'cron.gate-canary', level: 'error' }) },
+      { message: 'Security gate canary: still off', ctx: expect.objectContaining({ tag: 'cron.gate-canary', level: 'error' }) },
     ]);
+  });
+
+  it('a reload that fails (the function missing) is no reason to skip the second look; the code is reported', async () => {
+    h.rpc.mockResolvedValue({ error: { code: '42883' } });
+    answers = [{ status: 200, header: null }];
+    const { body } = await run();
+    expect(body.reload).toBe('42883');
+    expect(seen).toHaveLength(2);
+    expect(reports()[0]!.message).toBe('Security gate canary: still off');
+    expect(JSON.stringify(h.report.mock.calls)).toContain('42883');
+  });
+
+  it('a reload that throws (no service key) is the same', async () => {
+    h.rpc.mockRejectedValue(new Error('made-up'));
+    answers = [{ status: 200, header: null }];
+    const { body } = await run();
+    expect(body.reload).toBe('error');
+    expect(reports()[0]!.message).toBe('Security gate canary: still off');
+  });
+
+  it('absent first, then a flag: still off, and the second state is named', async () => {
+    answers = [
+      { status: 200, header: null },
+      { status: 200, header: 'report;catalog' },
+    ];
+    await run();
+    expect(reports()).toHaveLength(1);
+    expect(reports()[0]!.message).toBe('Security gate canary: still off');
+    expect(JSON.stringify(h.report.mock.calls)).toContain('report;catalog');
   });
 
   it('the answer holds no key and no secret', async () => {

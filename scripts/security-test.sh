@@ -2319,6 +2319,9 @@ PGTAP_TESTS=(
   # logged. The file replays the preflight and post-check from the recorded
   # statements and kills its mutation controls.
   supabase/tests/0614_data_api_request_gate_writes.test.sql
+  # public.request_api_config_reload() (0615): asks the Data API to reload its
+  # config; executable by the service role only.
+  supabase/tests/0615_api_config_reload_on_detection.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
