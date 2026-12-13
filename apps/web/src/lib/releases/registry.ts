@@ -585,7 +585,7 @@ export const RELEASES: Release[] = [
           'Without Approve / fulfill orders, or without permission to make changes in the order\'s warehouse, an order shows its proof files but no Add or remove controls. A manager or admin without that permission loses them; staff who have it gain them. If you may not make changes in an event\'s warehouse, a change is refused with "You can\'t change this event. Ask a manager." and a removal with "Event not found".',
         whatToDo:
           'To get a control back, ask a workspace admin to give you Approve / fulfill orders or Manage schedule, or access to the warehouse.',
-        audience: { anyPermission: ['orders:approve', 'schedule:manage'] },
+        audience: { roles: ['admin', 'manager'] },
       },
     ],
   },

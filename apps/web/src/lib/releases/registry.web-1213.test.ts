@@ -136,7 +136,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
 
   it('words the order proof files and Schedule events entry from the code that shows each thing', () => {
     const e = entry('order-proof-files-and-schedule-events-need-permissions');
-    expect(e.audience).toEqual({ anyPermission: ['orders:approve', 'schedule:manage'] });
+    expect(e.audience).toEqual({ roles: ['admin', 'manager'] });
     expect(e.link).toBeUndefined();
     for (const text of ['Approve / fulfill orders', 'Orders module', 'Manage schedule']) expect(e.whatChanged).toContain(text);
     expect(source('app/(dashboard)/dashboard/orders/[id]/page.tsx')).toContain('const canManageAttachments = approverWritesHere;');
