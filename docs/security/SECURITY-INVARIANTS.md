@@ -2524,6 +2524,36 @@ actually fire.
   replayed from the recorded statements); lock footprint in
   `scripts/db-concurrency/0585_migration_lock_footprint.sh`.
 
+### INV-C31 — a session that owes its authenticator code reads and writes no row of the live stock, order, notification and purchasing tables
+
+- **Invariant**: each of `public.inventory_items`, `public.stock_movements`,
+  `public.notifications`, `public.order_requests`, `public.purchase_orders`,
+  `public.rentals`, `public.po_imports`, `public.stock_reservations`,
+  `public.role_permission_overrides` and `public.user_permission_overrides`
+  carries one `RESTRICTIVE` rule named `aal2_gate`, for all commands, to
+  `authenticated`, whose `USING` and `WITH CHECK` are both
+  `(select gate.session_meets_mfa())` (true with no account on the request, at
+  the second level, or for an account with no verified factor). The rule has
+  no exception. So a session that owes its code reads, inserts, updates and
+  deletes nothing in these tables; every other session, the service role, the
+  SECURITY DEFINER functions and the triggers they fire are unchanged. The
+  rules each table already carries are not touched. A permissive rule added
+  later cannot widen what `aal2_gate` refuses (they combine by AND).
+- **Why it matters**: a person who holds only the password of an account with
+  an authenticator should not read or change the stock, its movements,
+  orders, purchasing rows, notifications or permission overrides.
+- **Enforced by**: migrations 0589 to 0594 (one per group of tables), each
+  behind a preflight, a lock prelude and a post-check.
+- **Tested at**: the six tests
+  `supabase/tests/0589_inventory_items_need_the_authenticator_code.test.sql`
+  to `supabase/tests/0594_reservations_and_overrides_need_the_authenticator_code.test.sql`
+  (the rule set pinned by md5, every cell for each kind of session compared
+  with the table without the rule, dependents, a sweep of every table
+  readable by authenticated, mutation controls, the preflight, lock prelude
+  and post-check replayed from the recorded statements); lock footprints in
+  `scripts/db-concurrency/0589_migration_lock_footprint.sh` to
+  `scripts/db-concurrency/0594_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure

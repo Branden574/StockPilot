@@ -2192,6 +2192,17 @@ PGTAP_TESTS=(
   # statements. The lock footprint is
   # scripts/db-concurrency/0593_migration_lock_footprint.sh.
   supabase/tests/0593_purchasing_rows_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0594, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.stock_reservations, public.role_permission_overrides and public.user_permission_overrides. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0594_migration_lock_footprint.sh.
+  supabase/tests/0594_reservations_and_overrides_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
