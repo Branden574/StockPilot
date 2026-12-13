@@ -91,6 +91,26 @@ function makeCtx(opts: {
 describe('UserCategoriesService.setUserCategoryAccess', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it.each(['staff', 'viewer'] as const)(
+    'refuses a %s who holds the permission, with the manager sentence, before any read or write',
+    async (role) => {
+      const { ctx, rpcCalls } = makeCtx({ targetUserOrgId: 'org-1', existingAssignments: [] });
+      const svc = new UserCategoriesService({ ...ctx, role } as typeof ctx);
+      await expect(svc.setUserCategoryAccess('user-2', ['cat-a'])).rejects.toMatchObject({
+        code: 'forbidden',
+        message: 'Manager role required to assign categories.',
+      });
+      expect(rpcCalls).toEqual([]);
+    },
+  );
+
+  it('lets a manager who holds the permission save', async () => {
+    const { ctx, rpcCalls } = makeCtx({ targetUserOrgId: 'org-1', existingAssignments: [] });
+    const svc = new UserCategoriesService({ ...ctx, role: 'manager' } as typeof ctx);
+    await svc.setUserCategoryAccess('user-2', ['cat-a']);
+    expect(rpcCalls).toHaveLength(1);
+  });
+
   it('calls set_user_category_access RPC with granted categories', async () => {
     const { ctx, rpcCalls } = makeCtx({
       targetUserOrgId: 'org-1',

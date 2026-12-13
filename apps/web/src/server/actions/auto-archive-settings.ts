@@ -7,7 +7,14 @@ import { autoArchiveSettingsSchema, type AutoArchiveSettings } from '@/server/se
 import { ServiceError, withContext } from '@/server/services/context';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 
-import { can, err, ok, type ActionResult } from '@stockpilot/core';
+import {
+  ADMIN_ONLY_SETTING_COPY,
+  can,
+  canEditAdminOnlySetting,
+  err,
+  ok,
+  type ActionResult,
+} from '@stockpilot/core';
 
 // ---------------------------------------------------------------------------
 // Per-org "auto-archive out-of-stock items" settings, stored in the
@@ -42,6 +49,11 @@ export async function setAutoArchiveSettingsAction(
     // auto-delete-archived which gates on items:delete.
     if (!can(ctx, 'items:update')) {
       return err('forbidden', 'You do not have permission to configure this setting.');
+    }
+    // The module row's settings are written by owners and admins only, so a
+    // manager or staff member who holds items:update is refused up front.
+    if (!canEditAdminOnlySetting(ctx, 'items:update')) {
+      return err('forbidden', ADMIN_ONLY_SETTING_COPY);
     }
     if (!ctx.enabledModules.has('inventory')) {
       return err('forbidden', 'Inventory is not enabled for this organization.');
