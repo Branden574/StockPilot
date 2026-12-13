@@ -1990,6 +1990,12 @@ PGTAP_TESTS=(
   # cases on the real factor table, as a local superuser, are
   # scripts/db-concurrency/0571_gate_catalog_errors.sh.
   supabase/tests/0571_gate_schema_and_helper.test.sql
+  # Password changes and verified authenticators added or removed are
+  # recorded by the database (0572, docket S92): one audit row per change in
+  # the transaction of the change, whichever client made it, with no secret,
+  # and a recorder that never fails the auth server's own write. The lock
+  # footprint is scripts/db-concurrency/0572_migration_lock_footprint.sh.
+  supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
