@@ -2212,6 +2212,38 @@ actually fire.
   grants as the mutation control); lock footprint in
   `scripts/db-concurrency/0564_migration_lock_footprint.sh`.
 
+### INV-C23 — membership writes ask the permission the app asks
+
+- **Invariant**: on `public.organization_members`, `organization_members_update`
+  asks the admin role and either `members:update_role` or `members:invite`, in
+  both clauses, and `organization_members_delete` asks the member's own row or
+  the admin role and `members:remove`. A row trigger
+  (`trg_zz_organization_members_permission_guard`, which calls the
+  `SECURITY INVOKER` function `_guard_organization_member_permissions`, before
+  every update, for each row), for `anon` and `authenticated` only, asks
+  `members:update_role` for a change of `role` or `is_delivery_driver` and
+  `members:invite` for a change of `all_warehouses`, and refuses with 42501 and
+  a plain sentence. It fires after the owner and column guard of 0393, which
+  keeps its own refusals. The owner and an owner-level Act-as seat hold every
+  permission by role; a member below admin changes no membership row. The
+  service role, the table's owner and `SECURITY DEFINER` code are not held.
+  `organization_members_insert` is not in use (0473) and is not touched. Reads
+  and every privilege are unchanged. A new column an admin may change belongs
+  in the trigger function.
+- **Why it matters**: the app asks the same permission before each of these
+  writes (`TeamService`), so the database follows the app's rule and does not
+  depend on which client wrote the row.
+- **Enforced by**: migration 0566, two rules restated whole by drop and create
+  and one function with one trigger, behind a preflight, a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0566_member_writes_follow_permission.test.sql`](../../supabase/tests/0566_member_writes_follow_permission.test.sql)
+  (every write shape for each kind of member, the phone's request, a member's
+  own removal, reads, the rule text, the function's posture, the mutation
+  controls, the preflight, lock prelude and post-check replayed from the
+  recorded statements) and the lock footprint in
+  `scripts/db-concurrency/0566_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
