@@ -1891,6 +1891,17 @@ PGTAP_TESTS=(
   # changes in every case, and the preflight and post-check are replayed.
   supabase/tests/0561_order_date_moves_only_events_the_member_may_write.test.sql
 
+  # Membership changes recorded by the database (0562, docket S107): a
+  # signed-in member's removal of a membership, change of the delivery driver
+  # or all warehouses flag, change of warehouse assignments and change of
+  # permission exceptions write an audit row in their own transaction,
+  # whichever client made them; the service role, stored functions and
+  # cascades write none here and are never blocked. The lock footprint is
+  # scripts/db-concurrency/0562_migration_lock_footprint.sh and the cost of a
+  # recorded write is measured by
+  # scripts/db-concurrency/0562_recorded_write_timing.sh.
+  supabase/tests/0562_membership_changes_recorded_by_the_database.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
