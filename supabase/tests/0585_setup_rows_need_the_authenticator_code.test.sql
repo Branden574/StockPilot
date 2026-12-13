@@ -434,7 +434,7 @@ select is(pg_temp.w('authenticated', :ea, 'aal1', $q$insert into public.push_tok
 select is(pg_temp.w('authenticated', :ea, 'aal2', $q$insert into public.push_tokens (user_id, token, platform) values ('a0585000-0000-4000-8000-0000000000a2', 'tok-x', 'ios') on conflict (token) do update set last_used_at = now()$q$), '1',
   'D7: the same upsert at aal2 works');
 select is(pg_temp.run('authenticated', :ea, 'aal1', $q$select public.register_push_token('tok-registered-by-the-definer-function', 'ios', null)::text$q$), '',
-  'D8: the definer function that binds a token is not touched by these rules (it answers at aal1 as before; the request layer decides who may call it)');
+  'D8: the rules are not asked inside a SECURITY DEFINER function owned by the tables'' owner');
 select is(pg_temp.run('authenticated', :ea, 'aal2', $q$select public.register_push_token('tok-registered-by-the-definer-function', 'ios', null)::text$q$), '',
   'D9: and it answers at aal2');
 
