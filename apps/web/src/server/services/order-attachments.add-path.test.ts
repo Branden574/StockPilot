@@ -13,6 +13,11 @@ const { verifyStoredDocumentOrDelete } = vi.hoisted(() => ({
 }));
 vi.mock('next/cache', () => ({ unstable_cache: vi.fn((fn: unknown) => fn) }));
 vi.mock('./upload-verification', () => ({ verifyStoredDocumentOrDelete }));
+// Re-pinned by 0576: an attachment is added or removed by a member who may write in the order's warehouse, so the check is stubbed.
+vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/warehouse')>()),
+  assertWarehouseAccess: vi.fn(async () => undefined),
+}));
 
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 

@@ -2,9 +2,8 @@ import 'server-only';
 
 import { unstable_cache } from 'next/cache';
 
-import { isManagerOrAbove } from '@stockpilot/core';
-
 import { reportError } from '@/lib/error-reporter';
+import { assertWarehouseAccess } from '@/lib/auth/warehouse';
 import {
   hasUnsafeStorageSegment,
   isValidStoragePath,
@@ -12,7 +11,13 @@ import {
 } from '@/lib/storage-path';
 import { createAdminClient } from '@/lib/supabase/admin';
 
-import { mfaGateError, ServiceError, withContext, type ServiceContext } from './context';
+import {
+  assertModuleEnabled,
+  assertPermission,
+  ServiceError,
+  withContext,
+  type ServiceContext,
+} from './context';
 import { withStorageSignSlot } from './lib/storage-sign-limiter';
 import { verifyStoredDocumentOrDelete } from './upload-verification';
 
@@ -230,20 +235,23 @@ export class OrderAttachmentsService {
     sizeBytes: number | null;
     kind: OrderAttachmentKind;
   }): Promise<{ id: string }> {
-    // The authenticator answer first (mfaGateError, as assertPermission gives it).
-    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
-    if (!isManagerOrAbove(this.ctx.role)) {
-      throw new ServiceError('forbidden', 'Only managers and up can add order attachments.');
-    }
+    // Adding a file follows the approver rule of the order functions
+    // (0395, 0416) and the database's insert rule (0576): the Orders module
+    // is on, the member holds orders:approve, and they may write in the
+    // order's warehouse.
+    // assertPermission gives the authenticator answer first (mfaGateError).
+    assertPermission(this.ctx, 'orders:approve');
+    assertModuleEnabled(this.ctx, 'orders');
     // The order must belong to this org and be in an attachable status.
     const { data: order, error: oErr } = await this.ctx.supabase
       .from('order_requests')
-      .select('id, status')
+      .select('id, status, warehouse_id')
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', input.orderRequestId)
       .maybeSingle();
     if (oErr) throw new ServiceError('internal_error', oErr.message);
     if (!order) throw new ServiceError('not_found', 'Order not found.');
+    await assertWarehouseAccess((order as { warehouse_id: string }).warehouse_id, 'write', this.ctx);
     const status = (order as { status: string }).status;
     if (!ATTACHABLE_ORDER_STATUSES.includes(status as (typeof ATTACHABLE_ORDER_STATUSES)[number])) {
       throw new ServiceError(
@@ -303,28 +311,42 @@ export class OrderAttachmentsService {
   }
 
   async remove(attachmentId: string): Promise<void> {
-    // The authenticator answer first, as in add().
-    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
-    if (!isManagerOrAbove(this.ctx.role)) {
-      throw new ServiceError('forbidden', 'Only managers and up can delete order attachments.');
-    }
+    // The same rule as add(): the Orders module, orders:approve, and write
+    // access to the order's warehouse (the database's delete rule, 0576).
+    // assertPermission gives the authenticator answer first (mfaGateError).
+    assertPermission(this.ctx, 'orders:approve');
+    assertModuleEnabled(this.ctx, 'orders');
     const { data: row, error } = await this.ctx.supabase
       .from('order_request_attachments')
-      .select('id, storage_path')
+      .select('id, storage_path, order_request_id')
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', attachmentId)
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
     if (!row) throw new ServiceError('not_found', 'Attachment not found.');
+    const { data: order, error: oErr } = await this.ctx.supabase
+      .from('order_requests')
+      .select('id, warehouse_id')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', (row as { order_request_id: string }).order_request_id)
+      .maybeSingle();
+    if (oErr) throw new ServiceError('internal_error', oErr.message);
+    if (!order) throw new ServiceError('not_found', 'Attachment not found.');
+    await assertWarehouseAccess((order as { warehouse_id: string }).warehouse_id, 'write', this.ctx);
 
     // Remove the stored object (best-effort) then the metadata row.
     const storagePath = (row as { storage_path: string }).storage_path;
     await this.ctx.supabase.storage.from(BUCKET).remove([storagePath]);
-    const { error: dErr } = await this.ctx.supabase
+    // The deleted row is asked back: a filtered delete that matches no row is
+    // not an error, so only the returned row proves the attachment was removed.
+    const { data: gone, error: dErr } = await this.ctx.supabase
       .from('order_request_attachments')
       .delete()
       .eq('organization_id', this.ctx.organizationId)
-      .eq('id', attachmentId);
+      .eq('id', attachmentId)
+      .select('id')
+      .maybeSingle();
     if (dErr) throw new ServiceError('internal_error', dErr.message);
+    if (!gone) throw new ServiceError('not_found', 'Attachment not found.');
   }
 }

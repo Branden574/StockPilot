@@ -6,6 +6,11 @@ vi.mock('./upload-verification', () => ({
   verifyStoredDocumentOrDelete: vi.fn(async () => ({ mime: 'image/png' })),
 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHandle.client }));
+// Re-pinned by 0576: an attachment is added or removed by a member who may write in the order's warehouse, so the check is stubbed.
+vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/warehouse')>()),
+  assertWarehouseAccess: vi.fn(async () => undefined),
+}));
 const adminHandle: { client: unknown } = { client: null };
 
 import { OrderAttachmentsService } from './order-attachments';
@@ -20,7 +25,7 @@ function service(mfaSatisfied: boolean) {
       data: { id: 'att-1', storage_path: `org-test/${ORDER_ID}/proof.png` },
       error: null,
     },
-    'order_request_attachments.delete': { data: null, error: null },
+    'order_request_attachments.delete': { data: { id: 'att-1' }, error: null },
   });
   adminHandle.client = stub.client;
   const svc = new OrderAttachmentsService(
