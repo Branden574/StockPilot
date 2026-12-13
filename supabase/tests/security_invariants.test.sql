@@ -82,6 +82,12 @@ begin;
 -- Re-pinned by 0578: the plan counts INV-58 and INV-58b.
 -- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
 select plan(100);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; begin
+foreach t in array array[
+  'public.maintenance_request_attachments'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 
 -- ═══════════════════════════════════════════════════════════════════════════

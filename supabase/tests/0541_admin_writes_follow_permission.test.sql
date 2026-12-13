@@ -36,6 +36,20 @@
 
 begin;
 select plan(70);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+foreach t in array array[
+  'public.charters',
+  'public.export_presets',
+  'public.organization_invites',
+  'public.organization_members',
+  'public.organization_modules',
+  'public.procedure_categories',
+  'public.user_warehouse_assignments',
+  'public.warehouse_charters',
+  'public.warehouses'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set orgA  '\'61610000-0000-4000-8000-00000000000a\''
 \set orgB  '\'61610000-0000-4000-8000-00000000000b\''
@@ -293,6 +307,7 @@ create function pg_temp.pols(p_tbl text) returns text language plpgsql as $$
 declare v text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     perform set_config('search_path', 'public, extensions', true);
     select string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                       || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1)
@@ -345,6 +360,7 @@ begin
   begin
     execute 'drop trigger if exists trg_zz_record_member_removed on public.organization_members; drop trigger if exists trg_zz_record_member_flags_changed on public.organization_members; drop trigger if exists trg_zz_record_assignments_added on public.user_warehouse_assignments; drop trigger if exists trg_zz_record_assignments_changed on public.user_warehouse_assignments; drop trigger if exists trg_zz_record_assignments_removed on public.user_warehouse_assignments';
     execute pg_temp.m66_undo();
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;

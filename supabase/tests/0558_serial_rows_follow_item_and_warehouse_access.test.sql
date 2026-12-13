@@ -37,6 +37,13 @@
 
 begin;
 select plan(66);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+foreach t in array array[
+  'public.inventory_items',
+  'public.serial_registry'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set orgA  '\'05580000-0000-4000-8000-00000000000a\''
 \set orgB  '\'05580000-0000-4000-8000-00000000000b\''
@@ -323,6 +330,7 @@ create function pg_temp.pols(p_tbl text) returns text language plpgsql as $$
 declare v text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     perform set_config('search_path', 'public, extensions', true);
     select string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                       || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1)
@@ -379,6 +387,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -700,7 +709,7 @@ serial_registry_update|w|true|authenticated|(( SELECT has_org_role(serial_regist
   'T1: the four rules, as the catalog deparses them (roles, commands, USING and WITH CHECK, every column of the table qualified)');
 select is(
   (select string_agg(pol.polname || ':' || pol.polcmd::text || ':' || pol.polroles::regrole[]::text, ', ' order by pol.polname)
-     from pg_policy pol where pol.polrelid = 'public.serial_registry'::regclass),
+     from pg_policy pol where pol.polrelid = 'public.serial_registry'::regclass and pol.polname <> 'aal2_gate'),
   'serial_registry_delete:d:{authenticated}, serial_registry_insert:a:{authenticated}, serial_registry_select:r:{authenticated}, serial_registry_update:w:{authenticated}',
   'T2: one rule per command, each for authenticated only; the rule for all commands is gone');
 select is(
@@ -1062,7 +1071,7 @@ select is(
   (select count(*)::text from public.serial_registry where serial_number like 'r%%')
   || '/' || (select count(*)::text from public.serial_registry where serial_number not like 'r%%')
   || '/' || (select count(*)::text from public.serial_registry where current_status <> 'available')
-  || '/' || (select count(*)::text from pg_policy where polrelid = 'public.serial_registry'::regclass),
+  || '/' || (select count(*)::text from pg_policy where polrelid = 'public.serial_registry'::regclass and polname <> 'aal2_gate'),
   '8/0/0/4',
   'Z1: the undone attempts changed no row and no rule');
 select * from finish();

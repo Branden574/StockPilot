@@ -45,6 +45,17 @@
 
 begin;
 select plan(79);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+foreach t in array array[
+  'public.inventory_items',
+  'public.item_price_observations',
+  'public.item_tags',
+  'public.lot_pick_events',
+  'public.tags',
+  'public.uom_conversions'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set orgA  '\'c11c0000-0000-4000-8000-00000000000a\''
 \set orgB  '\'c11c0000-0000-4000-8000-00000000000b\''
@@ -268,6 +279,7 @@ create function pg_temp.pols(p_tbl text) returns text language plpgsql as $$
 declare v text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     perform set_config('search_path', 'public, extensions', true);
     select string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                       || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1)
@@ -302,6 +314,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     -- Re-pinned by 0573: the tags rule for all commands is put back first (the preflight pins the tags read rule).
     execute $t$drop policy if exists tags_insert on public.tags;
 drop policy if exists tags_update on public.tags;
@@ -619,7 +632,7 @@ select is(
                      || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1) from unnest(pol.polroles) x),
                      ' ' order by c.relname, pol.polname collate "C")
      from pg_policy pol join pg_class c on c.oid = pol.polrelid
-    where c.relname in ('item_tags', 'uom_conversions', 'lot_pick_events', 'item_price_observations') and c.relnamespace = 'public'::regnamespace),
+    where c.relname in ('item_tags', 'uom_conversions', 'lot_pick_events', 'item_price_observations') and c.relnamespace = 'public'::regnamespace and pol.polname <> 'aal2_gate'),
   'item_price_observations:item_price_observations_insert:a:authenticated '
   'item_price_observations:item_price_observations_select:r:public '
   'item_tags:item_tags_delete:d:authenticated item_tags:item_tags_insert:a:authenticated item_tags:item_tags_select:r:authenticated '
@@ -672,7 +685,7 @@ select is(
   'lot_serial=false price_tracking=false',
   'T7: an organization created now has lot_serial and price_tracking off (the fixture turned them on in A, B and D)');
 select is(
-  (select count(*)::text from pg_policy pol where pol.polrelid = 'public.serial_registry'::regclass),
+  (select count(*)::text from pg_policy pol where pol.polrelid = 'public.serial_registry'::regclass and pol.polname <> 'aal2_gate'),
   '4',
   'T8: serial_registry keeps the four rules 0558 gave it (this file does not touch it)');
 select is(

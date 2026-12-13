@@ -90,6 +90,18 @@
 begin;
 
 select plan(19);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; begin
+foreach t in array array[
+  'public.carrier_shipments',
+  'public.connection_mappings',
+  'public.connection_sync_log',
+  'public.integration_deliveries',
+  'public.integration_endpoints',
+  'public.org_connections',
+  'public.outbox_events'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 -- == The tables, the allowlist, the detectors ===============================
 create temporary table s67_q (tbl text) on commit drop;

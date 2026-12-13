@@ -39,6 +39,12 @@
 begin;
 
 select plan(30);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; begin
+foreach t in array array[
+  'public.order_submissions'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set orgX  '\'a7e10000-0000-4000-8000-00000000000a\''
 \set orgY  '\'a7e10000-0000-4000-8000-00000000000b\''

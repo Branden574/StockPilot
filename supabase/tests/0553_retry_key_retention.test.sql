@@ -31,6 +31,12 @@
 
 begin;
 select plan(31);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; begin
+foreach t in array array[
+  'public.idempotency_keys'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set org   '\'05530000-0000-0000-0000-00000000000a\''
 \set orgX  '\'05530000-0000-0000-0000-00000000000b\''

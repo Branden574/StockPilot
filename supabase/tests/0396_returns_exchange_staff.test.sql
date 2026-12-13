@@ -143,6 +143,12 @@
 begin;
 
 select plan(116);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; begin
+foreach t in array array[
+  'public.return_exchange_lines'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 -- Returns RX-4 (0398, the contract, 2026-10-11) revoked the UPDATE on the
 -- eight returns columns that L4's old-tab PATCH needs to reach the returns

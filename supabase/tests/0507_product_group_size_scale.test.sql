@@ -11,6 +11,12 @@
 begin;
 
 select plan(14);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; begin
+foreach t in array array[
+  'public.product_groups'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set orgA '\'50700000-0000-0000-0000-00000000000a\''
 \set orgB '\'50700000-0000-0000-0000-00000000000b\''

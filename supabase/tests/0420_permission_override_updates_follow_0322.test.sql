@@ -41,6 +41,13 @@
 begin;
 
 select plan(34);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+foreach t in array array[
+  'public.role_permission_overrides',
+  'public.user_permission_overrides'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set orgA '\'562c0000-0000-0000-0000-00000000000a\''
 \set orgB '\'562c0000-0000-0000-0000-00000000000b\''
@@ -226,7 +233,7 @@ select is(
                                   from unnest(pol.polroles) x), ', ' order by c.relname, pol.polname)
      from pg_policy pol join pg_class c on c.oid = pol.polrelid
     where pol.polrelid in ('public.user_permission_overrides'::regclass, 'public.role_permission_overrides'::regclass)
-      and pol.polcmd in ('w', '*')),
+      and pol.polcmd in ('w', '*') and pol.polname <> 'aal2_gate'),
   'role_permission_overrides:role_permission_overrides_update|w|true|authenticated, '
   'user_permission_overrides:user_permission_overrides_update|w|true|authenticated',
   'S1: each override table has exactly one UPDATE (or ALL) rule, permissive, for authenticated');
@@ -263,7 +270,7 @@ select is(
 select is(
   (select string_agg(c.relname || ':' || pol.polname || ':' || pol.polcmd::text, ', ' order by c.relname, pol.polname)
      from pg_policy pol join pg_class c on c.oid = pol.polrelid
-    where pol.polrelid in ('public.user_permission_overrides'::regclass, 'public.role_permission_overrides'::regclass)),
+    where pol.polrelid in ('public.user_permission_overrides'::regclass, 'public.role_permission_overrides'::regclass) and pol.polname <> 'aal2_gate'),
   'role_permission_overrides:role_permission_overrides_delete:d, role_permission_overrides:role_permission_overrides_insert:a, '
   'role_permission_overrides:role_permission_overrides_select:r, role_permission_overrides:role_permission_overrides_update:w, '
   'user_permission_overrides:user_permission_overrides_delete:d, user_permission_overrides:user_permission_overrides_insert:a, '
@@ -541,6 +548,7 @@ begin
     return 'missing';
   end if;
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;

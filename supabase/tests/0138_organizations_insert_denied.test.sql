@@ -13,6 +13,12 @@
 -- Data API can write through.
 begin;
 select plan(9);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; begin
+foreach t in array array[
+  'public.organizations'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set org   '\'0138a000-0000-4000-8000-0000000000a1\''
 \set owner '\'0138b000-0000-4000-8000-0000000000b1\''

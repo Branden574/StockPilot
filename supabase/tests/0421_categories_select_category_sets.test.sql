@@ -50,6 +50,12 @@
 begin;
 
 select plan(32);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+foreach t in array array[
+  'public.categories'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set orgA  '\'549c0000-0000-0000-0000-00000000000a\''
 \set orgB  '\'549c0000-0000-0000-0000-00000000000b\''
@@ -293,7 +299,7 @@ select is(
 
 select is(
   (select string_agg(policyname || ':' || cmd || ':' || permissive || ':' || array_to_string(roles, ','), ', ' order by policyname)
-     from pg_policies where schemaname = 'public' and tablename = 'categories' and cmd in ('SELECT', 'ALL')),
+     from pg_policies where schemaname = 'public' and tablename = 'categories' and cmd in ('SELECT', 'ALL') and policyname <> 'aal2_gate'),
   'categories_select:SELECT:PERMISSIVE:authenticated',
   'S8: categories has exactly one SELECT or ALL policy, categories_select');
 
@@ -416,6 +422,7 @@ begin
     return 'missing';
   end if;
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;

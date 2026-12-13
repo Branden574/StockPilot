@@ -39,6 +39,13 @@
 
 begin;
 select plan(95);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+foreach t in array array[
+  'public.order_request_attachments',
+  'public.schedule_events'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set orgA   '\'e5547000-0000-4000-8000-00000000000a\''
 \set orgB   '\'e5547000-0000-4000-8000-00000000000b\''
@@ -670,7 +677,7 @@ select is(
 -- ══ P. Policy text and the index ═══════════════════════════════════════════
 select is(
   (select string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, ','), ',' order by policyname) from pg_policies
-    where schemaname = 'public' and tablename = 'order_request_attachments'),
+    where schemaname = 'public' and tablename = 'order_request_attachments' and policyname <> 'aal2_gate'),
   'order_request_attachments manager delete:DELETE:authenticated,order_request_attachments manager insert:INSERT:authenticated,order_request_attachments read:SELECT:authenticated',
   'P1: order_request_attachments has three policies to authenticated (read, insert, delete)');
 select ok(
@@ -735,7 +742,7 @@ select is(
   'P10: order_request_attachments_storage_path_key is a unique index on storage_path');
 select is(
   (select string_agg(policyname || ':' || cmd, ',' order by policyname) from pg_policies
-    where schemaname = 'public' and tablename = 'schedule_events'),
+    where schemaname = 'public' and tablename = 'schedule_events' and policyname <> 'aal2_gate'),
   'schedule_events_delete:DELETE,schedule_events_insert:INSERT,schedule_events_select:SELECT,schedule_events_update:UPDATE',
   'P11: schedule_events has the same four policies');
 
@@ -964,6 +971,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;

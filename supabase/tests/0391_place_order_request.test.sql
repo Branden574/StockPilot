@@ -77,6 +77,17 @@
 begin;
 
 select plan(53);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; begin
+foreach t in array array[
+  'public.idempotency_keys',
+  'public.order_request_lines',
+  'public.order_requests',
+  'public.order_submissions',
+  'public.warehouse_charters',
+  'public.warehouses'
+] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+end $s6p$;
 
 \set orgA    '\'03910000-0000-0000-0000-00000000000a\''
 \set orgB    '\'03910000-0000-0000-0000-00000000000b\''
