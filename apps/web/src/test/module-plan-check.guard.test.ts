@@ -88,10 +88,8 @@ function caseArms(body: string, head: RegExp): Array<{ key: string; rank: number
  * yet, each with its reason. Remove an entry when the line is added; the test
  * below fails if an entry is no longer a gap, and for any gap not listed here.
  */
-const KNOWN_UNNAMED: Record<string, string> = {
-  instant_size_count:
-    'Known gap carried by the older draft PR #525, which restates the function; not part of the customer portal change.',
-};
+// Re-pinned by fix/module-plan-check-names-every-module: the list is empty, the function names every module with a minPlan.
+const KNOWN_UNNAMED: Record<string, string> = {};
 
 const TIER_CASE = /case\s+public\s*\.\s*org_effective_tier\s*\(\s*org_id\s*\)/i;
 const MODULE_CASE = /case\s+p_module\b/i;
