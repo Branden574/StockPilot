@@ -1938,6 +1938,15 @@ PGTAP_TESTS=(
   # and no INSERT on the maintenance photo table. The lock footprint is
   # scripts/db-concurrency/0564_migration_lock_footprint.sh.
   supabase/tests/0564_privileges_no_caller_uses.test.sql
+
+  # Write rules follow the app's checks, part C (0567, docket S11, slice
+  # S11-C): item_tags, uom_conversions, lot_pick_events and
+  # item_price_observations are written by the people who hold items:update
+  # (a tag may also be added by the member who created the item and holds
+  # items:create), with the lot_serial and price_tracking modules where the
+  # app asks them. The lock footprint is
+  # scripts/db-concurrency/0567_migration_lock_footprint.sh.
+  supabase/tests/0567_item_detail_write_rules.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
