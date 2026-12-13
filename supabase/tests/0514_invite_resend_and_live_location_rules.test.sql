@@ -82,6 +82,13 @@
 begin;
 
 select plan(80);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.delivery_locations',
+  'public.organization_invites'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA '\'511a0000-0000-0000-0000-00000000000a\''
 \set orgC '\'511a0000-0000-0000-0000-00000000000c\''
@@ -338,7 +345,7 @@ $$;
 -- The rules of a table: name:command, sorted.
 create function pg_temp.rules(p_table regclass) returns text language sql stable as $$
   select string_agg(pol.polname || ':' || pol.polcmd::text, ', ' order by pol.polname)
-    from pg_policy pol where pol.polrelid = p_table
+    from pg_policy pol where pol.polrelid = p_table and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')
 $$;
 
 -- The live point rules' shared WITH CHECK, as deparsed (S6).
@@ -1014,6 +1021,7 @@ begin
     return 'missing';
   end if;
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;

@@ -41,6 +41,16 @@
 
 begin;
 select plan(92);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.bins',
+  'public.procedure_comments',
+  'public.procedure_videos',
+  'public.procedures',
+  'public.tags'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA  '\'c11d0000-0000-4000-8000-00000000000a\''
 \set orgB  '\'c11d0000-0000-4000-8000-00000000000b\''
@@ -303,6 +313,7 @@ create function pg_temp.pols(p_tbl text) returns text language plpgsql as $$
 declare v text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     perform set_config('search_path', 'public, extensions', true);
     select string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                       || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1)
@@ -338,6 +349,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -668,7 +680,7 @@ select is(
 -- ═══ PART T: the rules, helpers, triggers, grants, defaults ═══════════════
 select is(
   (select string_agg(c.relname || '=' || (select string_agg(pol.polname || ':' || pol.polcmd::text, ',' order by pol.polname collate "C")
-                                           from pg_policy pol where pol.polrelid = c.oid), ' ' order by c.relname)
+                                           from pg_policy pol where pol.polrelid = c.oid and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')), ' ' order by c.relname)
      from pg_class c where c.relname in ('bins', 'tags', 'procedures', 'procedure_videos', 'procedure_comments') and c.relnamespace = 'public'::regnamespace),
   'bins=bins_delete:d,bins_insert:a,bins_select:r,bins_update:w procedure_comments=procedure_comments_delete_own:d,procedure_comments_insert:a,procedure_comments_select:r,procedure_comments_update_own:w '
   'procedure_videos=procedure_videos_delete:d,procedure_videos_insert:a,procedure_videos_select:r,procedure_videos_update:w procedures=procedures_delete:d,procedures_insert:a,procedures_select:r,procedures_update:w '

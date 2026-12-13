@@ -33,6 +33,12 @@
 
 begin;
 select plan(46);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.organizations'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA    '\'05400000-0000-4000-8000-00000000000a\''
 \set orgB    '\'05400000-0000-4000-8000-00000000000b\''
@@ -53,6 +59,7 @@ begin
       when 'unreadable' then 'this is not json'
       when 'none' then jsonb_build_object('sub', p_sub, 'role', p_as)::text
       else jsonb_build_object('sub', p_sub, 'role', p_as, 'aal', p_aal)::text end;
+    perform pg_temp.s6p_gate_off();
     perform set_config('request.jwt.claim.sub', coalesce(p_sub::text, ''), true);
     perform set_config('request.jwt.claims', v_claims, true);
     perform set_config('role', p_as, true);
@@ -101,6 +108,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -321,7 +329,7 @@ select is(
   'ERR:42501:new row violates row-level security policy for table "organizations": / ERR:42501:new row violates row-level security policy for table "organizations":',
   'I1: a signed-in user and anon cannot insert an organization at all (no INSERT policy), so an insert needs no rule of its own');
 select is(
-  (select string_agg(po.polname || ':' || po.polcmd::text, ',' order by po.polname collate "C") from pg_policy po where po.polrelid = 'public.organizations'::regclass)
+  (select string_agg(po.polname || ':' || po.polcmd::text, ',' order by po.polname collate "C") from pg_policy po where po.polrelid = 'public.organizations'::regclass and po.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete'))
   || '|' || (select relrowsecurity::text from pg_class where oid = 'public.organizations'::regclass),
   'organizations_delete:d,organizations_select:r,organizations_update:w|true',
   'I2: the policies on organizations are select, update and delete only, with row level security on');

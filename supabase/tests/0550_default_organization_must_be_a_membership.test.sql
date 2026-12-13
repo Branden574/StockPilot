@@ -23,6 +23,12 @@
 
 begin;
 select plan(51);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.user_profiles'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA '\'05500000-0000-4000-8000-00000000000a\''
 \set orgB '\'05500000-0000-4000-8000-00000000000b\''
@@ -154,6 +160,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then execute p_prep; end if;
     execute pg_temp.mig('0550', p_tag);
     raise exception using errcode = 'XX550', message = 'undo';
@@ -242,7 +249,7 @@ select is(
   '0/0', 'S4: the three functions exist and no API role and not the service role can execute them');
 select is(
   (select md5(string_agg(polname || '|' || polcmd::text || '|' || coalesce(pg_get_expr(polqual, polrelid), '') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '') || '|' || polroles::regrole[]::text, E'\n' order by polname collate "C"))
-     from pg_policy where polrelid = 'public.user_profiles'::regclass),
+     from pg_policy where polrelid = 'public.user_profiles'::regclass and polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')),
   'd6445d5cab59ef2ba769a3b95f453134', 'S5: the three policies of user_profiles are unchanged');
 select is(
   (select pg_get_triggerdef(t.oid) from pg_trigger t where t.tgrelid = 'auth.users'::regclass and t.tgname = 'on_auth_user_email_updated'),

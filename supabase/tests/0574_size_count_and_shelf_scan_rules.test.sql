@@ -40,6 +40,15 @@
 
 begin;
 select plan(70);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.cycle_count_ai_scans',
+  'public.size_count_events',
+  'public.size_count_sessions',
+  'public.size_count_training_samples'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA  '\'e11e0000-0000-4000-8000-00000000000a\''
 \set orgB  '\'e11e0000-0000-4000-8000-00000000000b\''
@@ -216,6 +225,7 @@ create function pg_temp.pols(p_tbl text) returns text language plpgsql as $$
 declare v text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     perform set_config('search_path', 'public, extensions', true);
     select string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                       || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1)
@@ -250,6 +260,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -601,7 +612,7 @@ select is(
                      || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1) from unnest(pol.polroles) x),
                      ' ' order by c.relname, pol.polname collate "C")
      from pg_policy pol join pg_class c on c.oid = pol.polrelid
-    where c.relname in ('size_count_sessions', 'size_count_events', 'size_count_training_samples', 'cycle_count_ai_scans') and c.relnamespace = 'public'::regnamespace),
+    where c.relname in ('size_count_sessions', 'size_count_events', 'size_count_training_samples', 'cycle_count_ai_scans') and c.relnamespace = 'public'::regnamespace and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')),
   'cycle_count_ai_scans:cc_ai_scans_insert:a:authenticated cycle_count_ai_scans:cc_ai_scans_no_delete:d:authenticated '
   'cycle_count_ai_scans:cc_ai_scans_select:r:authenticated cycle_count_ai_scans:cc_ai_scans_update:w:authenticated '
   'size_count_events:size_count_events_insert:a:authenticated size_count_events:size_count_events_select:r:authenticated '
@@ -653,8 +664,8 @@ select is(
   'T7: an organization whose two modules are off has them off (the fixture turned them on in A, B and D)');
 -- Re-pinned by 0575 (its migration drops one of the two size_count_adjustments rules).
 select is(
-  (select count(*)::text from pg_policy pol where pol.polrelid = 'public.size_count_adjustments'::regclass)
-  || '/' || (select count(*)::text from pg_policy pol where pol.polrelid = 'public.cycle_counts'::regclass),
+  (select count(*)::text from pg_policy pol where pol.polrelid = 'public.size_count_adjustments'::regclass and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete'))
+  || '/' || (select count(*)::text from pg_policy pol where pol.polrelid = 'public.cycle_counts'::regclass and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')),
   '1/3',
   'T8: size_count_adjustments (one rule) and cycle_counts (three rules) are not touched by this file');
 select is(

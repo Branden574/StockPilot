@@ -36,6 +36,16 @@
 
 begin;
 select plan(34);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.import_jobs',
+  'public.inventory_stock',
+  'public.putaway_moves',
+  'public.size_count_adjustments',
+  'public.tolerance_profiles'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA   '\'05750000-0000-4000-8000-00000000000a\''
 \set orgB   '\'05750000-0000-4000-8000-00000000000b\''
@@ -146,6 +156,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -191,7 +202,7 @@ end $$;
 -- ══ D. Catalog ═════════════════════════════════════════════════════════════
 select is(
   (select string_agg(c.relname || ':' || coalesce((select string_agg(p.polname || '/' || p.polcmd::text, ',' order by p.polname)
-                                                    from pg_policy p where p.polrelid = c.oid), '-')
+                                                    from pg_policy p where p.polrelid = c.oid and p.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')), '-')
                      || ':' || c.relrowsecurity::text, E'\n' order by c.relname)
      from pg_class c where c.oid = any (array['public.import_jobs'::regclass, 'public.inventory_stock'::regclass,
        'public.putaway_moves'::regclass, 'public.size_count_adjustments'::regclass, 'public.tolerance_profiles'::regclass])),
@@ -366,7 +377,7 @@ select ok(
 
 -- ══ Z. Every undone attempt changed nothing ═══════════════════════════════
 select is(
-  (select count(*) from pg_policy where polrelid = any (array['public.import_jobs'::regclass, 'public.inventory_stock'::regclass,
+  (select count(*) from pg_policy where polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = any (array['public.import_jobs'::regclass, 'public.inventory_stock'::regclass,
        'public.putaway_moves'::regclass, 'public.size_count_adjustments'::regclass, 'public.tolerance_profiles'::regclass]))
   || '|' || (select count(*) from pg_policy where polrelid = 'storage.objects'::regclass and polname like 'size-count-training%')
   || '|' || (select count(*) from unnest(pg_temp.tables()) t(t) where has_table_privilege('authenticated', format('public.%I', t.t), 'INSERT')),

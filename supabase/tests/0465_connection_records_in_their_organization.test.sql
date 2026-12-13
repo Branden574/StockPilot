@@ -51,6 +51,13 @@
 begin;
 
 select plan(26);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.connection_mappings',
+  'public.connection_sync_log'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA     '\'04650000-0000-0000-0000-00000000000a\''
 \set orgB     '\'04650000-0000-0000-0000-00000000000b\''

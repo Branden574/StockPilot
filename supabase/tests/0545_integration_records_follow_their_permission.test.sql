@@ -41,6 +41,17 @@
 begin;
 
 select plan(46);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.carrier_shipments',
+  'public.connection_mappings',
+  'public.connection_sync_log',
+  'public.integration_deliveries',
+  'public.integration_endpoints',
+  'public.org_connections'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA '\'527b0000-0000-0000-0000-00000000000a\''
 \set orgB '\'527b0000-0000-0000-0000-00000000000b\''
@@ -331,6 +342,7 @@ as $$
    where pol.polrelid in ('public.org_connections'::regclass, 'public.connection_sync_log'::regclass,
                           'public.integration_endpoints'::regclass, 'public.integration_deliveries'::regclass,
                           'public.connection_mappings'::regclass, 'public.carrier_shipments'::regclass)
+     and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')
    order by c.relname, pol.polname
 $$;
 
@@ -689,6 +701,7 @@ begin
     return 'missing';
   end if;
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -798,6 +811,7 @@ begin
     return 'missing';
   end if;
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -835,6 +849,7 @@ begin
     return 'missing';
   end if;
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;

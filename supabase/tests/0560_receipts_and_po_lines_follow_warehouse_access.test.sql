@@ -48,6 +48,16 @@
 
 begin;
 select plan(64);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.purchase_order_items',
+  'public.purchase_orders',
+  'public.receipt_line_lots',
+  'public.receipt_lines',
+  'public.receipts'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA  '\'05600000-0000-4000-8000-00000000000a\''
 \set orgB  '\'05600000-0000-4000-8000-00000000000b\''
@@ -325,6 +335,7 @@ create function pg_temp.fp(p_tbl text) returns text language plpgsql as $$
 declare v text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     perform set_config('search_path', 'public, extensions', true);
     select md5(string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                           || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1) from unnest(pol.polroles) x)
@@ -343,6 +354,7 @@ create function pg_temp.pol(p_tbl text, p_name text) returns text language plpgs
 declare v text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     perform set_config('search_path', 'public, extensions', true);
     select coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-') || ' || ' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-')
       into v from pg_policy pol where pol.polrelid = to_regclass(p_tbl) and pol.polname = p_name;
@@ -372,6 +384,7 @@ create function pg_temp.try_block(p_tag text, p_prep text, p_mid text default nu
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -690,7 +703,7 @@ select is(
 select is(
   (select string_agg(c.relname || ':' || pol.polname || ':' || pol.polcmd::text || ':' || pol.polroles::regrole[]::text, ', ' order by c.relname, pol.polname)
      from pg_policy pol join pg_class c on c.oid = pol.polrelid
-    where c.oid in ('public.receipts'::regclass, 'public.receipt_lines'::regclass, 'public.receipt_line_lots'::regclass, 'public.purchase_order_items'::regclass)),
+    where c.oid in ('public.receipts'::regclass, 'public.receipt_lines'::regclass, 'public.receipt_line_lots'::regclass, 'public.purchase_order_items'::regclass) and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')),
   'purchase_order_items:purchase_order_items_delete:d:{authenticated}, purchase_order_items:purchase_order_items_insert:a:{authenticated}, purchase_order_items:purchase_order_items_select:r:{authenticated}, purchase_order_items:purchase_order_items_update:w:{authenticated}, '
   'receipt_line_lots:receipt_line_lots_delete:d:{authenticated}, receipt_line_lots:receipt_line_lots_insert:a:{authenticated}, receipt_line_lots:receipt_line_lots_select:r:{authenticated}, receipt_line_lots:receipt_line_lots_update:w:{authenticated}, '
   'receipt_lines:receipt_lines_delete:d:{authenticated}, receipt_lines:receipt_lines_insert:a:{authenticated}, receipt_lines:receipt_lines_select:r:{authenticated}, receipt_lines:receipt_lines_update:w:{authenticated}, '
@@ -748,7 +761,7 @@ select is(
   'T9: row level security is on and not forced on the four tables and on purchase_orders');
 select is(
   (select string_agg(pol.polname || ':' || md5(coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-') || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-')), ', ' order by pol.polname)
-     from pg_policy pol where pol.polrelid = 'public.purchase_order_items'::regclass and pol.polname <> 'purchase_order_items_select'),
+     from pg_policy pol where pol.polrelid = 'public.purchase_order_items'::regclass and pol.polname <> 'purchase_order_items_select' and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')),
   'purchase_order_items_delete:1605559e9ac92ffd683ccbd6254a839f, purchase_order_items_insert:87008c26008ce66284ce29245fe82ec8, purchase_order_items_update:c63c2b4e5c9a0143cca12343943d2fa9',
   'T10: the three write rules of purchase_order_items (0491) are not changed');
 

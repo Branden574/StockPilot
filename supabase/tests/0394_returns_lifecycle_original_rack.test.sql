@@ -129,6 +129,12 @@
 begin;
 
 select plan(126);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.return_decisions'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 -- Returns RX-4 (0398, the contract, 2026-10-11) revoked what A2 and A3 pin
 -- and what the old tabs' raw edges in B and K send: INSERT on returns and

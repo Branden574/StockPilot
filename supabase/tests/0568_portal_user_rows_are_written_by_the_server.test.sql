@@ -36,6 +36,12 @@
 begin;
 set local timezone to 'UTC';
 select plan(50);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.customer_users'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orga  '\'a8400000-0000-4000-8000-00000000000a\''
 \set orgb  '\'a8400000-0000-4000-8000-00000000000b\''

@@ -14,6 +14,12 @@
 -- nothing is left behind.
 begin;
 select plan(58);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.organization_modules'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set o_free  '''b1260000-0000-0000-0000-0000000000f0'''
 \set o_pro   '''b1260000-0000-0000-0000-0000000000f1'''
