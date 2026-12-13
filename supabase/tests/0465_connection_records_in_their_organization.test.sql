@@ -47,6 +47,7 @@
 -- begin/rollback: nothing leaks.
 -- Namespace 04650000; undo code XX465.
 
+-- Re-pinned by 0545: connection_mappings has no member write rule; the sync log replay rule is connection_sync_log_replay (P4 pins it).
 begin;
 
 select plan(26);
@@ -456,8 +457,8 @@ select is(
   'M1: a mapping of A naming B''s connection, by every rank that may write A''s mappings (manager, and members of both): refused 42501');
 select is(
   pg_temp.each(pg_temp.who('manager'), format('update public.connection_mappings set connection_id = %L where id = %L', :connB, pg_temp.fx('mapA'))),
-  pg_temp.same(pg_temp.who('manager'), '42501:-:new row violates row-level security policy for table "connection_mappings"'),
-  'M2: A''s mapping pointed at B''s connection, by every rank that may change it: refused 42501');
+  pg_temp.same(pg_temp.who('manager'), 'ok:0'),
+  'M2: A''s mapping pointed at B''s connection, by every rank: no row changes (no member write rule)');
 select is(
   pg_temp.attempt('authenticated', :bothMgr, format($q$insert into public.connection_mappings (connection_id, organization_id, entity_type, local_id, external_id)
      values (%L, %L, 'supplier', %L, 'B465-EVIL')
@@ -481,8 +482,8 @@ select is(
   || ' / ' || pg_temp.attempt('service_role', null, format($q$insert into public.connection_mappings (connection_id, organization_id, entity_type, local_id, external_id, external_meta, updated_at)
      values (%L, %L, 'bill', gen_random_uuid(), 'B465-BILL', '{}', now())
      on conflict (connection_id, entity_type, local_id) do update set external_id = excluded.external_id$q$, :connA, :orgA)),
-  'mgr=ok:1, bothMgr=ok:1 / mgr=ok:1, admVwr=ok:1 / mgrVwr=ok:1 / mgr=ok:1 / ok:1',
-  'M4: mappings of A naming A''s connection (insert, edit, upsert, delete), and the drainer''s upsert as the service role: as before');
+  'mgr=42501:-:new row violates row-level security policy for table "connection_mappings", bothMgr=42501:-:new row violates row-level security policy for table "connection_mappings" / mgr=ok:0, admVwr=ok:0 / mgrVwr=42501:-:new row violates row-level security policy for table "connection_mappings" / mgr=ok:0 / ok:1',
+  'M4: mappings of A naming A''s connection (insert, edit, upsert, delete) by members change nothing (no member write rule), and the drainer''s upsert as the service role works');
 
 -- ══ L. Sync log entries ═══════════════════════════════════════════════════
 select is(
@@ -568,8 +569,8 @@ begin
 end $p4$;
 select is(
   (select string_agg(tbl || '=' || v, ', ' order by tbl) from p_rules),
-  'public.connection_mappings=' || 'd5dd21530640dd1d' || '83afa52b9e67f42a' || ', public.connection_sync_log=' || '6dc621dbbe341739' || '48c34cd994360e62',
-  'P4: the mapping and sync log write rules are the ones M and L prove (md5 of their deparse)');
+  'public.connection_mappings=' || 'd41d8cd98f00b204' || 'e9800998ecf8427e' || ', public.connection_sync_log=' || '17df74600d0fca8d' || '95c968761992c277',
+  'P4: the mapping table has no write rule and the sync log replay rule is the one L proves (md5 of their deparse)');
 select is(
   (select md5(p.prosrc) || '|' || (select string_agg(t.tgrelid::regclass::text, ',' order by t.tgrelid::regclass::text collate "C")
                                      from pg_trigger t where t.tgfoid = p.oid)

@@ -1743,6 +1743,17 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/customer_users_server_stamps_migration_lock_footprint.sh.
   supabase/tests/0544_customer_users_server_stamps.test.sql
 
+  # Integration records follow their permission (0545, docket S27 part b):
+  # connection rows follow Manage shipping (EasyPost) or Manage integrations
+  # (every other provider), the replay of a failed export either key (with
+  # 0465's connection and event terms), webhook endpoints and deliveries
+  # Manage integrations, all through rls_orgs_with_permission with no role
+  # floor (16 personas); connection_mappings and carrier_shipments take no
+  # signed-in write; a connection keeps its id and provider. The preflight and
+  # post-check are replayed from the recorded statements; the lock footprint is
+  # scripts/db-concurrency/0545_migration_lock_footprint.sh.
+  supabase/tests/0545_integration_records_follow_their_permission.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice

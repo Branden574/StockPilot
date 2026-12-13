@@ -1897,6 +1897,35 @@ actually fire.
   foreign key actions, the preflight, lock prelude and post-check replayed
   from the recorded statements).
 
+### INV-C19 — the integration records follow Manage integrations and Manage shipping
+
+- **Invariant**: a connection row (`org_connections`) is added and changed by
+  a member who holds `shipping:manage` (the `easypost` row) or
+  `integrations:manage` (every other provider), through
+  `rls_orgs_with_permission` and no role floor; no signed-in role deletes one.
+  A failed sync entry (`connection_sync_log`, `error` or `dead`) is set back
+  to `pending` by a member who holds either key, and the new row's connection
+  and queued event belong to its organization (`connection_in_org`,
+  `outbox_event_in_org`). Webhook endpoints and deliveries
+  (`integration_endpoints`, `integration_deliveries`) follow
+  `integrations:manage`. `connection_mappings` and `carrier_shipments` have
+  member read rules only; the service role writes them. For `authenticated`
+  and `anon`, an update that changes a connection's `id` or `provider_id` is
+  refused (42501, `trg_zz_org_connections_identity_fixed`); its organization
+  (0463) and its stored secret (0465) are fixed by their own triggers.
+- **Why it matters**: the app asks the same keys before every integration
+  write, so the database follows the app's rule whichever client wrote the
+  row, and a revoked key is revoked in the database too.
+- **Enforced by**: migration 0545, five rules created and six dropped, behind
+  a preflight, a lock prelude and a post-check.
+- **Tested at**:
+  [`0545_integration_records_follow_their_permission.test.sql`](../../supabase/tests/0545_integration_records_follow_their_permission.test.sql)
+  (16 personas for every write shape, the replay rule's two terms, the
+  triggers, the rule text, the preflight, lock prelude and post-check
+  replayed from the recorded statements) and
+  `packages/core/src/constants/permissions.integrations.test.ts` (the newest
+  definition of each rule in the migrations).
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
