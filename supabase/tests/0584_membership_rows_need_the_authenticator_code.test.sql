@@ -67,6 +67,7 @@
 
 begin;
 select plan(102);
+-- Re-pinned by 0583: user_profiles no longer differs between the 0584 rules on and off, so G2, G6 and P13 expect that.
 
 \set orgA '\'a0584000-0000-4000-8000-00000000000a\''
 \set orgB '\'a0584000-0000-4000-8000-00000000000b\''
@@ -491,7 +492,7 @@ insert into sw select s.label, pg_temp.sweep(s.label), pg_temp.sweep(s.label, fa
 select is((select string_agg(label, ',' order by label) from sw where gate_on = gate_off), 'ANON,E2,NF,SVC,UV',
   'G1: at the second level, with no factor, with an unverified factor, anon and the service role every table in public answers with the same rows with and without the new rules');
 select is((select string_agg(pg_temp.diff(gate_on, gate_off), ';' order by label) from sw where label in ('E1', 'E0', 'ST', 'BX')),
-          'organization_members,user_profiles;organization_members,user_profiles;organization_members,user_profiles;organization_members,user_profiles',
+          'organization_members;organization_members;organization_members;organization_members',
   'G2: for an enrolled account at the first level or with no level, the tables whose rows differ are exactly organization_members and user_profiles (the rule for members of one organization)');
 select is((select (length(gate_off) - length(replace(gate_off, ',', '')))::int from sw where label = 'E2') >= 14, true,
   'G3 (vacuity): the second-level sweep finds at least fourteen tables with rows, so the sweep is not judging empty tables');
@@ -508,7 +509,7 @@ select is((select pg_temp.diff(a.gate_on, b.gate_on) from sw a, sw b where a.lab
 select is((select split_part(split_part(gate_on, 'user_profiles=', 2), ',', 1) from sw where label = 'E1')
           || '/' || (select split_part(split_part(gate_off, 'user_profiles=', 2), ',', 1) from sw where label = 'E1')
           || '/' || (select split_part(split_part(gate_on, 'user_profiles=', 2), ',', 1) from sw where label = 'E2'),
-          '1/6/6',
+          '1/1/6',
   'G6: the profiles an enrolled account at the first level reads: its own only (six at the second level)');
 select is((select split_part(split_part(gate_on, 'organization_members=', 2), ',', 1) from sw where label = 'E1')
           || '/' || (select split_part(split_part(gate_on, 'organization_members=', 2), ',', 1) from sw where label = 'E2'),
@@ -569,7 +570,7 @@ select is(pg_temp.pathw($$delete from public.push_tokens where user_id = '#SUB#'
 select is(pg_temp.path($$select (select count(*) from public.user_profiles)::text$$)
           || '/' || pg_temp.path($$select (select count(*) from public.user_profiles)::text$$, false)
           || '/' || pg_temp.path($$select (select count(*) from public.user_profiles)::text$$, true, 'E2'),
-          '1/6/6',
+          '1/1/6',
   'P13: what changes for the session that owes its code: it reads its own profile and not its colleagues'' (they were six) and its colleagues'' membership rows, nothing else');
 select is(pg_temp.path($$select (select count(*) from public.organizations)::text || '/' || (select count(*) from public.warehouses)::text || '/' || (select count(*) from public.categories)::text
                          || '/' || (select count(*) from public.saved_views)::text || '/' || (select count(*) from public.notifications)::text$$),
