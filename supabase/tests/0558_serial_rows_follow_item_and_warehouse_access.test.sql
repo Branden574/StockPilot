@@ -721,10 +721,11 @@ select is(
      from pg_proc p where p.oid in ('ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text)'::regprocedure, 'ledger.reverse_receipt(uuid,text)'::regprocedure)),
   'ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text):false, ledger.reverse_receipt(uuid,text):false',
   'T4: the receipt functions run as their caller (so the manager terms of the rules are what lets them through)');
+-- Re-pinned by 0556: T5 lists the three recording triggers 0556 adds to serial_registry (and 0558's own preflight and post-check pin the same list).
 select is(
   (select string_agg(t.tgname || ':' || t.tgenabled::text, ',' order by t.tgname) from pg_trigger t
     where t.tgrelid = 'public.serial_registry'::regclass and not t.tgisinternal),
-  'serial_registry_updated_at:O',
+  'serial_registry_updated_at:O,trg_zz_record_serial_row_changed:O,trg_zz_record_serial_row_removed:O,trg_zz_record_serial_rows_added:O',
   'T5: the trigger of serial_registry is unchanged');
 select is(
   (select string_agg(r.role || '=' || has_table_privilege(r.role, 'public.serial_registry', 'select')::text || has_table_privilege(r.role, 'public.serial_registry', 'insert')::text

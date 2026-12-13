@@ -217,7 +217,7 @@ begin
     into v_trig
     from pg_trigger t
    where t.tgrelid = to_regclass('public.serial_registry') and not t.tgisinternal;
-  if v_trig is distinct from 'serial_registry_updated_at:O' then
+  if v_trig is distinct from 'serial_registry_updated_at:O,trg_zz_record_serial_row_changed:O,trg_zz_record_serial_row_removed:O,trg_zz_record_serial_rows_added:O' then
     v_bad := v_bad || format(' triggers drifted (serial_registry: %s);', coalesce(v_trig, 'none'));
   end if;
 
@@ -523,7 +523,7 @@ begin
     into v_trig
     from pg_trigger t
    where t.tgrelid = to_regclass('public.serial_registry') and not t.tgisinternal;
-  if v_trig is distinct from 'serial_registry_updated_at:O' then
+  if v_trig is distinct from 'serial_registry_updated_at:O,trg_zz_record_serial_row_changed:O,trg_zz_record_serial_row_removed:O,trg_zz_record_serial_rows_added:O' then
     v_bad := v_bad || format(' triggers drifted (serial_registry: %s);', coalesce(v_trig, 'none'));
   end if;
 
