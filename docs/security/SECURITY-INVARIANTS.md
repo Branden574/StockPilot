@@ -2244,6 +2244,37 @@ actually fire.
   recorded statements) and the lock footprint in
   `scripts/db-concurrency/0566_migration_lock_footprint.sh`.
 
+### INV-C24 — a portal user row is written only by the server
+
+- **Invariant**: on `public.customer_users`, `anon` and `authenticated` hold
+  no `INSERT`, no `UPDATE` and no column-level privilege of either kind, and
+  PUBLIC holds nothing. `SELECT` and `DELETE` stay for them (the Customers
+  page reads and removes with the member's own client; row-level security
+  still decides which rows), and `service_role` holds every privilege. The
+  only writer of a row is the server: the invite writes it with the
+  service-role client, after the module, permission, plan and
+  customer-in-organization checks, for the account GoTrue returned for the
+  address it has just emailed, and only once the email provider accepted the
+  email. A member's token therefore cannot create a mapping for an account
+  the workspace did not invite, nor change a row's address or inviter. No
+  source writes the table with a member's client (a guard test reads the
+  repository).
+- **Why it matters**: the portal opens the workspace of the account's
+  mappings. A mapping that the invited account never received an email for
+  would let a workspace place itself in another workspace's customer's
+  portal; and the portal stores an acceptance only through the invitation the
+  person pressed (the pass the confirm route leaves, which names one account
+  and one customer), never by a visit.
+- **Enforced by**: migration 0568 (a revoke, behind a preflight and a
+  post-check; it takes no table lock), the stamp trigger of 0544 as depth, and
+  the invite's server-client write in `CustomersService.inviteUser`.
+- **Tested at**: INV-54 and INV-54b,
+  [`0568_portal_user_rows_are_written_by_the_server.test.sql`](../../supabase/tests/0568_portal_user_rows_are_written_by_the_server.test.sql)
+  (the grants, the refusals for every role, the kept reads, removals, stamps
+  and cascades, the preflight and post-check replayed from the recorded
+  statements), `src/test/customer-users-writes.guard.test.ts` and
+  `src/test/portal-invite-pass.guard.test.ts`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
