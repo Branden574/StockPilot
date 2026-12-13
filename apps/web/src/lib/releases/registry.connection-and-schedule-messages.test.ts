@@ -936,11 +936,13 @@ describe('the Integrations and schedule event release: who is told', () => {
 describe('the Integrations and schedule event release: the code the words rest on', () => {
   it('Settings, Integrations shows the message for ?error=forbidden with the accounting cards, and links Settings > Security', () => {
     const page = source('apps/web/src/app/(dashboard)/dashboard/settings/integrations/page.tsx');
-    expect(page).toContain("const connectRefused = showQbo && returnedError === 'forbidden';");
+    // Re-pinned by S35: the line is one entry of the page's table of connect notices (lib/integrations/connect-notices.ts).
+    const notices = source('apps/web/src/lib/integrations/connect-notices.ts');
+    expect(page).toContain('const notice = showQbo ? connectNotice(returned) : null;');
     expect(page).toContain(
       "const showQbo = integrationsAccess.enabled && can(ctx, 'integrations:manage');",
     );
-    expect(page).toContain(
+    expect(notices).toContain(
       'The connection was not finished because your access could not be confirmed.',
     );
     expect(page).toContain('If your organization requires an authenticator, set one up in');

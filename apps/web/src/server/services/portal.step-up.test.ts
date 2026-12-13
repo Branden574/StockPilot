@@ -69,7 +69,8 @@ const CUSTOMER = '77777777-7777-4777-8777-777777777777';
 function table(single: unknown, list: unknown[] = []) {
   const q: Record<string, unknown> = {};
   const self = () => q;
-  for (const m of ['select', 'eq', 'is', 'update']) q[m] = self;
+  // Re-pinned by fix/portal-opens-the-first-accepted-customer: the reads are ordered, bounded and batched, so the stub answers order, limit and in with lists.
+  for (const m of ['select', 'eq', 'is', 'update', 'in', 'order', 'limit']) q[m] = self;
   q.maybeSingle = async () => ({ data: single, error: null });
   q.then = (resolve: (v: unknown) => unknown) =>
     Promise.resolve({ data: list, error: null }).then(resolve);
@@ -101,15 +102,15 @@ vi.mock('@/lib/supabase/admin', () => ({
           ]);
         }
         if (name === 'organization_modules') {
-          return table({ module_id: 'b2b_portal', settings: null });
+          return table({ module_id: 'b2b_portal', settings: null }, [
+            { organization_id: ORG, module_id: 'b2b_portal', settings: null },
+          ]);
         }
         if (name === 'organizations') {
-          return table({
-            name: 'Example Supplier',
-            logo_url: null,
-            plan: null,
-            access_tier: 'business',
-          });
+          return table(
+            { name: 'Example Supplier', logo_url: null, plan: null, access_tier: 'business' },
+            [{ id: ORG, name: 'Example Supplier', logo_url: null, plan: null, access_tier: 'business' }],
+          );
         }
         return table(null);
       },

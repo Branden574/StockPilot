@@ -113,12 +113,23 @@ vi.mock('@/lib/supabase/admin', () => ({
           },
         );
       }
-      if (name === 'organization_modules') return table(name, state.modules);
-      if (name === 'organizations') {
-        return table(name, {
-          data: { name: 'Example Supplier', logo_url: null, plan: null, access_tier: 'business' },
-          error: null,
+      // Re-pinned by fix/portal-opens-the-first-accepted-customer: the module and organization reads are batched lists.
+      if (name === 'organization_modules')
+        return table(name, state.modules, {
+          data: state.modules.data ? [{ organization_id: ORG, ...(state.modules.data as object) }] : [],
+          error: state.modules.error,
         });
+      if (name === 'organizations') {
+        return table(
+          name,
+          { data: null, error: null },
+          {
+            data: [
+              { id: ORG, name: 'Example Supplier', logo_url: null, plan: null, access_tier: 'business' },
+            ],
+            error: null,
+          },
+        );
       }
       return table(name, { data: null, error: null });
     },

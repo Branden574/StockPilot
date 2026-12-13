@@ -10,6 +10,17 @@ vi.mock('@/server/services/audit', () => ({
 }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
 
+// The verified session the connect state is bound to. A test sets `answer`:
+// the session id, or null for a session that cannot be verified.
+const verifiedSession = vi.hoisted(() => ({ answer: 'session-start-1' as string | null }));
+vi.mock('@/lib/auth/verified-claims', () => ({
+  readVerifiedSessionClaimsOf: vi.fn(async (_client: unknown, userId: string) =>
+    verifiedSession.answer
+      ? { userId, sessionId: verifiedSession.answer, aal: 'aal1', amr: [], email: null }
+      : null,
+  ),
+}));
+
 const deleteSpy = vi.fn(async (_admin: unknown, _secretId: string) => undefined);
 const putSpy = vi.fn(
   async (_admin: unknown, _name: string, _secret: Record<string, unknown>) => 'vault-secret-id-1',
@@ -69,6 +80,7 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { EasyPostApiError } from '@/server/connectors/easypost/client';
 import { audit } from '@/server/services/audit';
+import { oauthStateDigest } from '@/server/connectors/oauth-state';
 import { ConnectionsService } from './connections';
 import { ServiceError } from './context';
 import { INTEGRATION_WRITE_REFUSED } from './integration-events';
@@ -84,6 +96,7 @@ const ORIGINAL_QBO_CLIENT_ID = env.QBO_CLIENT_ID;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  verifiedSession.answer = 'session-start-1';
   adminClientHolder.client = { _admin: true };
   // Reset the EasyPost key validation to the happy path (good key); the
   // bad-key test overrides it.
@@ -96,6 +109,7 @@ afterEach(() => {
   (env as { QBO_CLIENT_ID: string }).QBO_CLIENT_ID = ORIGINAL_QBO_CLIENT_ID;
 });
 
+// Re-pinned by S35: the row holds a digest of the state; the authorize URL carries the state itself.
 describe('ConnectionsService.beginConnect', () => {
   it('throws forbidden when the caller lacks integrations:manage', async () => {
     const stub = makeSupabaseStub();
@@ -151,8 +165,8 @@ describe('ConnectionsService.beginConnect', () => {
     expect(upsertArgs.organization_id).toBe('org-test');
     expect(upsertArgs.provider_id).toBe('quickbooks');
     expect(upsertArgs.status).toBe('pending');
-    expect(typeof upsertArgs.oauth_state).toBe('string');
-    expect((upsertArgs.oauth_state as string).length).toBeGreaterThan(16);
+    // Only a digest is stored (the rest of the rule is the test below).
+    expect(upsertArgs.oauth_state).toMatch(/^v1:\d{13}:[0-9a-f]{64}$/);
     // Fresh insert stamps the connector with the establishing user + env.
     expect(upsertArgs.created_by).toBe('user-test');
     expect(upsertArgs.settings).toMatchObject({ env: 'sandbox' });
@@ -164,7 +178,7 @@ describe('ConnectionsService.beginConnect', () => {
     );
     expect(parsed.searchParams.get('response_type')).toBe('code');
     expect(parsed.searchParams.get('scope')).toBe('com.intuit.quickbooks.accounting');
-    expect(parsed.searchParams.get('state')).toBe(upsertArgs.oauth_state);
+    expect(parsed.searchParams.get('state')).toMatch(/^\d{13}\.[0-9a-f]{64}$/);
     expect(parsed.searchParams.get('redirect_uri')).toContain(
       '/api/integrations/quickbooks/callback',
     );
@@ -219,7 +233,65 @@ describe('ConnectionsService.beginConnect', () => {
     expect(upsertArgs.created_by).toBe('original-owner');
     // Status is reset to pending + a fresh CSRF state is rotated in.
     expect(upsertArgs.status).toBe('pending');
-    expect(typeof upsertArgs.oauth_state).toBe('string');
+    expect(upsertArgs.oauth_state).toMatch(/^v1:\d{13}:[0-9a-f]{64}$/);
+  });
+
+  it('stores only the digest bound to the person and the session that started, never the state in the authorize URL', async () => {
+    const stub = makeSupabaseStub({
+      'org_connections.select': { data: [], error: null },
+      'org_connections.insert': { data: [{ id: 'conn-1' }], error: null },
+    });
+    const svc = new ConnectionsService(
+      makeServiceContext(stub.client, {
+        role: 'owner',
+        userId: 'starter-1',
+        enabledModules: new Set<ModuleId>(['integrations']),
+      }),
+    );
+
+    const url = await svc.beginConnect('quickbooks');
+
+    const state = new URL(url).searchParams.get('state')!;
+    const stored = stub.chainArgsAll.get('org_connections.insert')?.[0]?.[0]?.[0] as Record<string, unknown>;
+    expect(stored.oauth_state).toBe(
+      oauthStateDigest({ provider: 'quickbooks', userId: 'starter-1', sessionId: 'session-start-1', state }),
+    );
+    // Neither the state nor its random part is anywhere in what was written.
+    expect(JSON.stringify(stored)).not.toContain(state);
+    expect(JSON.stringify(stored)).not.toContain(state.split('.')[1]);
+    // Another person, or the same person in another session, would hold another digest.
+    expect(stored.oauth_state).not.toBe(
+      oauthStateDigest({ provider: 'quickbooks', userId: 'someone-else', sessionId: 'session-start-1', state }),
+    );
+    expect(stored.oauth_state).not.toBe(
+      oauthStateDigest({ provider: 'quickbooks', userId: 'starter-1', sessionId: 'session-start-2', state }),
+    );
+  });
+
+  it('each start makes its own state', async () => {
+    const urls: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const stub = makeSupabaseStub({
+        'org_connections.select': { data: [], error: null },
+        'org_connections.insert': { data: [{ id: 'conn-1' }], error: null },
+      });
+      const svc = new ConnectionsService(
+        makeServiceContext(stub.client, { role: 'owner', enabledModules: new Set<ModuleId>(['integrations']) }),
+      );
+      urls.push(await svc.beginConnect('quickbooks'));
+    }
+    expect(new URL(urls[0]!).searchParams.get('state')).not.toBe(new URL(urls[1]!).searchParams.get('state'));
+  });
+
+  it('refuses to start, and writes no row, when the session cannot be verified', async () => {
+    verifiedSession.answer = null;
+    const stub = makeSupabaseStub({ 'org_connections.select': { data: [], error: null } });
+    const svc = new ConnectionsService(
+      makeServiceContext(stub.client, { role: 'owner', enabledModules: new Set<ModuleId>(['integrations']) }),
+    );
+
+    await expect(svc.beginConnect('quickbooks')).rejects.toMatchObject({ code: 'forbidden' });
+    expect(stub.fromCalls).not.toContain('org_connections');
   });
 
   it('throws validation_error when QBO_CLIENT_ID is not configured', async () => {
