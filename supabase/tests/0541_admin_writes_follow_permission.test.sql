@@ -322,12 +322,14 @@ create function pg_temp.mig_count(p_tag text) returns bigint language sql stable
    where m.name = 'admin_writes_follow_permission' and position(p_tag in st) > 0
 $$;
 
+-- Re-pinned by 0562: the replay starts without the five recording triggers 0562 added to organization_members and user_warehouse_assignments (the census below is as this migration saw it).
 -- A block of recorded statements run again after p_prep, ALWAYS undone:
 -- 'ok', or '<sqlstate>:<hint>:<names>'.
 create function pg_temp.try_block(p_tag text, p_prep text) returns text language plpgsql as $$
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    execute 'drop trigger if exists trg_zz_record_member_removed on public.organization_members; drop trigger if exists trg_zz_record_member_flags_changed on public.organization_members; drop trigger if exists trg_zz_record_assignments_added on public.user_warehouse_assignments; drop trigger if exists trg_zz_record_assignments_changed on public.user_warehouse_assignments; drop trigger if exists trg_zz_record_assignments_removed on public.user_warehouse_assignments';
     if p_prep is not null then
       execute p_prep;
     end if;
