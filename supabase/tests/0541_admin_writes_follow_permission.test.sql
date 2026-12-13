@@ -643,7 +643,7 @@ select is(
 -- ═══ PART P: the preflight, replayed ═══════════════════════════════════════
 select is(
   pg_temp.mig_count('$pre_s61$')::text || '/' || pg_temp.mig_count('$lock_s61$')::text || '/' || pg_temp.mig_count('$post_s61$')::text,
-  '2/1/1',
+  '2/1/2',
   'P0: the CLI recorded the migration''s two preflight blocks, lock prelude and post-check (this file runs that text)');
 select is(
   pg_temp.try_block('$pre_s61$', null),

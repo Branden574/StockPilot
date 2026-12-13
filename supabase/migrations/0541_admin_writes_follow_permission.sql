@@ -686,13 +686,6 @@ begin
     end if;
   end loop;
 
-  -- The function's EXECUTE: no API role, and not PUBLIC (a PUBLIC grant
-  -- would show as a grant to each of the three).
-  if exists (select 1 from (values ('anon'), ('authenticated'), ('service_role')) q(role)
-              where has_function_privilege(q.role, to_regprocedure('public._guard_organization_module_writes()'), 'execute')) then
-    v_bad := v_bad || ' public._guard_organization_module_writes() execute drifted;';
-  end if;
-
   -- Row level security as before.
   for r in
     select v.tbl, c.relrowsecurity, c.relforcerowsecurity
@@ -757,6 +750,20 @@ begin
 
   if v_bad <> '' then
     raise exception 's61_postcheck:%', v_bad using errcode = '55000', hint = 's61_postcheck';
+  end if;
+end
+$post_s61$;
+
+-- The post-check's second part: the function's EXECUTE, no API role, and not
+-- PUBLIC (a PUBLIC grant would show as a grant to each of the three). A block
+-- of its own, as the preflight's second part is, so the block above, which
+-- reads the catalogs, holds no EXECUTE.
+do $post_s61$
+begin
+  if exists (select 1 from (values ('anon'), ('authenticated'), ('service_role')) q(role)
+              where has_function_privilege(q.role, to_regprocedure('public._guard_organization_module_writes()'), 'execute')) then
+    raise exception 's61_postcheck: public._guard_organization_module_writes() execute drifted;'
+      using errcode = '55000', hint = 's61_postcheck';
   end if;
 end
 $post_s61$;
