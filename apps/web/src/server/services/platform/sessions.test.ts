@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -15,14 +16,14 @@ const rpc = vi.fn();
 // Rest-typed so the pass-through wrappers below spread into them cleanly
 // (a zero-arg vi.fn() is not a valid spread target under `tsc --noEmit`).
 const reportError = vi.fn(async (..._args: unknown[]) => {});
-const broadcastToChannel = vi.fn(async (..._args: unknown[]) => {});
+const broadcastSessionsRevoked = vi.fn(async (..._args: unknown[]) => {});
 
 vi.mock('@/lib/error-reporter', () => ({ reportError: (...a: unknown[]) => reportError(...a) }));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({ rpc: (...a: unknown[]) => rpc(...a) }),
 }));
 vi.mock('@/lib/realtime/broadcast', () => ({
-  broadcastToChannel: (...a: unknown[]) => broadcastToChannel(...a),
+  broadcastSessionsRevoked: (...a: unknown[]) => broadcastSessionsRevoked(...a),
 }));
 
 import { SESSION_REVOKED_REASON_DISABLED } from '@stockpilot/core';
@@ -120,8 +121,8 @@ describe('revokeAllSessionsForUser — live eviction broadcast', () => {
     // them, so null targets all of them. The `sessionIds` shape would be wrong
     // here — a device whose JWT names a session row that was already gone
     // would not match and would coast to token expiry.
-    expect(broadcastToChannel).toHaveBeenCalledTimes(1);
-    expect(broadcastToChannel).toHaveBeenCalledWith(`user:${USER}:sessions`, 'revoked', {
+    expect(broadcastSessionsRevoked).toHaveBeenCalledTimes(1);
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith(USER, {
       keepId: null,
     });
   });
@@ -134,7 +135,7 @@ describe('revokeAllSessionsForUser — live eviction broadcast', () => {
     // broadcast that raced ahead of the RPC could sign a device out while its
     // session was still live and refreshable.
     expect(rpc.mock.invocationCallOrder[0]!).toBeLessThan(
-      broadcastToChannel.mock.invocationCallOrder[0]!,
+      broadcastSessionsRevoked.mock.invocationCallOrder[0]!,
     );
   });
 
@@ -146,7 +147,7 @@ describe('revokeAllSessionsForUser — live eviction broadcast', () => {
     // Nothing was revoked, so signing devices out would be a lie: they would
     // bounce to /signin and immediately sign back in on a session that is
     // still live.
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   /**
@@ -159,7 +160,7 @@ describe('revokeAllSessionsForUser — live eviction broadcast', () => {
   it('carries the disable reason when the caller names one', async () => {
     await revokeAllSessionsForUser(USER, { reason: SESSION_REVOKED_REASON_DISABLED });
 
-    expect(broadcastToChannel).toHaveBeenCalledWith(`user:${USER}:sessions`, 'revoked', {
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith(USER, {
       keepId: null,
       reason: 'account_disabled',
     });
@@ -173,7 +174,7 @@ describe('revokeAllSessionsForUser — live eviction broadcast', () => {
     // every caller that never asked for one.
     await revokeAllSessionsForUser(USER);
 
-    const payload = broadcastToChannel.mock.calls[0]![2] as Record<string, unknown>;
+    const payload = broadcastSessionsRevoked.mock.calls[0]![1] as Record<string, unknown>;
     expect(payload).toEqual({ keepId: null });
     expect('reason' in payload).toBe(false);
   });
@@ -183,11 +184,11 @@ describe('revokeAllSessionsForUser — live eviction broadcast', () => {
 
     await revokeAllSessionsForUser(USER, { reason: SESSION_REVOKED_REASON_DISABLED });
 
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('still reports ok when the revoke landed but the broadcast blew up', async () => {
-    broadcastToChannel.mockRejectedValueOnce(new Error('realtime down'));
+    broadcastSessionsRevoked.mockRejectedValueOnce(new Error('realtime down'));
 
     // Best-effort UX: the authoritative revoke already happened, so a dead
     // socket must degrade to "the device coasts until its access token

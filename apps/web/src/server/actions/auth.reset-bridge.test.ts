@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -67,7 +68,7 @@ vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ allowed: true, count: 1, resetAt: Date.now() + 1000 })),
 }));
 vi.mock('@/lib/email/resend', () => ({ sendEmail: vi.fn() }));
-vi.mock('@/lib/realtime/broadcast', () => ({ broadcastToChannel: vi.fn(async () => {}) }));
+vi.mock('@/lib/realtime/broadcast', () => ({ broadcastSessionsRevoked: vi.fn(async () => {}) }));
 vi.mock('@/server/services/platform/sessions', () => ({ revokeAllSessionsForUser: vi.fn() }));
 vi.mock('@/server/services/auth-audit', () => ({
   emitAuthAudit: vi.fn(async () => {}),

@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { readVerifiedSessionClaims } from '@/lib/auth/verified-claims';
-import { broadcastToChannel } from '@/lib/realtime/broadcast';
+import { broadcastSessionsRevoked } from '@/lib/realtime/broadcast';
 import { audit } from '@/server/services/audit';
 import { ServiceContext, withContext } from '@/server/services/context';
 import {
@@ -46,9 +46,7 @@ export async function revokeSessionAction(input: {
     const svc = new SessionsService(ctx);
     await svc.revoke(parsed.data.sessionId);
     // Live force-logout for the targeted device if it's online.
-    await broadcastToChannel(`user:${ctx.userId}:sessions`, 'revoked', {
-      sessionIds: [parsed.data.sessionId],
-    });
+    await broadcastSessionsRevoked(ctx.userId, { sessionIds: [parsed.data.sessionId] });
     await audit(
       { event: 'security.session_revoked', entityType: 'session', entityId: parsed.data.sessionId },
       ctx,
@@ -92,7 +90,7 @@ export async function revokeOtherSessionsAction(): Promise<ActionResult<{ revoke
       );
     }
     // Listed before the revoke, so the sessions it ends can be named on the
-    // public channel; the kept one is never named (services/sessions.ts).
+    // session channel; the kept one is never named (services/sessions.ts).
     const listed = await listMySessionIds(ctx.supabase);
     const svc = new SessionsService(ctx);
     await svc.revokeOthers(keep);

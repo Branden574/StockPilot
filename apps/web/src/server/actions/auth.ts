@@ -34,7 +34,7 @@ import { openedFromResetLink } from '@/lib/auth/reset-link-session';
 import { sessionAccountNow, type SessionAccountNow } from '@/lib/auth/session-account';
 import { readVerifiedSessionClaims } from '@/lib/auth/verified-claims';
 import { verifyPasswordSideChannel } from '@/lib/auth/verify-password';
-import { broadcastToChannel } from '@/lib/realtime/broadcast';
+import { broadcastSessionsRevoked } from '@/lib/realtime/broadcast';
 import { clientIpForRecord, clientIpFromHeaders, clientPlaceFromHeaders } from '@/lib/client-ip';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -384,7 +384,7 @@ export async function signOutAction(): Promise<void> {
   // while its session is alive). Not sent twice when the database revoke
   // already did.
   if (accountId && databaseRevoke !== 'ok') {
-    await broadcastToChannel(`user:${accountId}:sessions`, 'revoked', { keepId: null });
+    await broadcastSessionsRevoked(accountId, { keepId: null });
   }
   const cookieStore = await cookies();
   cookieStore.delete(REMEMBER_SESSION_COOKIE);
@@ -489,7 +489,7 @@ async function endSessionsAfterPasswordSetForAnotherAccount(
       })
     : 'not_needed';
   if (databaseRevoke !== 'ok') {
-    await broadcastToChannel(`user:${accountId}:sessions`, 'revoked', { keepId: null });
+    await broadcastSessionsRevoked(accountId, { keepId: null });
   }
   // That account's pending email change goes too (S121 N2); never throws.
   const emailChange = await cancelEmailChangeAfterPasswordSet({
@@ -1006,7 +1006,7 @@ export async function completePasswordResetAction(
   // hostile hands. Same broadcast contract as device management. Not sent
   // twice when the database revoke already did.
   if (databaseRevoke !== 'ok') {
-    await broadcastToChannel(`user:${resetUser.id}:sessions`, 'revoked', { keepId: null });
+    await broadcastSessionsRevoked(resetUser.id, { keepId: null });
   }
 
   // A PENDING EMAIL CHANGE ENDS WITH THE OLD PASSWORD (docket S121 N2). The
@@ -1263,8 +1263,8 @@ export async function changePasswordAction(
   // completePasswordResetAction drive — it just was never told from here.
   //
   // The broadcast names the sessions that ended (the listed ones other than
-  // this tab's), never the one that stays: the channel is public, and a live
-  // session id must not go out on it (S5, services/sessions.ts). A
+  // this tab's), never the one that stays: a live
+  // session id must not go out on the channel (S5, services/sessions.ts). A
   // `keepId: null` payload means "evict EVERY session" (signOutAction's
   // semantics), so when the current session id can't be derived we SKIP the
   // broadcast rather than send a null we don't mean and bounce the user to

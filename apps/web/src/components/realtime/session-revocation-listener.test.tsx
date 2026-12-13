@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the listener joins a private channel after the token is on the socket.
 /**
  * "Sign out this device" must sign a web tab out LIVE.
  *
@@ -69,6 +70,11 @@ const h = vi.hoisted(() => ({
   getUser: vi.fn(),
   handlers: [] as Array<(msg: { payload: unknown }) => void>,
   channelName: vi.fn(),
+  order: [] as string[],
+  setAuth: vi.fn(async (_token: string) => {}),
+  unsubscribeAuth: vi.fn(),
+  removeChannel: vi.fn(),
+  status: vi.fn(),
   forgetTourState: vi.fn(),
   toast: vi.fn(),
 }));
@@ -86,23 +92,37 @@ vi.mock('@/lib/onboarding/tour-state-cache', () => ({
 
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
-    auth: { getSession: h.getSession, getUser: h.getUser, signOut: h.signOut },
-    channel: (name: string) => {
-      h.channelName(name);
+    auth: {
+      getSession: h.getSession,
+      getUser: h.getUser,
+      signOut: h.signOut,
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: h.unsubscribeAuth } } }),
+    },
+    realtime: {
+      setAuth: async (token: string) => {
+        h.order.push('setAuth');
+        await h.setAuth(token);
+      },
+    },
+    channel: (name: string, opts?: unknown) => {
+      h.order.push('channel');
+      h.channelName(name, opts);
       const ch: Record<string, unknown> = {
         on: (_type: string, _filter: unknown, cb: (msg: { payload: unknown }) => void) => {
           h.handlers.push(cb);
           return ch;
         },
-        subscribe: vi.fn(),
+        subscribe: (cb?: (status: string) => void) => h.status(cb),
       };
       return ch;
     },
-    removeChannel: vi.fn(),
+    removeChannel: h.removeChannel,
   }),
 }));
 
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
+
+import { forgetNotedJoins } from '@/lib/realtime/private-join';
 
 import { SessionRevocationListener } from './session-revocation-listener';
 
@@ -130,6 +150,12 @@ describe('SessionRevocationListener (browser Buffer polyfill installed)', () => 
     h.forgetTourState.mockClear();
     h.toast.mockClear();
     h.channelName.mockClear();
+    h.order.length = 0;
+    h.setAuth.mockClear();
+    h.unsubscribeAuth.mockClear();
+    h.removeChannel.mockClear();
+    h.status.mockReset();
+    forgetNotedJoins();
     h.handlers.length = 0;
     h.getSession.mockResolvedValue({ data: { session: { access_token: FAKE_JWT } } });
     // Default: the session really was revoked (GoTrue no longer knows it).
@@ -143,7 +169,7 @@ describe('SessionRevocationListener (browser Buffer polyfill installed)', () => 
   async function mount() {
     render(<SessionRevocationListener userId="user-1" />);
     await waitFor(() => expect(h.handlers).toHaveLength(1));
-    expect(h.channelName).toHaveBeenCalledWith('user:user-1:sessions');
+    expect(h.channelName).toHaveBeenCalledWith('user:user-1:sessions', { config: { private: true } });
     return h.handlers[0]!;
   }
 
@@ -301,6 +327,47 @@ describe('SessionRevocationListener (browser Buffer polyfill installed)', () => 
 
       expect(h.signOut).not.toHaveBeenCalled();
       expect(interruptedRunKeys()).toHaveLength(2);
+    });
+  });
+  describe('the channel is private and joined with this person\'s token', () => {
+    it('puts the token on the socket before it opens the channel, and only opens the private one', async () => {
+      await mount();
+      expect(h.order.indexOf('setAuth')).toBeGreaterThanOrEqual(0);
+      expect(h.order.indexOf('setAuth')).toBeLessThan(h.order.indexOf('channel'));
+      expect(h.channelName.mock.calls.every((c) => (c[1] as { config?: { private?: boolean } })?.config?.private === true)).toBe(true);
+    });
+
+    it('leaving the page stops the token sync and removes the channel', async () => {
+      const { unmount } = render(<SessionRevocationListener userId="user-1" />);
+      await waitFor(() => expect(h.handlers).toHaveLength(1));
+      unmount();
+      expect(h.unsubscribeAuth).toHaveBeenCalledTimes(1);
+      expect(h.removeChannel).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaving before the token is on the socket opens no channel and stops the token sync', async () => {
+      let release: () => void = () => {};
+      h.setAuth.mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+      const { unmount } = render(<SessionRevocationListener userId="user-1" />);
+      await waitFor(() => expect(h.order).toContain('setAuth'));
+      unmount();
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(h.channelName).not.toHaveBeenCalled();
+      expect(h.unsubscribeAuth).toHaveBeenCalledTimes(1);
+    });
+
+    it('a join that fails says so once, however often the socket retries, and never opens another channel', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      h.status.mockImplementation((cb?: (status: string) => void) => {
+        cb?.('CHANNEL_ERROR');
+        cb?.('CHANNEL_ERROR');
+        cb?.('TIMED_OUT');
+      });
+      await mount();
+      expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('[realtime]'))).toHaveLength(1);
+      expect(h.channelName).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
     });
   });
 });

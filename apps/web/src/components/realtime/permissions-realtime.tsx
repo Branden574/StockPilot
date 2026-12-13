@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { toast } from 'sonner';
 
+import { noteJoinStatus } from '@/lib/realtime/private-join';
 import { createClient } from '@/lib/supabase/client';
+import { ensureRealtimeAuth } from '@/lib/supabase/realtime-auth';
 
 interface Props {
   organizationId: string;
@@ -121,27 +123,45 @@ export function PermissionsRealtime({ organizationId, userId, role }: Props) {
     const supabase = supabaseRef.current;
     if (!supabase) return;
     let channel: ReturnType<typeof supabase.channel> | null = null;
-    try {
-      // Broadcast (not postgres_changes): the server pings `perms:{org}` on
-      // every override write. Reliable pub/sub — no RLS/replica-identity/token
-      // fragility. React only when the ping targets this user's role or them.
-      channel = supabase.channel(`perms:${organizationId}`);
+    let cancelled = false;
+    let stopAuthSync: () => void = () => {};
+
+    async function start() {
+      // Broadcast (not postgres_changes): the server pings this person's own
+      // private channel `user:{id}:perms` on every override write that
+      // concerns them. Reliable pub/sub — no RLS/replica-identity fragility.
+      // The channel is joined with this person's token already on the socket,
+      // and only the server can send on it.
+      const stop = await ensureRealtimeAuth(supabase!);
+      if (cancelled) {
+        stop();
+        return;
+      }
+      stopAuthSync = stop;
+      channel = supabase!.channel(`user:${userId}:perms`, { config: { private: true } });
       channel.on('broadcast', { event: 'changed' }, ({ payload }) => {
         const p = (payload ?? {}) as {
           role?: string;
           userId?: string;
           permission?: string;
           granted?: boolean | null;
+          organizationId?: string;
         };
+        // The same person can belong to several organizations: a change in
+        // another one is not about this screen.
+        if (p.organizationId && p.organizationId !== organizationId) return;
         if (p.userId === userId || (!!p.role && p.role === role)) {
           announce(permissionChangeMessage(p.permission, p.granted));
         }
       });
-      channel.subscribe();
-    } catch {
-      /* realtime unavailable — manual refresh still works */
+      channel.subscribe((status) => noteJoinStatus('perms', status));
     }
+    // Fail-silent: realtime unavailable, manual refresh still works.
+    void start().catch(() => {});
+
     return () => {
+      cancelled = true;
+      stopAuthSync();
       if (channel && supabase) {
         try {
           supabase.removeChannel(channel);

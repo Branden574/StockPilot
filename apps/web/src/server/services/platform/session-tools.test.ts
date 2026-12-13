@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -51,7 +52,7 @@ vi.mock('@/lib/auth/platform-admin', () => ({
 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: h.createAdmin }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
-vi.mock('@/lib/realtime/broadcast', () => ({ broadcastToChannel: h.broadcast }));
+vi.mock('@/lib/realtime/broadcast', () => ({ broadcastSessionsRevoked: h.broadcast }));
 vi.mock('@/lib/auth/password-reset-email', () => ({ sendPasswordResetEmail: h.sendReset }));
 // S121 N2: the pending email change a forced reset cancels.
 vi.mock('@/server/services/email-change', () => ({
@@ -413,7 +414,7 @@ describe('endOneMemberSession (T2a): one session, found again on the server', ()
       args: { p_session_id: SESSION_A, p_user_id: MEMBER },
     });
     expect(h.broadcast).toHaveBeenCalledTimes(1);
-    expect(h.broadcast).toHaveBeenCalledWith(`user:${MEMBER}:sessions`, 'revoked', {
+    expect(h.broadcast).toHaveBeenCalledWith(MEMBER, {
       sessionIds: [SESSION_A],
     });
     expect(auditInserts()).toEqual([
@@ -618,7 +619,7 @@ describe('endAllMemberSessions (T2b): every session, with the typed address', ()
       fn: 'admin_revoke_user_sessions',
       args: { p_target_user_id: MEMBER },
     });
-    expect(h.broadcast).toHaveBeenCalledWith(`user:${MEMBER}:sessions`, 'revoked', {
+    expect(h.broadcast).toHaveBeenCalledWith(MEMBER, {
       keepId: null,
     });
     expect(auditInserts()).toEqual([

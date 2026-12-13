@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -60,7 +61,7 @@ vi.mock('@/lib/auth/login-device', () => ({
   }),
 }));
 vi.mock('@/lib/realtime/broadcast', () => ({
-  broadcastToChannel: vi.fn(async (...a: unknown[]) => {
+  broadcastSessionsRevoked: vi.fn(async (...a: unknown[]) => {
     refs.calls.push('broadcast');
     refs.broadcasts.push(a);
   }),
@@ -263,7 +264,7 @@ describe('a session that still owes its authenticator code reaches the phone’s
     expect(await res.json()).toEqual({ ok: true });
     expect(refs.calls).toContain(`revoke-keeping:${SESSION}`);
     expect(refs.broadcasts).toEqual([
-      [`user:${USER}:sessions`, 'revoked', { sessionIds: [OTHER] }],
+      [USER, { sessionIds: [OTHER] }],
     ]);
     expect(refs.audit).toEqual([
       expect.objectContaining({

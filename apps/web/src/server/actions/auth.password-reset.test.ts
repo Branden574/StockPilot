@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // requestPasswordResetAction must mint the recovery link via
@@ -30,7 +31,7 @@ const getAuthenticatorAssuranceLevel = vi.fn();
 const challenge = vi.fn();
 const verify = vi.fn();
 const auditInsert = vi.fn();
-const broadcastToChannel = vi.fn();
+const broadcastSessionsRevoked = vi.fn();
 const revokeAllSessionsForUser = vi.fn();
 const cookieSet = vi.fn();
 const cookieGetAll = vi.fn((): Array<{ name: string; value: string }> => []);
@@ -65,7 +66,7 @@ vi.mock('@/server/services/email-change', () => ({
   cancelEmailChangeAfterPasswordSet: (args: unknown) => cancelEmailChangeAfterPasswordSet(args),
 }));
 vi.mock('@/lib/realtime/broadcast', () => ({
-  broadcastToChannel: (...args: unknown[]) => broadcastToChannel(...args),
+  broadcastSessionsRevoked: (...args: unknown[]) => broadcastSessionsRevoked(...args),
 }));
 vi.mock('@/server/services/platform/sessions', () => ({
   revokeAllSessionsForUser: (...args: unknown[]) => revokeAllSessionsForUser(...args),
@@ -301,7 +302,7 @@ describe('completePasswordResetAction', () => {
     challenge.mockResolvedValue({ data: { id: 'c1' }, error: null });
     verify.mockResolvedValue({ error: null });
     auditInsert.mockResolvedValue({ error: null });
-    broadcastToChannel.mockResolvedValue(undefined);
+    broadcastSessionsRevoked.mockResolvedValue(undefined);
   });
 
   it('rotates the password, then GLOBALLY signs out and broadcasts the revoke', async () => {
@@ -313,12 +314,12 @@ describe('completePasswordResetAction', () => {
     // (and every other device) alive until the access token expires.
     expect(signOut).toHaveBeenCalledWith({ scope: 'global' });
     // keepId:null == evict EVERY device, including the one that just reset.
-    expect(broadcastToChannel).toHaveBeenCalledWith('user:u1:sessions', 'revoked', {
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u1', {
       keepId: null,
     });
     // Order matters: revoke first, then tell the live devices.
     expect(signOut.mock.invocationCallOrder[0]!).toBeLessThan(
-      broadcastToChannel.mock.invocationCallOrder[0]!,
+      broadcastSessionsRevoked.mock.invocationCallOrder[0]!,
     );
     // Forensic row for the recovery-based reset.
     expect(auditInsert).toHaveBeenCalledWith(
@@ -351,7 +352,7 @@ describe('completePasswordResetAction', () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe('internal_error');
     expect(signOut).not.toHaveBeenCalled();
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   // Docket S121 follow-up N2: the reset's last step cancels a pending email
@@ -607,7 +608,7 @@ describe('completePasswordResetAction', () => {
       expect(res).toEqual(RESET_DONE);
       expect(verify).toHaveBeenCalledTimes(withAuthenticator ? 1 : 0);
       expect(signOut).toHaveBeenCalledWith({ scope: 'global' });
-      expect(broadcastToChannel).toHaveBeenCalledWith('user:u2:sessions', 'revoked', {
+      expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u2', {
         keepId: null,
       });
       expect(auditInsert).toHaveBeenCalledWith(
@@ -644,7 +645,7 @@ describe('completePasswordResetAction', () => {
 
     function expectNothingSignedOut() {
       expect(signOut).not.toHaveBeenCalled();
-      expect(broadcastToChannel).not.toHaveBeenCalled();
+      expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     }
 
     // The factor list is the only way the action knows to ask. When it cannot
@@ -987,7 +988,7 @@ describe('completePasswordResetAction', () => {
       expect(res).toEqual({ ok: false, error: { code: 'unauthenticated', message: LINK_GONE } });
       expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
       expect(updateUser).not.toHaveBeenCalled();
-      expect(broadcastToChannel).not.toHaveBeenCalled();
+      expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     });
 
     // S78: a read that cannot verify the session is not another account: the
@@ -1068,7 +1069,7 @@ describe('completePasswordResetAction', () => {
       expect(updateUser).not.toHaveBeenCalled();
       expect(signOut).toHaveBeenCalledTimes(1);
       expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
-      expect(broadcastToChannel).not.toHaveBeenCalled();
+      expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
       expect(auditInsert).not.toHaveBeenCalled();
     });
 
@@ -1115,7 +1116,7 @@ describe('completePasswordResetAction', () => {
       expect(reports).toHaveLength(1);
       expect(reports[0]![1]).toEqual({ tag: 'auth.password_reset_account_changed', level: 'error' });
       expect(signOut).toHaveBeenCalledWith({ scope: 'global' });
-      expect(broadcastToChannel).toHaveBeenCalledWith('user:u9:sessions', 'revoked', {
+      expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u9', {
         keepId: null,
       });
       expect(auditInsert).toHaveBeenCalledWith(
@@ -1152,7 +1153,7 @@ describe('completePasswordResetAction', () => {
       expect(cookieSet.mock.calls.map((c) => c[0])).toEqual(['sb-x-auth-token']);
       expect(cookieSet.mock.calls[0]!.slice(1)).toEqual(['', { path: '/', maxAge: 0 }]);
       // The database revoke tells the devices itself when it worked.
-      expect(broadcastToChannel).not.toHaveBeenCalled();
+      expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
       expect(auditInsert).toHaveBeenCalledWith(
         expect.objectContaining({
           event: 'user.password.reset_completed',
@@ -1193,7 +1194,7 @@ describe('completePasswordResetAction', () => {
       expect(listFactors).not.toHaveBeenCalled();
       expect(updateUser).not.toHaveBeenCalled();
       expect(signOut).not.toHaveBeenCalled();
-      expect(broadcastToChannel).not.toHaveBeenCalled();
+      expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
       expect(auditInsert).not.toHaveBeenCalled();
     }
 
@@ -1351,7 +1352,7 @@ describe('completePasswordResetAction', () => {
       expect(revokeAllSessionsForUser).toHaveBeenCalledTimes(1);
       expect(revokeAllSessionsForUser).toHaveBeenCalledWith('u1');
       // The database revoke tells the devices itself when it worked.
-      expect(broadcastToChannel).not.toHaveBeenCalled();
+      expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
       expect(cookieSet.mock.calls.map((c) => c[0]).sort()).toEqual([
         'sb-x-auth-token',
         'sb-x-auth-token.0',
@@ -1386,7 +1387,7 @@ describe('completePasswordResetAction', () => {
 
       await completePasswordResetAction(INPUT);
 
-      expect(broadcastToChannel).toHaveBeenCalledWith('user:u1:sessions', 'revoked', {
+      expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u1', {
         keepId: null,
       });
       expect(auditInsert).toHaveBeenCalledWith(

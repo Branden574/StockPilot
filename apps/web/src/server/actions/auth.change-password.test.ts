@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -22,7 +23,7 @@ const signOut = vi.fn();
 const getSession = vi.fn();
 const getClaims = vi.fn();
 const maybeSingle = vi.fn();
-const broadcastToChannel = vi.fn();
+const broadcastSessionsRevoked = vi.fn();
 /**
  * The cookie client's rpc: list_my_sessions (the caller's sessions, the kept
  * one included) and revoke_my_other_sessions (the database backstop).
@@ -69,7 +70,7 @@ vi.mock('next/server', () => ({ after: vi.fn() }));
 vi.mock('@/lib/auth/login-device', () => ({ noteLoginDevice: vi.fn() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('@/lib/realtime/broadcast', () => ({
-  broadcastToChannel: (...args: unknown[]) => broadcastToChannel(...args),
+  broadcastSessionsRevoked: (...args: unknown[]) => broadcastSessionsRevoked(...args),
 }));
 // Spy that DELEGATES to the real helper unless a test stubs a return value:
 // the signInWithPassword assertions below keep working (the real helper drives
@@ -274,11 +275,11 @@ describe('changePasswordAction — session revocation + shared password check', 
     expect(signOut).toHaveBeenCalledWith({ scope: 'others' });
     // S5 (integrator decision 2026-11-01): `{ keepId: 'sess-1' }` put the LIVE
     // session id on the public channel. The ended ones are named instead.
-    expect(broadcastToChannel).toHaveBeenCalledTimes(1);
-    expect(broadcastToChannel).toHaveBeenCalledWith('user:u-1:sessions', 'revoked', {
+    expect(broadcastSessionsRevoked).toHaveBeenCalledTimes(1);
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u-1', {
       sessionIds: [OTHER_A, OTHER_B],
     });
-    expect(JSON.stringify(broadcastToChannel.mock.calls)).not.toContain('sess-1');
+    expect(JSON.stringify(broadcastSessionsRevoked.mock.calls)).not.toContain('sess-1');
   });
 
   it('lists the sessions BEFORE the password changes: once the others are ended they cannot be named', async () => {
@@ -286,7 +287,7 @@ describe('changePasswordAction — session revocation + shared password check', 
     expect(rpc).toHaveBeenCalledWith('list_my_sessions');
     expect(rpc.mock.invocationCallOrder[0]!).toBeLessThan(updateUser.mock.invocationCallOrder[0]!);
     expect(updateUser.mock.invocationCallOrder[0]!).toBeLessThan(
-      broadcastToChannel.mock.invocationCallOrder[0]!,
+      broadcastSessionsRevoked.mock.invocationCallOrder[0]!,
     );
   });
 
@@ -300,7 +301,7 @@ describe('changePasswordAction — session revocation + shared password check', 
     expect((await changePasswordAction(INPUT)).ok).toBe(true);
     expect(updateUser).toHaveBeenCalledTimes(2);
     expect(signOut).toHaveBeenCalledTimes(2);
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('a refused password change broadcasts nothing (the list before it was only a read)', async () => {
@@ -308,7 +309,7 @@ describe('changePasswordAction — session revocation + shared password check', 
       error: { message: 'Password should be at least 8 characters' },
     });
     expect((await changePasswordAction(INPUT)).ok).toBe(false);
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('skips the broadcast when the current session id cannot be derived', async () => {
@@ -326,7 +327,7 @@ describe('changePasswordAction — session revocation + shared password check', 
     const res = await changePasswordAction(INPUT);
 
     expect(res.ok).toBe(true);
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('never aims the broadcast with a session id from a token that does not verify', async () => {
@@ -349,7 +350,7 @@ describe('changePasswordAction — session revocation + shared password check', 
     const res = await changePasswordAction(INPUT);
 
     expect(res.ok).toBe(true);
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('re-confirms the current password through the shared side-channel helper', async () => {
@@ -379,7 +380,7 @@ describe('changePasswordAction — session revocation + shared password check', 
     }
     expect(updateUser).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
   });
 });
@@ -437,7 +438,7 @@ describe('changePasswordAction — the update acts only as the account it checke
     expect(updateUser).not.toHaveBeenCalled();
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
   });
 
@@ -462,7 +463,7 @@ describe('changePasswordAction — the update acts only as the account it checke
     });
     expect(updateUser).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
   });
 
@@ -492,7 +493,7 @@ describe('changePasswordAction — the update acts only as the account it checke
     expect(reports[0]![1]).toEqual({ tag: 'auth.password_change_account_changed', level: 'error' });
     expect(signOut).toHaveBeenCalledWith({ scope: 'global' });
     expect(signOut).not.toHaveBeenCalledWith({ scope: 'others' });
-    expect(broadcastToChannel).toHaveBeenCalledWith('user:u-9:sessions', 'revoked', {
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u-9', {
       keepId: null,
     });
     expect(emitAuthAudit).toHaveBeenCalledWith(
@@ -536,7 +537,7 @@ describe('changePasswordAction — the update acts only as the account it checke
     expect(cookieSet.mock.calls.map((c) => c[0])).toEqual(['sb-x-auth-token']);
     expect(cookieSet.mock.calls[0]!.slice(1)).toEqual(['', { path: '/', maxAge: 0 }]);
     // The database revoke tells the devices itself when it worked.
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(emitAuthAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'user.password.changed',
@@ -597,10 +598,10 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
     expect(res.ok).toBe(true);
     expect(revokeCalls()).toEqual([['revoke_my_other_sessions', { p_keep_session_id: 'sess-1' }]]);
     // The devices are told which sessions ended, never the one that stays (S5).
-    expect(broadcastToChannel).toHaveBeenCalledWith('user:u-1:sessions', 'revoked', {
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith('u-1', {
       sessionIds: [OTHER_A, OTHER_B],
     });
-    expect(JSON.stringify(broadcastToChannel.mock.calls)).not.toContain('sess-1');
+    expect(JSON.stringify(broadcastSessionsRevoked.mock.calls)).not.toContain('sess-1');
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'user.password.changed',
