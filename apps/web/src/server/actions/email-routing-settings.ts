@@ -7,9 +7,11 @@ import { audit } from '@/server/services/audit';
 import { ServiceError, mfaGateError, withContext } from '@/server/services/context';
 
 import {
+  ADMIN_ONLY_SETTING_COPY,
   brandDeliveryRecipients,
   brandMaintenanceRecipients,
   can,
+  canEditOrganizationSetup,
   err,
   ok,
   ORG_EMAIL_ROUTING_FEATURES,
@@ -119,10 +121,15 @@ export async function setOrgEmailRoutingAction(
       // shapes are the same fail-closed refusal.
       throw mfaGateError(ctx);
     }
-    // organization:update mirrors the RLS floor exactly (organizations_update
-    // = admin role); no new permission and no 0207 pgTAP count bump.
+    // organization:update, and below it the admin role the RLS floor asks
+    // (organizations_update); no new permission and no 0207 pgTAP count bump.
     if (!can(ctx, 'organization:update')) {
       return err('forbidden', 'You do not have permission to configure email routing.');
+    }
+    // organizations_update asks the admin role, so a member below admin who
+    // holds organization:update is refused up front.
+    if (!canEditOrganizationSetup(ctx)) {
+      return err('forbidden', ADMIN_ONLY_SETTING_COPY);
     }
 
     const supabase = ctx.supabase;

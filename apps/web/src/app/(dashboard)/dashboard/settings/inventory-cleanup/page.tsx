@@ -14,7 +14,7 @@ import {
 } from '@/server/services/auto-archive';
 import { withContext } from '@/server/services/context';
 
-import { can } from '@stockpilot/core';
+import { canEditAdminOnlySetting } from '@stockpilot/core';
 
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
@@ -32,10 +32,14 @@ export default async function InventoryCleanupSettingsPage() {
   // items:delete = same gate as Recovery, for the auto-DELETE panel below.
   // items:update = the (lighter) gate for the auto-ARCHIVE panel, which is
   // reversible. Reach the page with either; each panel is shown only to
-  // callers who can actually save it (owner/admin have both; manager/staff
-  // have items:update only and see just the auto-archive panel).
-  const canDelete = can(ctx, 'items:delete');
-  const canUpdate = can(ctx, 'items:update');
+  // callers who can actually save it.
+  //
+  // Both settings save to the inventory module row's settings, which the
+  // database lets only an owner or admin write, so each panel asks the admin
+  // role beside its permission, and a manager or staff member is sent back
+  // to Settings (the actions ask the same).
+  const canDelete = canEditAdminOnlySetting(ctx, 'items:delete');
+  const canUpdate = canEditAdminOnlySetting(ctx, 'items:update');
   if (!canDelete && !canUpdate) redirect('/dashboard/settings');
 
   const supabase = ctx.supabase;
@@ -81,7 +85,9 @@ export default async function InventoryCleanupSettingsPage() {
   // predicate the cron itself uses (see countEligibleForAutoArchive), so this
   // can never drift from what actually happens on the next run. Computed
   // regardless of `enabled` so the toggle-off state still previews impact.
-  const eligibleCount = await countEligibleForAutoArchive(ctx, autoArchiveSettings.dwellDays);
+  const eligibleCount = canUpdate
+    ? await countEligibleForAutoArchive(ctx, autoArchiveSettings.dwellDays)
+    : 0;
 
   let settings: { enabled: boolean; days: number } | null = null;
   let archivedCount = 0;
@@ -134,7 +140,9 @@ export default async function InventoryCleanupSettingsPage() {
           windowedCounts={windowedCounts}
         />
       ) : null}
-      <AutoArchivePanel initial={autoArchiveSettings} eligibleCount={eligibleCount} />
+      {canUpdate ? (
+        <AutoArchivePanel initial={autoArchiveSettings} eligibleCount={eligibleCount} />
+      ) : null}
     </SettingsPage>
   );
 }
