@@ -133,7 +133,11 @@ function as(role: typeof ctxHolder.role, permissions: string[]) {
 const panel = () => screen.getByTestId('integrations-panel');
 
 /** The page's props: what the address carries back from an accounting connection. */
-const returnedWith = (query: { error?: string | string[]; connected?: string }) => ({
+const returnedWith = (query: {
+  error?: string | string[];
+  provider?: string | string[];
+  connected?: string | string[];
+}) => ({
   searchParams: Promise.resolve(query),
 });
 const noReturn = () => returnedWith({});
@@ -194,7 +198,8 @@ describe('Settings > Integrations after a refused accounting connection', () => 
 
   it('says nothing with no error, with another code, or with the code given twice', async () => {
     as('admin', ['integrations:manage', 'shipping:manage']);
-    for (const query of [{}, { error: 'connect_failed' }, { connected: 'quickbooks' }]) {
+    // Re-pinned by S35: connect_failed and connected= now have their own sentences (below).
+    for (const query of [{}, { error: 'not_a_code' }, { error: 'invalid_state', provider: 'not_a_provider' }, { connected: 'not_a_provider' }]) {
       const { unmount } = render(await IntegrationsSettingsPage(returnedWith(query)));
       expect(screen.queryByRole('status'), JSON.stringify(query)).toBeNull();
       unmount();
@@ -211,5 +216,48 @@ describe('Settings > Integrations after a refused accounting connection', () => 
     render(await IntegrationsSettingsPage(returnedWith({ error: 'forbidden' })));
     expect(panel()).toHaveAttribute('data-quickbooks', 'hidden');
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+// Every outcome of an accounting sign-in is said on this page, in fixed words
+// (lib/integrations/connect-notices.ts), and only to the people the accounting
+// cards show to.
+describe('Settings > Integrations says how an accounting connection ended', () => {
+  it('?connected=quickbooks: says QuickBooks is connected, as a status', async () => {
+    as('admin', ['integrations:manage', 'shipping:manage']);
+    render(await IntegrationsSettingsPage(returnedWith({ connected: 'quickbooks' })));
+    expect(screen.getByRole('status').textContent).toBe('QuickBooks is connected.');
+  });
+
+  it.each([
+    ['expired_state', 'QuickBooks was not connected: more than 30 minutes passed after the connection was started. Start again from the QuickBooks card.'],
+    ['invalid_state', 'QuickBooks was not connected: this sign-in does not match a connection you started in this browser, or it was already used. Start again from the QuickBooks card.'],
+    ['connect_failed', 'QuickBooks did not finish connecting. Start again from the QuickBooks card.'],
+    ['access_denied', 'QuickBooks was not connected: the QuickBooks sign-in was cancelled or did not allow access. You can start again from the QuickBooks card.'],
+    ['invalid_request', 'QuickBooks was not connected: the QuickBooks sign-in came back incomplete. Start again from the QuickBooks card.'],
+    ['module_disabled', 'QuickBooks was not connected because Integrations is switched off for your organization.'],
+    ['internal_error', 'QuickBooks was not connected because something went wrong on our side. Try again in a moment.'],
+  ])('?error=%s&provider=quickbooks: its own sentence, as an alert, above the cards', async (error, sentence) => {
+    as('admin', ['integrations:manage', 'shipping:manage']);
+    render(await IntegrationsSettingsPage(returnedWith({ error, provider: 'quickbooks' })));
+    expect(screen.getByRole('alert').textContent).toBe(sentence);
+  });
+
+  it('names Sage Intacct for its own provider', async () => {
+    as('admin', ['integrations:manage', 'shipping:manage']);
+    render(await IntegrationsSettingsPage(returnedWith({ error: 'expired_state', provider: 'sage_intacct' })));
+    expect(screen.getByRole('alert').textContent).toContain('Sage Intacct was not connected');
+    expect(screen.getByRole('alert').textContent).toContain('the Sage Intacct card');
+  });
+
+  it('shows nothing for a value that is not in the table, and nothing to someone the accounting cards do not show to', async () => {
+    as('admin', ['integrations:manage', 'shipping:manage']);
+    const first = render(await IntegrationsSettingsPage(returnedWith({ error: 'made_up', provider: 'quickbooks' })));
+    expect(screen.queryByRole('alert')).toBeNull();
+    first.unmount();
+
+    as('manager', ['shipping:manage']);
+    render(await IntegrationsSettingsPage(returnedWith({ error: 'expired_state', provider: 'quickbooks' })));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
