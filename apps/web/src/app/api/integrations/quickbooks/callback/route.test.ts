@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getServerSession } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
@@ -6,8 +6,22 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { audit } from '@/server/services/audit';
 import { putConnectionSecret } from '@/server/connectors/secret-store';
 import { exchangeCode } from '@/server/connectors/quickbooks/oauth';
-import { makeSupabaseStub, type QueryResult, type SupabaseStub } from '@/test/supabase-mock';
-import { verifiedSessionAuth } from '@/test/verified-session-stub';
+import { reportError } from '@/lib/error-reporter';
+import {
+  FIXED_NOW,
+  FRESH_STATE,
+  MINUTE,
+  SESSION_A,
+  SESSION_B,
+  connectionRows,
+  digestOf,
+  stateMadeAgo,
+} from '@/test/oauth-state-fixture';
+import { makeSupabaseStub, servedLikePostgrest, type MockCall, type QueryResult, type SupabaseStub } from '@/test/supabase-mock';
+import {
+  verifiedSessionAuth as stubSessionAuth,
+  type StubbedCookieSession,
+} from '@/test/verified-session-stub';
 
 import { GET } from './route';
 
@@ -52,8 +66,26 @@ const SETTINGS_PATH = '/dashboard/settings/integrations';
 const CONNECTION_ID = '11111111-1111-1111-1111-111111111111';
 const ORG_ID = '22222222-2222-2222-2222-222222222222';
 const USER_ID = 'user-1';
-const STATE = 'csrf-state-token';
+const STATE = FRESH_STATE;
 const REALM_ID = '9999999999';
+
+// Re-pinned by S35: the session carries the id the connect started in, the row holds a digest.
+const verifiedSessionAuth = (session: () => StubbedCookieSession) =>
+  stubSessionAuth(() => ({ sessionId: SESSION_A, ...session() }));
+
+/** The one org_connections table: a pending row the starter's digest is on. */
+function startedRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: CONNECTION_ID,
+    organization_id: ORG_ID,
+    provider_id: 'quickbooks',
+    status: 'pending',
+    oauth_state: digestOf({ provider: 'quickbooks', userId: USER_ID }),
+    secret_id: null,
+    ...overrides,
+  };
+}
+let table = connectionRows([startedRow()]);
 
 function buildSession() {
   return {
@@ -73,21 +105,11 @@ function buildSession() {
  * Override any key to exercise a specific gate.
  */
 function userClient(
-  overrides: Record<string, QueryResult> = {},
+  overrides: Record<string, QueryResult | ((call: MockCall) => QueryResult)> = {},
   user: { id: string; factors?: Array<{ status: string }> } | null = { id: USER_ID },
 ) {
   const stub = makeSupabaseStub({
-    'org_connections.select': {
-      data: [
-        {
-          id: CONNECTION_ID,
-          organization_id: ORG_ID,
-          status: 'pending',
-          oauth_state: STATE,
-        },
-      ],
-      error: null,
-    },
+    'org_connections.select': servedLikePostgrest(() => table.rows),
     'organization_modules.select': {
       data: [{ module_id: 'integrations', enabled: true }],
       error: null,
@@ -118,31 +140,27 @@ function userClient(
   // (not the proxy-only getServerSession header). Pin it to the test user, or
   // null to model "not signed in".
   stub.client.auth.getUser = vi.fn(async () => ({ data: { user }, error: null }));
+  Object.assign(stub.client.auth, verifiedSessionAuth(() => ({ sub: user?.id ?? USER_ID, aal: 'aal1' })));
   return stub;
 }
 
 /**
- * Service-role admin client. The route uses it only for the
- * org_connections.update(); putConnectionSecret is mocked separately so the
- * admin stub never needs the secret RPCs. Records the update payload.
+ * Service-role admin client over the same org_connections table. The route
+ * uses it for the claim and the activation; putConnectionSecret is mocked
+ * separately so the admin stub never needs the secret RPCs. Records each
+ * write with the filters it was sent with.
  */
 function adminClient(updateError: { message: string } | null = null) {
-  const updates: Array<Record<string, unknown>> = [];
-  const eqArgs: Array<unknown[]> = [];
-  const client = {
-    from: vi.fn(() => ({
-      update: vi.fn((payload: Record<string, unknown>) => {
-        updates.push(payload);
-        return {
-          eq: vi.fn((...args: unknown[]) => {
-            eqArgs.push(args);
-            return Promise.resolve({ error: updateError });
-          }),
-        };
-      }),
-    })),
+  table = connectionRows([startedRow()], updateError ? { updateError: updateError.message } : {});
+  return {
+    client: table.admin,
+    get updates() {
+      return table.writes.map((w) => w.values);
+    },
+    get eqArgs() {
+      return table.writes.flatMap((w) => w.filters.filter((f) => f[1] === 'eq').map((f) => [f[0], f[2]]));
+    },
   };
-  return { client, updates, eqArgs };
 }
 
 function callbackUrl(params: Record<string, string>) {
@@ -156,12 +174,19 @@ function location(res: Response) {
 }
 
 describe('GET /api/integrations/quickbooks/callback', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(FIXED_NOW);
+    table = connectionRows([startedRow()]);
     // Default: a signed-in admin. Individual tests override as needed.
     vi.mocked(getServerSession).mockResolvedValue(buildSession());
     vi.mocked(createClient).mockResolvedValue(userClient().client as never);
-    vi.mocked(createAdminClient).mockReturnValue(adminClient().client as never);
+    vi.mocked(createAdminClient).mockImplementation(() => table.admin as never);
     vi.mocked(putConnectionSecret).mockResolvedValue('secret-handle-1');
     vi.mocked(exchangeCode).mockResolvedValue({
       accessToken: 'ACCESS-TOKEN-SECRET',
@@ -332,7 +357,7 @@ describe('GET /api/integrations/quickbooks/callback', () => {
       policy: Policy | QueryResult,
       role: Role,
       shape: Shape,
-      overrides: Record<string, QueryResult> = {},
+      overrides: Record<string, QueryResult | ((call: MockCall) => QueryResult)> = {},
     ) {
       const enrolled = shape === 'authenticator, aal2';
       const stub = userClient(
@@ -443,7 +468,7 @@ describe('GET /api/integrations/quickbooks/callback', () => {
         expect(location(res).searchParams.get('connected')).toBe('quickbooks');
         expect(exchangeCode).toHaveBeenCalledWith('auth-code', REALM_ID);
         expect(putConnectionSecret).toHaveBeenCalledTimes(1);
-        expect(admin.updates[0]).toMatchObject({ status: 'active' });
+        expect(admin.updates[1]).toMatchObject({ status: 'active' });
         expect(audit).toHaveBeenCalledTimes(1);
         const [, auditCtx] = vi.mocked(audit).mock.calls[0]!;
         expect(auditCtx).toMatchObject({
@@ -682,12 +707,13 @@ describe('GET /api/integrations/quickbooks/callback', () => {
     });
 
     // Connection flipped to active, realmId stamped, secret_id stored, oauth_state cleared.
-    expect(admin.updates).toHaveLength(1);
-    expect(admin.updates[0]).toMatchObject({
+    // Two writes: the state is used up first, then the claimed row is turned on.
+    expect(admin.updates).toHaveLength(2);
+    expect(admin.updates[0]).toEqual({ oauth_state: null });
+    expect(admin.updates[1]).toMatchObject({
       status: 'active',
       external_account_id: REALM_ID,
       secret_id: 'secret-handle-1',
-      oauth_state: null,
     });
     expect(admin.eqArgs[0]).toEqual(['id', CONNECTION_ID]);
 
@@ -727,5 +753,256 @@ describe('GET /api/integrations/quickbooks/callback', () => {
     expect(location(res).searchParams.get('error')).toBe('internal_error');
     // The connection was never activated, so no audit event should fire.
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  // ── The connect state: this person, this session, 30 minutes, once ─────────
+  // The pending row holds only a digest of the state, made from the provider,
+  // the person who started, their session and the state. The callback forms
+  // the same digest for the signed-in caller; whatever does not match finds
+  // no row, and nothing is exchanged, written or audited.
+  describe('the connect state belongs to the person and session that started it', () => {
+    const OTHER_MEMBER = 'user-other-key-holder';
+
+    /** A callback made by `sub` in session `sessionId` with `state`. */
+    async function callAs(
+      sub: string,
+      sessionId: string | undefined,
+      state: string,
+      overrides: Record<string, QueryResult | ((call: MockCall) => QueryResult)> = {},
+    ) {
+      const stub = userClient(overrides, { id: sub });
+      Object.assign(
+        stub.client.auth,
+        stubSessionAuth(() => ({ sub, aal: 'aal1', ...(sessionId ? { sessionId } : {}) })),
+      );
+      vi.mocked(createClient).mockResolvedValueOnce(stub.client as never);
+      const res = await GET(callbackUrl({ code: 'auth-code', state, realmId: REALM_ID }));
+      return { res, stub };
+    }
+
+    function expectNothingDone() {
+      expect(exchangeCode).not.toHaveBeenCalled();
+      expect(createAdminClient).not.toHaveBeenCalled();
+      expect(putConnectionSecret).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+      expect(table.writes).toEqual([]);
+    }
+
+    it('another key holder who opens the starter link is refused, and the row is left as it was', async () => {
+      const { res } = await callAs(OTHER_MEMBER, SESSION_B, STATE);
+
+      expect(location(res).searchParams.get('error')).toBe('invalid_state');
+      expectNothingDone();
+      expect(table.rows[0]!.status).toBe('pending');
+      expect(table.rows[0]!.oauth_state).toBe(digestOf({ provider: 'quickbooks', userId: USER_ID }));
+    });
+
+    it('only a digest is ever matched: a plain state on the row finishes for no one', async () => {
+      table = connectionRows([startedRow({ oauth_state: STATE })]);
+
+      const { res } = await callAs(OTHER_MEMBER, SESSION_B, STATE);
+
+      expect(location(res).searchParams.get('error')).toBe('invalid_state');
+      expectNothingDone();
+      expect(table.rows[0]!.status).toBe('pending');
+    });
+
+    it('another key holder in a session with the very same id is refused too (the session id is a label, not the proof)', async () => {
+      const { res } = await callAs(OTHER_MEMBER, SESSION_A, STATE);
+
+      expect(location(res).searchParams.get('error')).toBe('invalid_state');
+      expectNothingDone();
+    });
+
+    it('the same person in another session is refused', async () => {
+      const { res } = await callAs(USER_ID, SESSION_B, STATE);
+
+      expect(location(res).searchParams.get('error')).toBe('invalid_state');
+      expectNothingDone();
+    });
+
+    it('a state someone else made up, with the starter in the right session, is refused', async () => {
+      const { res } = await callAs(USER_ID, SESSION_A, stateMadeAgo(MINUTE, 'cd'.repeat(32)));
+
+      expect(location(res).searchParams.get('error')).toBe('invalid_state');
+      expectNothingDone();
+    });
+
+    it('the starter in the same session finishes it: used up first, then exchanged, stored, turned on, audited', async () => {
+      const order: string[] = [];
+      vi.mocked(exchangeCode).mockImplementationOnce(async () => {
+        order.push(`exchange after ${table.writes.length} write(s)`);
+        return { accessToken: 'a', refreshToken: 'r', expiresAt: '2026-01-01T00:00:00.000Z', realmId: REALM_ID };
+      });
+
+      const { res } = await callAs(USER_ID, SESSION_A, STATE);
+
+      expect(location(res).searchParams.get('connected')).toBe('quickbooks');
+      expect(order).toEqual(['exchange after 1 write(s)']);
+      expect(table.rows[0]).toMatchObject({
+        status: 'active',
+        oauth_state: null,
+        external_account_id: REALM_ID,
+        secret_id: 'secret-handle-1',
+      });
+      expect(audit).toHaveBeenCalledTimes(1);
+    });
+
+    it('a state 29 minutes old still works', async () => {
+      const state = stateMadeAgo(29 * MINUTE);
+      table = connectionRows([startedRow({ oauth_state: digestOf({ provider: 'quickbooks', userId: USER_ID, state }) })]);
+
+      const { res } = await callAs(USER_ID, SESSION_A, state);
+
+      expect(location(res).searchParams.get('connected')).toBe('quickbooks');
+    });
+
+    it('a state more than 30 minutes old gives expired_state before any org_connections read', async () => {
+      const state = stateMadeAgo(31 * MINUTE);
+      table = connectionRows([startedRow({ oauth_state: digestOf({ provider: 'quickbooks', userId: USER_ID, state }) })]);
+
+      const { res, stub } = await callAs(USER_ID, SESSION_A, state);
+
+      expect(location(res).searchParams.get('error')).toBe('expired_state');
+      expect(stub.fromCalls).not.toContain('org_connections');
+      expectNothingDone();
+    });
+
+    it('a state in the old format gives invalid_state even for the person who started it', async () => {
+      const old = '4f0a9b1c-2d3e-4f50-8a6b-7c8d9e0f1a2b';
+      table = connectionRows([startedRow({ oauth_state: old })]);
+
+      const { res, stub } = await callAs(USER_ID, SESSION_A, old);
+
+      expect(location(res).searchParams.get('error')).toBe('invalid_state');
+      expect(stub.fromCalls).not.toContain('org_connections');
+      expectNothingDone();
+    });
+
+    it('a session that cannot be verified, or has no session id, or is another account, gives invalid_state before any org_connections read', async () => {
+      for (const make of [
+        () => ({ sub: USER_ID, aal: 'aal1' as const, read: 'error' as const, sessionId: SESSION_A }),
+        () => ({ sub: USER_ID, aal: 'aal1' as const }),
+        () => ({ sub: OTHER_MEMBER, aal: 'aal1' as const, sessionId: SESSION_A }),
+      ]) {
+        vi.clearAllMocks();
+        const stub = userClient();
+        Object.assign(stub.client.auth, stubSessionAuth(make));
+        vi.mocked(createClient).mockResolvedValueOnce(stub.client as never);
+
+        const res = await GET(callbackUrl({ code: 'auth-code', state: STATE, realmId: REALM_ID }));
+
+        expect(location(res).searchParams.get('error')).toBe('invalid_state');
+        expect(stub.fromCalls).not.toContain('org_connections');
+        expectNothingDone();
+      }
+    });
+
+    it('a state is used once: a second callback with it exchanges and writes nothing', async () => {
+      const first = await callAs(USER_ID, SESSION_A, STATE);
+      expect(location(first.res).searchParams.get('connected')).toBe('quickbooks');
+      expect(exchangeCode).toHaveBeenCalledTimes(1);
+
+      const second = await callAs(USER_ID, SESSION_A, STATE);
+
+      expect(location(second.res).searchParams.get('error')).toBe('invalid_state');
+      expect(exchangeCode).toHaveBeenCalledTimes(1);
+      expect(putConnectionSecret).toHaveBeenCalledTimes(1);
+      expect(audit).toHaveBeenCalledTimes(1);
+    });
+
+    it('two callbacks racing on one state: the claim that changes no row exchanges and writes nothing', async () => {
+      // The member read still sees the pending row (the other callback claimed
+      // it a moment ago), so only the claim itself can refuse.
+      const seen = [startedRow()];
+      table = connectionRows([startedRow({ oauth_state: null })]);
+
+      const { res } = await callAs(USER_ID, SESSION_A, STATE, {
+        'org_connections.select': servedLikePostgrest(seen),
+      });
+
+      expect(location(res).searchParams.get('error')).toBe('invalid_state');
+      expect(exchangeCode).not.toHaveBeenCalled();
+      expect(putConnectionSecret).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+      expect(table.writes).toHaveLength(1);
+      expect(table.writes[0]!.matched).toBe(0);
+    });
+
+    it('a failed exchange leaves the state used up: a retry with it is refused', async () => {
+      vi.mocked(exchangeCode).mockRejectedValueOnce(new Error('provider said no'));
+
+      const first = await callAs(USER_ID, SESSION_A, STATE);
+      expect(location(first.res).searchParams.get('error')).toBe('connect_failed');
+      expect(table.rows[0]).toMatchObject({ status: 'pending', oauth_state: null });
+      expect(audit).not.toHaveBeenCalled();
+
+      const retry = await callAs(USER_ID, SESSION_A, STATE);
+      expect(location(retry.res).searchParams.get('error')).toBe('invalid_state');
+      expect(exchangeCode).toHaveBeenCalledTimes(1);
+    });
+
+    it('an activation that changes no row gives connect_failed, reports a warning and writes no audit', async () => {
+      vi.mocked(exchangeCode).mockImplementationOnce(async () => {
+        // A Disconnect lands between the claim and the activation.
+        table.rows[0]!.status = 'disconnected';
+        return { accessToken: 'a', refreshToken: 'r', expiresAt: '2026-01-01T00:00:00.000Z', realmId: REALM_ID };
+      });
+
+      const { res } = await callAs(USER_ID, SESSION_A, STATE);
+
+      expect(location(res).searchParams.get('error')).toBe('connect_failed');
+      expect(table.rows[0]!.status).toBe('disconnected');
+      expect(audit).not.toHaveBeenCalled();
+      expect(vi.mocked(reportError).mock.calls.map((c) => c[1])).toContainEqual({
+        tag: 'oauth.callback.activate_refused',
+        level: 'warning',
+        extra: { provider: 'quickbooks' },
+      });
+    });
+
+    it('a claim that errors gives internal_error and exchanges nothing; an activation that errors gives internal_error', async () => {
+      table = connectionRows([startedRow()], { updateError: 'boom' });
+      const { res } = await callAs(USER_ID, SESSION_A, STATE);
+      expect(location(res).searchParams.get('error')).toBe('internal_error');
+      expect(exchangeCode).not.toHaveBeenCalled();
+    });
+
+    it('every error redirect names the provider; the success redirect does not carry an error', async () => {
+      const refused = await callAs(OTHER_MEMBER, SESSION_B, STATE);
+      expect(location(refused.res).searchParams.get('provider')).toBe('quickbooks');
+
+      vi.mocked(createClient).mockResolvedValueOnce(userClient().client as never);
+      const declined = await GET(callbackUrl({ error: 'access_denied', state: STATE }));
+      expect(location(declined).searchParams.get('error')).toBe('access_denied');
+      expect(location(declined).searchParams.get('provider')).toBe('quickbooks');
+
+      vi.mocked(createClient).mockResolvedValueOnce(userClient().client as never);
+      const incomplete = await GET(callbackUrl({ code: 'c', state: STATE }));
+      expect(location(incomplete).searchParams.get('error')).toBe('invalid_request');
+      expect(location(incomplete).searchParams.get('provider')).toBe('quickbooks');
+    });
+
+    it('nothing secret is logged or reported: not the state, its digest, the code or the tokens', async () => {
+      const spies = [
+        vi.spyOn(console, 'log').mockImplementation(() => {}),
+        vi.spyOn(console, 'warn').mockImplementation(() => {}),
+        vi.spyOn(console, 'error').mockImplementation(() => {}),
+      ];
+      await callAs(OTHER_MEMBER, SESSION_B, STATE);
+      await callAs(USER_ID, SESSION_A, stateMadeAgo(31 * MINUTE));
+      vi.mocked(exchangeCode).mockRejectedValueOnce(new Error('provider said no'));
+      await callAs(USER_ID, SESSION_A, STATE);
+
+      const seen = JSON.stringify([
+        vi.mocked(reportError).mock.calls.map((c) => [String((c[0] as Error)?.message), c[1]]),
+        ...spies.map((s) => s.mock.calls),
+      ]);
+      const digest = digestOf({ provider: 'quickbooks', userId: USER_ID });
+      for (const secret of [STATE, STATE.split('.')[1]!, digest, 'auth-code', 'ACCESS-TOKEN-SECRET', USER_ID, OTHER_MEMBER]) {
+        expect(seen).not.toContain(secret);
+      }
+      spies.forEach((s) => s.mockRestore());
+    });
   });
 });

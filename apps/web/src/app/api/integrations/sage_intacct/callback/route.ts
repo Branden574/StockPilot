@@ -10,9 +10,21 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { orgMayUseModule } from '@/lib/modules/org-may-use-module';
 import { audit } from '@/server/services/audit';
+import {
+  activateClaimedConnection,
+  claimPendingConnection,
+  currentSessionBinding,
+  findStartedConnection,
+  noteActivationRefused,
+  noteStateRefused,
+  oauthStateAge,
+  oauthStateDigest,
+} from '@/server/connectors/oauth-state';
 import { putConnectionSecret } from '@/server/connectors/secret-store';
 
 import { exchangeCode } from '@/server/connectors/sage-intacct/oauth';
+
+import type { ConnectErrorCode } from '@/lib/integrations/connect-notices';
 
 import type { Permission, Role } from '@stockpilot/core';
 
@@ -23,9 +35,9 @@ const SETTINGS_PATH = '/dashboard/settings/integrations';
 
 /**
  * Sage Intacct OAuth callback. Mirrors the QuickBooks callback's lifecycle
- * one-for-one (state verify under RLS → module, authenticator policy and
- * permission gates → code exchange → Vault write via service role → activate
- * → audit → 302). The only
+ * one-for-one (state verified for this person and session, under RLS, within 30
+ * minutes → module, authenticator policy and permission gates → state used up
+ * → code exchange → Vault write via service role → activate → audit → 302). The only
  * provider differences: Intacct has no `realmId` query param (the company
  * context rides the token; `external_account_id` stores the company id when
  * the token response carries one), and consent denial arrives as a standard
@@ -37,9 +49,10 @@ const SETTINGS_PATH = '/dashboard/settings/integrations';
 export async function GET(req: Request) {
   const appUrl = env.NEXT_PUBLIC_APP_URL;
 
-  const redirectWithError = (code: string) => {
+  const redirectWithError = (code: ConnectErrorCode) => {
     const url = new URL(SETTINGS_PATH, appUrl);
     url.searchParams.set('error', code);
+    url.searchParams.set('provider', 'sage_intacct');
     return NextResponse.redirect(url, { status: 302 });
   };
 
@@ -90,25 +103,44 @@ export async function GET(req: Request) {
   }
 
   try {
-    // 1. Verify state against the PENDING row. RLS scopes this to the user's
-    //    own orgs, so a hit proves both the CSRF state and org membership.
-    const { data: conn, error: connErr } = await supabase
-      .from('org_connections')
-      .select('id, organization_id, status, oauth_state')
-      .eq('provider_id', 'sage_intacct')
-      .eq('oauth_state', state)
-      .eq('status', 'pending')
-      .maybeSingle();
-    if (connErr) {
-      void reportError(connErr, { tag: 'intacct.callback.lookup' });
+    // 1. The state: shape and age first (no input, no output), then the
+    //    signed-in session, then the pending row that holds THIS person's
+    //    digest of it. The row stores only a digest bound to whoever started
+    //    the connect and their session, so another member, the same person in
+    //    another browser, a state older than 30 minutes and a state of the old
+    //    format all find nothing (server/connectors/oauth-state.ts).
+    const now = new Date();
+    const age = oauthStateAge(state, now);
+    if (age !== 'fresh') {
+      noteStateRefused('sage_intacct', age);
+      return redirectWithError(age === 'expired' ? 'expired_state' : 'invalid_state');
+    }
+    const binding = await currentSessionBinding(supabase, user.id);
+    if (!binding) {
+      noteStateRefused('sage_intacct', 'no_session');
+      return redirectWithError('invalid_state');
+    }
+    const stateDigest = oauthStateDigest({
+      provider: 'sage_intacct',
+      userId: user.id,
+      sessionId: binding.sessionId,
+      state,
+    });
+    const found = await findStartedConnection(supabase, {
+      provider: 'sage_intacct',
+      digest: stateDigest,
+    });
+    if (found.kind === 'error') {
+      void reportError(found.error, { tag: 'intacct.callback.lookup' });
       return redirectWithError('internal_error');
     }
-    if (!conn) {
+    if (found.kind === 'none') {
+      noteStateRefused('sage_intacct', 'no_match');
       return redirectWithError('invalid_state');
     }
 
-    const connectionId = (conn as { id: string }).id;
-    const organizationId = (conn as { organization_id: string }).organization_id;
+    const connectionId = found.connectionId;
+    const organizationId = found.organizationId;
 
     // 2a. The organization must have the integrations module: an enabled row, or
     // the all-modules comp. Connecting is something an admin chose to do, so it
@@ -167,32 +199,55 @@ export async function GET(req: Request) {
     }
     if (!permissions.has('integrations:manage')) return redirectWithError('forbidden');
 
+    // 2c. USE THE STATE UP, before anything is exchanged: a service-role
+    //     compare-and-set that clears the digest where it is still this one on
+    //     this pending row. A second callback with the same state finds nothing
+    //     to claim and exchanges nothing. A failed exchange below leaves the row
+    //     pending with no usable state: the next Connect replaces it.
+    const admin = createAdminClient();
+    const claim = await claimPendingConnection(admin as never, {
+      connectionId,
+      provider: 'sage_intacct',
+      digest: stateDigest,
+    });
+    if (claim.kind === 'error') {
+      void reportError(claim.error, { tag: 'intacct.callback.claim' });
+      return redirectWithError('internal_error');
+    }
+    if (claim.kind === 'not_claimed') {
+      noteStateRefused('sage_intacct', 'used');
+      return redirectWithError('invalid_state');
+    }
+
     // 3. Exchange the auth code for tokens (+ company id when present).
     const tokens = await exchangeCode(code);
 
-    // 4. Persist the token blob to Vault via the SERVICE-ROLE admin client.
-    const admin = createAdminClient();
+    // 4. Persist the token blob to Vault via the SERVICE-ROLE admin client. The
+    //    user client (authenticated role) is NOT granted the secret RPCs. The
+    //    secret name keys on the connection UUID (unique per org+provider).
     const secretId = await putConnectionSecret(admin as never, `connector:${connectionId}`, {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       expiresAt: tokens.expiresAt,
     });
 
-    // 5. Activate the connection.
-    const { error: updateErr } = await admin
-      .from('org_connections')
-      .update({
-        status: 'active',
-        external_account_id: tokens.companyId,
-        secret_id: secretId,
-        oauth_state: null,
-        last_connected_at: new Date().toISOString(),
-        last_error: null,
-      })
-      .eq('id', connectionId);
-    if (updateErr) {
-      void reportError(updateErr, { tag: 'intacct.callback.activate' });
+    // 5. Activate the claimed row (service role): still pending, state already
+    //    cleared. A Disconnect or a newer Connect since the claim wins, and the
+    //    connect is reported as not finished. The token itself stays in Vault;
+    //    only the secret_id handle is stored.
+    const activated = await activateClaimedConnection(admin as never, {
+      connectionId,
+      externalAccountId: tokens.companyId ?? null,
+      secretId,
+      now,
+    });
+    if (activated.kind === 'error') {
+      void reportError(activated.error, { tag: 'intacct.callback.activate' });
       return redirectWithError('internal_error');
+    }
+    if (activated.kind === 'not_activated') {
+      noteActivationRefused('sage_intacct');
+      return redirectWithError('connect_failed');
     }
 
     // 6. Audit with an explicit minimal ServiceContext (no withContext() in an
