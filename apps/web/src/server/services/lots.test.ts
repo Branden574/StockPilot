@@ -24,7 +24,7 @@ describe('LotsService module gate', () => {
   it('throws module_disabled when lot_serial is not enabled', async () => {
     const stub = makeSupabaseStub({});
     const svc = new LotsService(makeServiceContext(stub.client)); // default: no lot_serial
-    await expect(svc.getAgingInventory()).rejects.toMatchObject({ code: 'module_disabled' });
+    await expect(svc.getAgingInventory(['item-1'])).rejects.toMatchObject({ code: 'module_disabled' });
     await expect(svc.traceLot('LOT-1')).rejects.toMatchObject({ code: 'module_disabled' });
     await expect(svc.getFefoSuggestion('item-1')).rejects.toMatchObject({ code: 'module_disabled' });
   });
@@ -33,6 +33,7 @@ describe('LotsService module gate', () => {
 describe('LotsService.getAgingInventory', () => {
   it('nets recorded picks out of received qty and buckets by expiry', async () => {
     const stub = makeSupabaseStub({
+      'inventory_items.select': { data: [{ id: 'item-1' }], error: null },
       'receipt_line_lots.select': {
         data: [
           {
@@ -54,7 +55,7 @@ describe('LotsService.getAgingInventory', () => {
       },
     });
     const svc = new LotsService(makeServiceContext(stub.client, { enabledModules: withLotSerial() }));
-    const rows = await svc.getAgingInventory();
+    const rows = await svc.getAgingInventory(['item-1']);
     const a = rows.find((r) => r.lotNumber === 'A');
     const b = rows.find((r) => r.lotNumber === 'B');
     expect(a?.remaining).toBe(6); // 10 received - 4 picked
@@ -67,6 +68,7 @@ describe('LotsService.getAgingInventory', () => {
 
   it('drops fully-consumed lots (remaining <= 0)', async () => {
     const stub = makeSupabaseStub({
+      'inventory_items.select': { data: [{ id: 'item-1' }], error: null },
       'receipt_line_lots.select': {
         data: [{
           lot_number: 'A', expiration_date: '2099-01-01', qty_base: 4, created_at: '2026-05-01T00:00:00Z',
@@ -78,16 +80,17 @@ describe('LotsService.getAgingInventory', () => {
       'lot_pick_events.select': { data: [{ item_id: 'item-1', lot_number: 'A', qty: 4 }], error: null },
     });
     const svc = new LotsService(makeServiceContext(stub.client, { enabledModules: withLotSerial() }));
-    expect(await svc.getAgingInventory()).toEqual([]);
+    expect(await svc.getAgingInventory(['item-1'])).toEqual([]);
   });
 
   it('wires the posted-only status filter on the lots query', async () => {
     const stub = makeSupabaseStub({
+      'inventory_items.select': { data: [{ id: 'item-1' }], error: null },
       'receipt_line_lots.select': { data: [], error: null },
       'lot_pick_events.select': { data: [], error: null },
     });
     const svc = new LotsService(makeServiceContext(stub.client, { enabledModules: withLotSerial() }));
-    await svc.getAgingInventory();
+    await svc.getAgingInventory(['item-1']);
     // The mock ignores filters when resolving data, so assert the WIRING: the
     // select chain must include an eq() on receipt_lines.receipts.status='posted'.
     const argsList = stub.chainArgsAll.get('receipt_line_lots.select');
@@ -111,6 +114,7 @@ describe('LotsService.getAgingInventory', () => {
     let lotPage = 0;
     let pickPage = 0;
     const stub = makeSupabaseStub({
+      'inventory_items.select': { data: [{ id: 'item-1' }], error: null },
       'receipt_line_lots.select': () => {
         const start = lotPage * PAGE;
         const rows: Record<string, unknown>[] = [];
@@ -146,7 +150,7 @@ describe('LotsService.getAgingInventory', () => {
       },
     });
     const svc = new LotsService(makeServiceContext(stub.client, { enabledModules: withLotSerial() }));
-    const rows = await svc.getAgingInventory();
+    const rows = await svc.getAgingInventory(['item-1']);
 
     // Every lot surfaced (none truncated), and the soonest-expiring lot — the
     // very last page's row — sorts first under FEFO.
@@ -162,6 +166,7 @@ describe('LotsService.getAgingInventory', () => {
 
   it('keeps the earliest non-null expiration when merging duplicate (item,lot) rows', async () => {
     const stub = makeSupabaseStub({
+      'inventory_items.select': { data: [{ id: 'item-1' }], error: null },
       'receipt_line_lots.select': {
         data: [
           {
@@ -180,7 +185,7 @@ describe('LotsService.getAgingInventory', () => {
       'lot_pick_events.select': { data: [], error: null },
     });
     const svc = new LotsService(makeServiceContext(stub.client, { enabledModules: withLotSerial() }));
-    const rows = await svc.getAgingInventory();
+    const rows = await svc.getAgingInventory(['item-1']);
     const a = rows.find((r) => r.lotNumber === 'A');
     expect(a?.receivedQty).toBe(5); // 3 + 2 merged
     expect(a?.expirationDate).toBe('2026-07-01'); // earliest, not first-seen

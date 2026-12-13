@@ -58,6 +58,7 @@ function lotRow(itemId: string, lot: string, qty: number, item: { name: string; 
 
 function stub() {
   return makeSupabaseStub({
+    'inventory_items.select': { data: [{ id: READABLE }, { id: HIDDEN }], error: null },
     'receipt_line_lots.select': {
       data: [
         lotRow(READABLE, 'LOT-A', 5, { name: 'Readable Cable', sku: 'CABLE-1' }),

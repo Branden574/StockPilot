@@ -31,6 +31,7 @@ const noReports = { role: 'staff' as const, permissions: new Set(['items:read'])
 
 function emptyStub() {
   return makeSupabaseStub({
+    'inventory_items.select': { data: [{ id: 'item-1' }], error: null },
     'receipt_line_lots.select': { data: [], error: null },
     'lot_pick_events.select': { data: [], error: null },
   });
@@ -82,7 +83,7 @@ describe('LotsService report gate', () => {
   it('picking\'s FEFO suggestions (the aging scan) stay open without reports:read', async () => {
     const stub = emptyStub();
     const svc = new LotsService(makeServiceContext(stub.client, noReports));
-    await expect(svc.getAgingInventory()).resolves.toEqual([]);
+    await expect(svc.getAgingInventory(['item-1'])).resolves.toEqual([]);
     await expect(svc.getFefoSuggestion('item-1')).resolves.toEqual([]);
   });
 });

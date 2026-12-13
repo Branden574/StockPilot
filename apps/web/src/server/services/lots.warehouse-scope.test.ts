@@ -9,6 +9,8 @@ const access = vi.hoisted(() => ({
   },
 }));
 vi.mock('@/lib/auth/warehouse', () => ({ getWarehouseAccess: vi.fn(async () => access.value) }));
+const reported = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('@/lib/error-reporter', () => ({ reportError: reported }));
 const adminHolder = vi.hoisted(() => ({ client: undefined as unknown }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHolder.client }));
 
@@ -63,8 +65,9 @@ const ALL_LOTS = [lotRow(10, 'RC-A'), lotRow(5, 'RC-B')];
 const MY_LOTS = [lotRow(5, 'RC-B')];
 const PICKS = [pick(3, 'wh-b', 21), pick(4, 'wh-a', 22), pick(2, null)];
 
-function stubFor(lots: unknown[], picks: unknown[]) {
+function stubFor(lots: unknown[], picks: unknown[], readableItems: string[] = [ITEM]) {
   return makeSupabaseStub({
+    'inventory_items.select': { data: readableItems.map((id) => ({ id })), error: null },
     'receipt_line_lots.select': { data: lots, error: null },
     'lot_pick_events.select': { data: picks, error: null },
   });
@@ -88,6 +91,7 @@ const everything = () => {
 
 beforeEach(() => {
   limited();
+  reported.mockClear();
 });
 
 describe('picking hint: the same on both sides of the warehouse line', () => {
@@ -109,7 +113,7 @@ describe('picking hint: the same on both sides of the warehouse line', () => {
     const member = stubFor(MY_LOTS, PICKS);
     const admin = stubFor(ALL_LOTS, PICKS);
     await svc(member, admin).getFefoSuggestionsByItems([ITEM]);
-    expect(member.fromCalls).toEqual([]);
+    expect(member.fromCalls).toEqual(['inventory_items']);
     const calls = (table: string) =>
       (admin.chainsAll.get(`${table}.select`) ?? []).flatMap((chain, i) =>
         chain.map((m, j) => JSON.stringify([m, admin.chainArgsAll.get(`${table}.select`)![i]![j]])),
@@ -127,6 +131,45 @@ describe('picking hint: the same on both sides of the warehouse line', () => {
     const admin = stubFor([], []);
     expect(await svc(member, admin).getFefoSuggestionsByItems([])).toEqual({});
     expect(admin.chainArgsAll.get('receipt_line_lots.select') ?? []).toEqual([]);
+  });
+});
+
+describe('the whole-organization read is bounded by workspace and by items the member can read', () => {
+  const calls = (s: ReturnType<typeof stubFor>, table: string) =>
+    (s.chainsAll.get(`${table}.select`) ?? []).flatMap((chain, i) =>
+      chain.map((m, j) => JSON.stringify([m, s.chainArgsAll.get(`${table}.select`)![i]![j]])),
+    );
+
+  it('makes no service-role read for an empty id list', async () => {
+    const admin = stubFor(ALL_LOTS, PICKS);
+    // @ts-expect-error the service-role read requires at least one item id
+    expect(await svc(stubFor(MY_LOTS, PICKS), admin).getAgingInventory([])).toEqual([]);
+    expect(admin.fromCalls).toEqual([]);
+  });
+
+  it('sends only the ids the member can read, and gives no hint for one they cannot', async () => {
+    const member = stubFor(MY_LOTS, PICKS, [ITEM]); // row security shows only ITEM
+    const admin = stubFor(ALL_LOTS, PICKS);
+    const out = await svc(member, admin).getFefoSuggestionsByItems([ITEM, 'item-hidden']);
+    expect(Object.keys(out)).toEqual([ITEM]);
+    expect(calls(admin, 'receipt_line_lots')).toContain(JSON.stringify(['in', ['receipt_lines.item_id', [ITEM]]]));
+    expect(calls(admin, 'lot_pick_events')).toContain(JSON.stringify(['in', ['item_id', [ITEM]]]));
+  });
+
+  it('reads nothing with the service role when the member can read none of the ids', async () => {
+    const admin = stubFor(ALL_LOTS, PICKS);
+    const out = await svc(stubFor([], [], []), admin).getFefoSuggestionsByItems(['item-hidden']);
+    expect(out).toEqual({});
+    expect(admin.fromCalls).toEqual([]);
+  });
+
+  it('drops a row of another workspace after the read and reports it', async () => {
+    const foreign = lotRow(100, 'RC-X');
+    foreign.receipt_lines.receipts.organization_id = 'org-other';
+    const admin = stubFor([...ALL_LOTS, foreign], PICKS);
+    const out = await svc(stubFor(MY_LOTS, PICKS), admin).getFefoSuggestionsByItems([ITEM]);
+    expect(out[ITEM]?.[0]?.remaining).toBe(6); // 15 - 9; the foreign 100 is not counted
+    expect(reported).toHaveBeenCalledTimes(1);
   });
 });
 

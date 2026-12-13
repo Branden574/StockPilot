@@ -8,6 +8,7 @@ import {
 } from '@stockpilot/core';
 
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
+import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 import { assertModuleEnabled, assertPermission, ServiceError, withContext, type ServiceContext } from './context';
@@ -203,15 +204,37 @@ export class LotsService {
   }
 
   /**
-   * The aging scan behind picking's FEFO suggestions: every lot of the
-   * organization (optionally only the given items), received and picked on the
-   * same whole-organization basis, so a picker limited by warehouse gets the
-   * hint a manager gets. Picking is not a report. The read uses the service
-   * role, filtered by organization and by the items asked for; the picking
-   * page checks the member's access to the order before it asks.
+   * The aging scan behind picking's FEFO suggestions: every lot of the given
+   * items, received and picked on the same whole-organization basis, so a
+   * picker limited by warehouse gets the hint a manager gets. Picking is not a
+   * report. The read uses the service role and is bounded two ways: by the
+   * workspace (an organization filter on the read, and every row returned is
+   * checked against the workspace again) and by item ids the member can read
+   * (the requested ids are first intersected with the items the member's own
+   * client can see). An item the member cannot read yields nothing. The
+   * picking page checks the member's access to the order before it asks.
+   * A non-empty id list is required: there is no whole-workspace scan on the
+   * service role.
    */
-  async getAgingInventory(itemIds?: string[]): Promise<AgingLotRow[]> {
-    return this.agingScan({ readableItemsOnly: false, itemIds });
+  async getAgingInventory(itemIds: readonly [string, ...string[]]): Promise<AgingLotRow[]> {
+    assertModuleEnabled(this.ctx, 'lot_serial');
+    const readable = await this.readableItemIds(itemIds);
+    if (readable.length === 0) return [];
+    return this.agingScan({ readableItemsOnly: false, itemIds: readable });
+  }
+
+  /** The given ids that the member's own client can read (row security decides). */
+  private async readableItemIds(itemIds: readonly string[]): Promise<string[]> {
+    const rows = await fetchAllRowsByIds<{ id: string }>(itemIds, (batch) => (from, to) =>
+      this.ctx.supabase
+        .from('inventory_items')
+        .select('id')
+        .eq('organization_id', this.ctx.organizationId)
+        .in('id', batch)
+        .order('id', { ascending: true })
+        .range(from, to) as unknown as PromiseLike<{ data: { id: string }[] | null; error: { message: string } | null }>,
+    );
+    return rows.map((r) => r.id);
   }
 
   /**
@@ -221,9 +244,12 @@ export class LotsService {
    * is dropped here as well. Recorded picks need no filter by item: they are
    * only looked up by the (item, lot) keys of the lots that remain.
    */
-  private async agingScan(opts: { readableItemsOnly: boolean; itemIds?: string[] }): Promise<AgingLotRow[]> {
+  private async agingScan(
+    opts: { readableItemsOnly: true } | { readableItemsOnly: false; itemIds: string[] },
+  ): Promise<AgingLotRow[]> {
     assertModuleEnabled(this.ctx, 'lot_serial');
-    if (opts.itemIds && opts.itemIds.length === 0) return [];
+    const itemIds = opts.readableItemsOnly ? undefined : opts.itemIds;
+    if (itemIds && itemIds.length === 0) return [];
     const wholeOrg = !opts.readableItemsOnly;
     const client = wholeOrg ? createAdminClient() : this.ctx.supabase;
     const limitedTo = wholeOrg ? null : await this.limitedWarehouseIds();
@@ -234,9 +260,11 @@ export class LotsService {
     // constrain top-level rows (a PostgREST gotcha — without it the filter on an
     // embedded column is a no-op). On the member's client, row level security
     // also scopes receipt_line_lots (to the member's warehouses), so the org
-    // filter is belt-and-suspenders; on the service role it is the only scope.
-    // If PostgREST rejects the nested filter at runtime, drop the `.eq(...)`
-    // and rely on RLS alone (rows are already org-scoped).
+    // filter is belt-and-suspenders; on the service role it is the first of
+    // two walls (the rows are checked against the workspace again below). The
+    // nested filters were exercised against a real PostgREST with two
+    // workspaces sharing a lot number: with and without the item list, no row
+    // of the other workspace came back.
     // PostgREST clamps any single response to `[api] max_rows = 1000`, so an
     // un-paginated scan SILENTLY drops lot rows past the first 1000 — and a
     // truncated scan can omit the soonest-expiring lot entirely, corrupting the
@@ -267,13 +295,24 @@ export class LotsService {
         data: RawLotRow[] | null;
         error: { message: string } | null;
       }>;
-    const data = opts.itemIds
-      ? await fetchAllRowsByIds<RawLotRow>(opts.itemIds, (batch) => (from, to) =>
+    const fetched = itemIds
+      ? await fetchAllRowsByIds<RawLotRow>(itemIds, (batch) => (from, to) =>
           window(base().in('receipt_lines.item_id', batch), from, to),
         )
       : await fetchAllRows<RawLotRow>((from, to) => window(base(), from, to));
+    // Second wall: whatever the read returned, only rows of this workspace are
+    // counted. On the service role the nested organization filter is the only
+    // other scope, so a row of another workspace is dropped here and reported.
+    const data = fetched.filter((r) => r.receipt_lines?.receipts?.organization_id === this.ctx.organizationId);
+    if (data.length !== fetched.length) {
+      void reportError(new Error('A lot read returned rows of another workspace'), {
+        tag: 'lots.aging_scan.foreign_rows',
+        organizationId: this.ctx.organizationId,
+        extra: { dropped: fetched.length - data.length },
+      });
+    }
 
-    const picks = await this.pickTotals({ client, itemIds: opts.itemIds, warehouseIds: limitedTo });
+    const picks = await this.pickTotals({ client, itemIds, warehouseIds: limitedTo });
     const now = this.now();
 
     // Aggregate received qty per (item, lot); keep latest item meta, min
@@ -350,8 +389,10 @@ export class LotsService {
   async getFefoSuggestionsByItems(itemIds: string[]): Promise<Record<string, FefoSuggestion[]>> {
     assertModuleEnabled(this.ctx, 'lot_serial');
     const wanted = new Set(itemIds);
+    const [first, ...rest] = [...wanted];
+    if (first === undefined) return {};
     // Only the items on the order are read, on the whole-organization basis.
-    const all = await this.getAgingInventory([...wanted]);
+    const all = await this.getAgingInventory([first, ...rest]);
     const out: Record<string, FefoSuggestion[]> = {};
     for (const r of all) {
       if (!wanted.has(r.itemId)) continue;
