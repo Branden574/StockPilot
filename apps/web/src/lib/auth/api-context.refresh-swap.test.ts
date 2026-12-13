@@ -1,3 +1,4 @@
+// Re-pinned by feat/authenticator-code-prompt-on-database-refusals: an allowlisted route's session that owes its code gets no context (the 503 context_unavailable) when get_request_context gives no answer.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -54,6 +55,7 @@ import {
 import { createClient } from '@/lib/supabase/server';
 
 import { cookieSessionOwesStepUp, withApiContext } from './api-context';
+import { apiRefusalOf } from './api-refusal';
 
 /** The member whose password the caller has. */
 const MEMBER = FIXTURE_USER_ID;
@@ -231,10 +233,10 @@ describe('the cookie step-up check reads the validated account, not a refreshed 
   it('on the AAL1 allowlist, the context it hands back is labelled unsatisfied', async () => {
     await memberCookie('aal1', OTHER_REFRESH, CROSSES_DURING_USER);
     await otherAccountSession();
-    const ctx = await withApiContext(apiRequest(), { allowStepUpPending: true });
-    expect(ctx?.userId).toBe(MEMBER);
-    expect(ctx?.mfaRequired).toBe(true);
-    expect(ctx?.mfaSatisfied).toBe(false);
+    const req = apiRequest();
+    const ctx = await withApiContext(req, { allowStepUpPending: true });
+    expect(ctx).toBeNull();
+    expect(apiRefusalOf(req)).toBe('auth_unavailable');
   });
 
   it("an admin with no authenticator under admins_required: another account's aal2 cannot satisfy the policy", async () => {

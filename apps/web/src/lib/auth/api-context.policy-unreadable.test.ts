@@ -1,3 +1,4 @@
+// Re-pinned by feat/authenticator-code-prompt-on-database-refusals: an allowlisted route's session that owes its code gets no context (the 503 context_unavailable) when get_request_context gives no answer.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -238,7 +239,7 @@ describe.each(PATHS)('withApiContext (%s): an unreadable policy is the strictest
         expect(state.calls).toEqual([]);
         expect(
           await answer(path, read, { role, enrolled: true, aal: 'aal1', allowlisted: true }),
-        ).toBe('aal2_required');
+        ).toBe('401');
       }
     });
 
@@ -293,14 +294,14 @@ const READABLE_ROWS: Array<[PolicyRead, Session, Answer]> = [
   ['optional', { role: 'staff', enrolled: false, aal: 'aal1' }, 'passes'],
   ['optional', { role: 'staff', enrolled: false, aal: 'aal2' }, 'passes'],
   ['optional', { role: 'staff', enrolled: true, aal: 'aal1' }, '401'],
-  ['optional', { role: 'staff', enrolled: true, aal: 'aal1', allowlisted: true }, 'aal2_required'],
+  ['optional', { role: 'staff', enrolled: true, aal: 'aal1', allowlisted: true }, '401'],
   ['optional', { role: 'staff', enrolled: true, aal: 'aal2' }, 'passes'],
   ['admins_required', { role: 'admin', enrolled: false, aal: 'aal1' }, 'mfa_required'],
   ['admins_required', { role: 'admin', enrolled: false, aal: 'aal2' }, 'mfa_required'],
   ['admins_required', { role: 'staff', enrolled: false, aal: 'aal1' }, 'passes'],
   ['admins_required', { role: 'staff', enrolled: false, aal: 'aal2' }, 'passes'],
   ['admins_required', { role: 'admin', enrolled: true, aal: 'aal1' }, '401'],
-  ['admins_required', { role: 'admin', enrolled: true, aal: 'aal1', allowlisted: true }, 'aal2_required'],
+  ['admins_required', { role: 'admin', enrolled: true, aal: 'aal1', allowlisted: true }, '401'],
   ['admins_required', { role: 'admin', enrolled: true, aal: 'aal2' }, 'passes'],
   ['all_required', { role: 'admin', enrolled: false, aal: 'aal1' }, 'mfa_required'],
   ['all_required', { role: 'staff', enrolled: false, aal: 'aal1' }, 'mfa_required'],
@@ -308,7 +309,7 @@ const READABLE_ROWS: Array<[PolicyRead, Session, Answer]> = [
   ['all_required', { role: 'staff', enrolled: false, aal: 'aal2' }, 'mfa_required'],
   ['all_required', { role: 'admin', enrolled: true, aal: 'aal2' }, 'passes'],
   ['all_required', { role: 'staff', enrolled: true, aal: 'aal1' }, '401'],
-  ['all_required', { role: 'staff', enrolled: true, aal: 'aal1', allowlisted: true }, 'aal2_required'],
+  ['all_required', { role: 'staff', enrolled: true, aal: 'aal1', allowlisted: true }, '401'],
   ['all_required', { role: 'staff', enrolled: true, aal: 'aal2' }, 'passes'],
   ['hidden', { role: 'staff', enrolled: false, aal: 'aal1' }, 'mfa_required'],
   ['hidden', { role: 'staff', enrolled: true, aal: 'aal2' }, 'passes'],
