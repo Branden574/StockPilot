@@ -2151,6 +2151,31 @@ actually fire.
   post-check replayed from the recorded statements) and the lock footprint in
   `scripts/db-concurrency/0558_migration_lock_footprint.sh`.
 
+### INV-C24 — the per-person Realtime channels are private
+
+- **Invariant**: `realtime.messages` carries exactly two rules, both `FOR
+  SELECT TO authenticated`: `session_channel_read_own` and
+  `perms_channel_read_own`. Each asks the message's extension (`broadcast`)
+  and that the topic of the joined channel (`realtime.topic()`) equals
+  `'user:' || auth.uid() || ':sessions'` or `':perms'`, as one exact text
+  value. They call nothing in `public`, so a disabled account still receives
+  the messages addressed to it. No `INSERT`, `UPDATE`, `DELETE` or `ALL` rule
+  exists for any role: only the server (the service role) sends on these
+  channels. The migration makes no grant or revoke.
+- **Why it matters**: the messages say that a person's sessions ended and that
+  their access changed; only that person's own sign-in should receive them,
+  and only the server should be able to send them.
+- **Enforced by**: migration 0570, behind a preflight (the table carries no
+  rule yet), a lock prelude and a post-check. A rule added later on
+  `realtime.messages` is a permissive rule that widens these two: the whole
+  rule set is pinned by md5 in the test below.
+- **Tested at**:
+  [`0570_private_realtime_channels.test.sql`](../../supabase/tests/0570_private_realtime_channels.test.sql)
+  (the rule set and its pinned md5, reads for each kind of caller, writes,
+  mutation controls, the preflight, lock prelude and post-check replayed from
+  the recorded statements) and the lock footprint in
+  `scripts/db-concurrency/0570_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
