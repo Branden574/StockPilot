@@ -2011,6 +2011,13 @@ PGTAP_TESTS=(
   # ai_shelf_scan module. The lock footprint is
   # scripts/db-concurrency/0574_migration_lock_footprint.sh.
   supabase/tests/0574_size_count_and_shelf_scan_rules.test.sql
+
+  # Write rules complete, slice G (0575, docket S11): five tables no app
+  # writes and the size-count-training bucket lose their member write rules
+  # and the API roles' write privileges; the server's own role and every
+  # reader are unchanged. The lock footprint is
+  # scripts/db-concurrency/0575_migration_lock_footprint.sh.
+  supabase/tests/0575_unused_table_and_bucket_writes.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
