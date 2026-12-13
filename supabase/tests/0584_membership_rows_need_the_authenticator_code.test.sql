@@ -68,6 +68,7 @@
 begin;
 select plan(102);
 -- Re-pinned by 0583: user_profiles no longer differs between the 0584 rules on and off, so G2, G6 and P13 expect that.
+-- Re-pinned by 0586: the organization row needs the code, so G5, P4, P15 and P16 expect that.
 
 \set orgA '\'a0584000-0000-4000-8000-00000000000a\''
 \set orgB '\'a0584000-0000-4000-8000-00000000000b\''
@@ -504,8 +505,8 @@ select is((select pg_temp.cnt(gate_on, 'saved_views') || '/' || pg_temp.cnt(gate
           '1/1/1/1',
   'G4: the tables whose rules read this table inline for the caller''s own row (saved views, tolerance profiles) show an enrolled account at the first level the same rows with and without the new rules');
 select is((select pg_temp.diff(a.gate_on, b.gate_on) from sw a, sw b where a.label = 'E1' and b.label = 'E2'),
-          'organization_members,user_profiles',
-  'G5: the first-level sweep of the enrolled account differs from the same account''s second-level sweep in exactly those two tables');
+          'organization_members,organizations,user_profiles',
+  'G5: the first-level sweep of the enrolled account differs from the same account''s second-level sweep in exactly those three tables');
 select is((select split_part(split_part(gate_on, 'user_profiles=', 2), ',', 1) from sw where label = 'E1')
           || '/' || (select split_part(split_part(gate_off, 'user_profiles=', 2), ',', 1) from sw where label = 'E1')
           || '/' || (select split_part(split_part(gate_on, 'user_profiles=', 2), ',', 1) from sw where label = 'E2'),
@@ -545,9 +546,9 @@ select is(pg_temp.path($$select md5(coalesce(string_agg(m.organization_id::text 
                           from public.organization_members m
                          where m.user_id = '#SUB#' and m.accepted_at is not null$$, false),
   'P3: the membership list of the legacy reads (own rows, accepted, ordered) is the same');
-select is(pg_temp.path($$select count(*)::text || '/' || max(o.name) from public.organization_members m join public.organizations o on o.id = m.organization_id
-                         where m.user_id = '#SUB#' and m.accepted_at is not null$$), '1/S6d3 Org A',
-  'P4: the same list with the organization''s name, as the dashboard layout and the phone embed it, is one row with the name');
+select is(pg_temp.path($$select count(*)::text || '/' || coalesce(max(o.name), '') from public.organization_members m left join public.organizations o on o.id = m.organization_id
+                         where m.user_id = '#SUB#' and m.accepted_at is not null$$), '1/',
+  'P4: the same list with the organization embedded is one row, the embed empty: the organization row needs the code');
 select is(pg_temp.path($$select (select count(*) from public.organization_members where user_id = '#SUB#' and accepted_at is not null limit 1)::text$$), '1',
   'P5: the existence read of the page for a person with no workspace finds the membership');
 select is(pg_temp.path($$select coalesce(all_warehouses::text, 'null') from public.organization_members where organization_id = '#ORG#' and user_id = '#SUB#'$$),
@@ -577,10 +578,10 @@ select is(pg_temp.path($$select (select count(*) from public.organizations)::tex
           pg_temp.path($$select (select count(*) from public.organizations)::text || '/' || (select count(*) from public.warehouses)::text || '/' || (select count(*) from public.categories)::text
                          || '/' || (select count(*) from public.saved_views)::text || '/' || (select count(*) from public.notifications)::text$$, false),
   'P14: its reads of the organization, warehouses, categories, saved views and notifications are not changed by these rules');
-select is(pg_temp.path($$select (select count(*) from public.organization_members m join public.organizations o on o.id = m.organization_id)::text$$), '1',
-  'P15: an embed of the organization into the membership rows is one row, and an embed of members into the organization (below) is the member''s own row only');
-select is(pg_temp.path($$select (select count(*) from public.organizations o join public.organization_members m on m.organization_id = o.id)::text$$), '1',
-  'P16: the organization with its members is the caller''s own membership row only');
+select is(pg_temp.path($$select (select count(*) from public.organization_members m join public.organizations o on o.id = m.organization_id)::text$$), '0',
+  'P15: an embed of the organization into the membership rows is empty: the organization row needs the code');
+select is(pg_temp.path($$select (select count(*) from public.organizations o join public.organization_members m on m.organization_id = o.id)::text$$), '0',
+  'P16: the organization with its members is empty: the organization row needs the code');
 select is(pg_temp.path($$select (select count(*) from public.user_profiles p join public.organization_members m on m.user_id = p.id)::text$$), '1',
   'P17: the profile with the membership rows of its organization is the caller''s own');
 
