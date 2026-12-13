@@ -1865,6 +1865,16 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0558_migration_lock_footprint.sh.
   supabase/tests/0558_serial_rows_follow_item_and_warehouse_access.test.sql
 
+  # Item saves follow the member's charters (0559): a member below manager
+  # inserts or changes an item under a charter only when they work in it (an
+  # assignment to the whole warehouse, or to that charter in that warehouse),
+  # or as generic stock; managers, admins and owners are not held. The
+  # duplicate, opening-stock and kit flows, the all-warehouses flag and every
+  # default role keep working, and the migration's preflight, lock prelude
+  # and post-check are replayed from the recorded statements. The lock
+  # footprint is scripts/db-concurrency/0559_migration_lock_footprint.sh.
+  supabase/tests/0559_item_saves_need_the_charter_the_member_works_in.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice

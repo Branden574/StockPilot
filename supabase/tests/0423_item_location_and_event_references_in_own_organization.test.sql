@@ -679,9 +679,10 @@ select is(
      from pg_proc p where p.oid = to_regprocedure('public.tg_inventory_items_guard()')),
   'false|search_path=public|postgres|false|false',
   'P2: the guard stays SECURITY INVOKER with search_path public, owned by postgres, not executable by the API roles');
+-- Re-pinned by 0559_item_saves_need_the_charter_the_member_works_in (the two rules gain one WITH CHECK term).
 select is(
   md5(pg_temp.rules()),
-  '860b53b2fc60ced5' || '04eb35dc86e70152',
+  '50f20434e40f7649' || 'e4a69c4926fafab8',
   'P3: the item table''s INSERT, UPDATE and ALL rules are exactly the two new ones (warehouse and category terms)');
 select is(
   pg_temp.update_using(),
