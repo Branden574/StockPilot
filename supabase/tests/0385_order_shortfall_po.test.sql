@@ -1260,7 +1260,8 @@ select is(
   -- Re-pinned by 0423 (was 87377ff4c4e4c700e7598e50fadb59c6|8): schedule_events_insert also
   -- asks warehouse_in_org(warehouse_id, organization_id) (0423 E-section); every other term
   -- and policy is unchanged, and nothing proven here reads it.
-  'order_requests + schedule_events policies|01f27f5c329869ab387a9420dbe39677|8\n'
+  -- Re-pinned by 0547 (docket S3): schedule_events insert, update and delete also ask schedule:manage and the Schedule module, and insert and update the kit's organization.
+  'order_requests + schedule_events policies|867802bba1ff578e3796a61b32c251d5|8\n'
   -- Re-pinned by 0491 (was b8cf49572ed3d9556416e8d4b89a7094|4):
   -- trg_po_destination_write_guard added on purchase_orders (BEFORE INSERT OR
   -- UPDATE OF destination_location_id; a Data API caller's new destination in

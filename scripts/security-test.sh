@@ -1782,6 +1782,18 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0546_migration_lock_footprint.sh.
   supabase/tests/0546_replacement_guards.test.sql
 
+  # Who reads and removes a Wet signature photo on an order and its stored
+  # file (its uploader, people who hold orders:approve and the order's driver),
+  # which stored file an attachment row may name (its path, its file name and
+  # a file the caller reads, one row per file), the table privileges anon and
+  # signed-in users hold on order attachments, the legacy shipment tables and
+  # orders, and what a Schedule event write asks (schedule:manage, the Schedule
+  # module, a kit of the organization) (0547, docket S3). The migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0547_migration_lock_footprint.sh.
+  supabase/tests/0547_order_photo_audience_and_grants.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice

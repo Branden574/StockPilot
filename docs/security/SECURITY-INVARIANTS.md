@@ -2007,6 +2007,43 @@ actually fire.
   `packages/core/src/constants/permissions.integrations.test.ts` (the newest
   definition of each rule in the migrations).
 
+### INV-C16 — a Wet signature photo has an audience; order attachments, shipments and Schedule writes hold their rules
+
+- **Invariant**: an order attachment of kind `signature` is read and removed,
+  as a row and as a stored file, only by the person who added it, by a member
+  who holds `orders:approve` in the order's organization (any warehouse) and
+  by the order's driver (read); other kinds keep the membership rule. A new
+  attachment row names a stored file that is in the `order-attachments`
+  bucket and that the caller can read, under exactly
+  `{organization}/{order}/{file}` with the web's file-name rule
+  (`OBJECT_FILENAME_SEGMENT`), with `uploaded_by` the caller or empty; one
+  stored file is named by at most one row (`order_request_attachments_storage_path_key`).
+  `anon` holds no privilege on `order_request_attachments`, `shipments` or
+  `shipment_lines`; `authenticated` holds no `SELECT`, `INSERT`, `UPDATE` or
+  `DELETE` on the two shipment tables, no `UPDATE` on attachments and no
+  `DELETE` on `order_requests`. A `schedule_events` insert, update or delete
+  asks `schedule:manage` and the Schedule module (an insert or update also a
+  kit of the event's organization, `bundle_in_org`), and the insert keeps its
+  member, own-event, warehouse, bundle-source-warehouse, order and
+  warehouse-in-organization terms. `order_signature_photo_reader`,
+  `order_attachment_object_readable` and `bundle_in_org` are `SECURITY
+  DEFINER` with a pinned search path and executable by neither `anon` nor
+  PUBLIC.
+- **Why it matters**: a Wet signature photo is a person's signature; the
+  bucket and the table are read through the member's own token, so the rule
+  has to hold in both places, and a row may not point at a file it was not
+  filed for. The shipment tables and `order_requests` are written by the
+  service role only, and a Schedule event reaches every owner, admin and
+  manager as a reminder.
+- **Enforced by**: migration 0547 (the policies restated whole, the three
+  helpers, the unique index, the revokes), with a preflight pinning eleven
+  policies, a lock prelude and a post-check.
+- **Tested at**: INV-50 and INV-51 (INV-51b is the planted control) and
+  [`0547_order_photo_audience_and_grants.test.sql`](../../supabase/tests/0547_order_photo_audience_and_grants.test.sql)
+  (audience, path rules, privileges, Schedule writes, helpers, policy text,
+  and the preflight, lock prelude and post-check replayed from the recorded
+  statements).
+
 ---
 
 ## 4. Storage — path shape and bucket exposure

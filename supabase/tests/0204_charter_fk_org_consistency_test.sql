@@ -159,6 +159,8 @@ set local "request.jwt.claim.role" to 'authenticated';
 set local role to 'authenticated';
 
 -- Test 2b: INSERT shipment with same-org destination_charter_id → lives_ok
+-- Re-pinned by 0547 (docket S3): authenticated holds no INSERT on shipments, so this same-organization insert runs as the server role.
+reset role;
 select lives_ok(
   $$ insert into public.shipments
        (organization_id, source_warehouse_id, destination_charter_id, work_order_number)
