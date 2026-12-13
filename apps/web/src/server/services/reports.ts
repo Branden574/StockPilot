@@ -1373,7 +1373,8 @@ export class ReportsService {
   /**
    * Item cost history as a REPORT: the report page and its CSV, PDF and XLSX.
    * The report gate, then the item itself, read with the caller's client.
-   * PO lines and receipt lines are readable by every member of the org, so
+   * Receipt lines follow the member's warehouses and PO lines follow their
+   * purchase order, but neither follows the item's category scope, so
    * without this read an export by id answered for an item outside the
    * caller's warehouses or categories (its suppliers and unit costs). A
    * malformed id is a validation error; an item the caller cannot read,

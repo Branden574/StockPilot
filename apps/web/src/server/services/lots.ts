@@ -7,7 +7,11 @@ import {
   type ExpiryBucket,
 } from '@stockpilot/core';
 
+import { getWarehouseAccess } from '@/lib/auth/warehouse';
+import { createAdminClient } from '@/lib/supabase/admin';
+
 import { assertModuleEnabled, assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { fetchAllRows } from './lib/paginate';
 
 /**
@@ -56,6 +60,9 @@ export interface FefoSuggestion {
 
 export interface LotTraceResult {
   lotNumber: string;
+  /** True when the reader is limited by warehouse: the result covers only the
+   *  warehouses they work in. */
+  limitedToYourWarehouses: boolean;
   receipts: Array<{
     receiptNumber: string | null;
     receivedAt: string;
@@ -104,26 +111,74 @@ export class LotsService {
     return new Date();
   }
 
-  /** Sum recorded picks keyed by `${itemId}::${lotNumber}` (optionally one item). */
-  private async pickTotals(itemId?: string): Promise<Map<string, number>> {
+  /**
+   * The warehouses a reader of the reports is limited to, or null when the
+   * reader reads every warehouse. Receipts, receipt lines and lots follow the
+   * member's warehouses; picks do not, so a limited reader's received and
+   * picked quantities must be put on the same basis (see pickTotals).
+   */
+  private async limitedWarehouseIds(): Promise<string[] | null> {
+    const access = await getWarehouseAccess(this.ctx);
+    return access.hasAllAccess ? null : access.readableIds;
+  }
+
+  /** Whether the reader of the lot reports is limited to some warehouses. */
+  async limitedByWarehouse(): Promise<boolean> {
+    return (await this.limitedWarehouseIds()) !== null;
+  }
+
+  /**
+   * Sum recorded picks keyed by `${itemId}::${lotNumber}`.
+   *
+   * `scope.client` is the client the lots were read with, so received and
+   * picked come from the same side of row level security. `itemIds` limits the
+   * read to those items. `warehouseIds` (a reader limited by warehouse) counts
+   * only the picks of orders in those warehouses: a lot pick draws only its
+   * order's warehouse, so that is the warehouse the pick belongs to, and a pick
+   * with no order belongs to none of them.
+   */
+  private async pickTotals(scope: {
+    client: ServiceContext['supabase'];
+    itemIds?: string[];
+    warehouseIds?: string[] | null;
+  }): Promise<Map<string, number>> {
     // PostgREST clamps any single response to `[api] max_rows = 1000`, so an
     // un-paginated scan would SILENTLY drop pick events past the first 1000 —
     // under-counting picked qty and over-stating the remaining-on-hand used for
     // aging/FEFO (a food-safety hazard: the soonest-expiring lot could look
     // healthier than it is). Paginate in 1000-row `.range()` windows with a
     // stable `.order('id')` and accumulate the full set.
-    const rows = await fetchAllRows<{ item_id: string; lot_number: string; qty: number }>(
-      (from, to) => {
-        let q = this.ctx.supabase
-          .from('lot_pick_events')
-          .select('item_id, lot_number, qty')
-          .eq('organization_id', this.ctx.organizationId);
-        if (itemId) q = q.eq('item_id', itemId);
-        return q.order('id', { ascending: true }).range(from, to);
-      },
-    );
+    type PickRow = {
+      item_id: string;
+      lot_number: string;
+      qty: number;
+      order_request?: { warehouse_id: string | null } | { warehouse_id: string | null }[] | null;
+    };
+    const columns = scope.warehouseIds
+      ? 'item_id, lot_number, qty, order_request:order_requests!order_request_id (warehouse_id)'
+      : 'item_id, lot_number, qty';
+    const base = () =>
+      scope.client
+        .from('lot_pick_events')
+        .select(columns)
+        .eq('organization_id', this.ctx.organizationId);
+    const window = (q: ReturnType<typeof base>, from: number, to: number) =>
+      q.order('id', { ascending: true }).range(from, to) as unknown as PromiseLike<{
+        data: PickRow[] | null;
+        error: { message: string } | null;
+      }>;
+    const rows = scope.itemIds
+      ? await fetchAllRowsByIds<PickRow>(scope.itemIds, (batch) => (from, to) =>
+          window(base().in('item_id', batch), from, to),
+        )
+      : await fetchAllRows<PickRow>((from, to) => window(base(), from, to));
+    const mine = scope.warehouseIds ? new Set(scope.warehouseIds) : null;
     const totals = new Map<string, number>();
     for (const r of rows) {
+      if (mine) {
+        const order = Array.isArray(r.order_request) ? (r.order_request[0] ?? null) : (r.order_request ?? null);
+        if (!order?.warehouse_id || !mine.has(order.warehouse_id)) continue;
+      }
       const key = `${r.item_id}::${r.lot_number}`;
       totals.set(key, (totals.get(key) ?? 0) + Number(r.qty));
     }
@@ -132,77 +187,93 @@ export class LotsService {
 
   /**
    * The Aging & expiry REPORT: reports:read (the MFA step-up first) and the
-   * lot module, then the aging scan over lots of items the READER can read.
-   * The report page's data path checks for itself; getAgingInventory stays
-   * ungated for picking's FEFO suggestions.
+   * lot module, then the aging scan over lots of items the READER can read,
+   * on the reader's own client. The report page's data path checks for
+   * itself; getAgingInventory stays ungated for picking's FEFO suggestions.
    *
-   * Why the item scope is needed: receipt_line_lots, receipt_lines and
-   * receipts are readable by every member (their policies test org
-   * membership only), so for a warehouse- or category-scoped reader the scan
-   * returned another warehouse's lot with a null item, and the report listed
-   * its lot number, expiry and remaining quantity as item "—". The item is
-   * what carries scope, so the report inner-joins it (see agingScan).
+   * Receipts, receipt lines and lots follow the member's warehouses, so a
+   * reader limited by warehouse sees only the lots received in them; the item
+   * is what carries category scope, so the report inner-joins it (see
+   * agingScan). For a limited reader the picks netted out are the picks of
+   * orders in the same warehouses, so received and picked share one basis.
    */
   async agingReport(): Promise<AgingLotRow[]> {
     assertPermission(this.ctx, 'reports:read');
     return this.agingScan({ readableItemsOnly: true });
   }
 
-  /** The aging scan behind picking's FEFO suggestions: every lot of the org
-   *  (unchanged; picking is not a report). */
-  async getAgingInventory(): Promise<AgingLotRow[]> {
-    return this.agingScan({ readableItemsOnly: false });
+  /**
+   * The aging scan behind picking's FEFO suggestions: every lot of the
+   * organization (optionally only the given items), received and picked on the
+   * same whole-organization basis, so a picker limited by warehouse gets the
+   * hint a manager gets. Picking is not a report. The read uses the service
+   * role, filtered by organization and by the items asked for; the picking
+   * page checks the member's access to the order before it asks.
+   */
+  async getAgingInventory(itemIds?: string[]): Promise<AgingLotRow[]> {
+    return this.agingScan({ readableItemsOnly: false, itemIds });
   }
 
   /**
    * `readableItemsOnly` (the report): the item embed is an INNER join, so
    * PostgREST drops a lot whose item row level security hides from the
    * caller, before the page window; any row whose item still comes back null
-   * is dropped here as well. Recorded picks need no filter: they are only
-   * looked up by the (item, lot) keys of the lots that remain.
+   * is dropped here as well. Recorded picks need no filter by item: they are
+   * only looked up by the (item, lot) keys of the lots that remain.
    */
-  private async agingScan(opts: { readableItemsOnly: boolean }): Promise<AgingLotRow[]> {
+  private async agingScan(opts: { readableItemsOnly: boolean; itemIds?: string[] }): Promise<AgingLotRow[]> {
     assertModuleEnabled(this.ctx, 'lot_serial');
+    if (opts.itemIds && opts.itemIds.length === 0) return [];
+    const wholeOrg = !opts.readableItemsOnly;
+    const client = wholeOrg ? createAdminClient() : this.ctx.supabase;
+    const limitedTo = wholeOrg ? null : await this.limitedWarehouseIds();
     const itemEmbed = opts.readableItemsOnly
       ? 'inventory_items:item_id!inner ( name, sku, shelf_life_days )'
       : 'inventory_items:item_id ( name, sku, shelf_life_days )';
     // `!inner` on the embeds is REQUIRED for the nested org filter to actually
     // constrain top-level rows (a PostgREST gotcha — without it the filter on an
-    // embedded column is a no-op). The user-scoped client also enforces RLS on
-    // receipt_line_lots (org membership via the receipts join), so org scoping is
-    // belt-and-suspenders. If PostgREST rejects the nested filter at runtime, drop
-    // the `.eq(...)` and rely on RLS alone (rows are already org-scoped).
+    // embedded column is a no-op). On the member's client, row level security
+    // also scopes receipt_line_lots (to the member's warehouses), so the org
+    // filter is belt-and-suspenders; on the service role it is the only scope.
+    // If PostgREST rejects the nested filter at runtime, drop the `.eq(...)`
+    // and rely on RLS alone (rows are already org-scoped).
     // PostgREST clamps any single response to `[api] max_rows = 1000`, so an
     // un-paginated scan SILENTLY drops lot rows past the first 1000 — and a
     // truncated scan can omit the soonest-expiring lot entirely, corrupting the
     // aging buckets + FEFO suggestion (food-safety hazard). Paginate in 1000-row
     // `.range()` windows with a stable `.order('id')` (orders by the top-level
     // receipt_line_lots.id) and accumulate the full rowset before aggregating.
-    const data = await fetchAllRows<RawLotRow>(
-      (from, to) =>
-        this.ctx.supabase
-          .from('receipt_line_lots')
-          .select(
-            `lot_number, expiration_date, qty_base, created_at,
-             receipt_lines:receipt_line_id!inner (
-               item_id,
-               receipts:receipt_id!inner ( organization_id, receipt_number, status ),
-               ${itemEmbed}
-             )`,
-          )
-          .eq('receipt_lines.receipts.organization_id', this.ctx.organizationId)
-          // Exclude reversed/canceled/draft receipts — only posted receipts
-          // represent real on-hand stock. (receipt_line_lots rows are NOT
-          // removed on reversal, so without this they'd inflate aging.)
-          .eq('receipt_lines.receipts.status', 'posted')
-          .order('id', { ascending: true })
-          // PostgREST types nested embeds as arrays; the runtime shape is the
-          // single related row we expect, hence the same `unknown` cast the
-          // pre-pagination code used.
-          .range(from, to) as unknown as PromiseLike<{ data: RawLotRow[] | null; error: { message: string } | null }>,
-    );
+    const base = () =>
+      client
+        .from('receipt_line_lots')
+        .select(
+          `lot_number, expiration_date, qty_base, created_at,
+           receipt_lines:receipt_line_id!inner (
+             item_id,
+             receipts:receipt_id!inner ( organization_id, receipt_number, status ),
+             ${itemEmbed}
+           )`,
+        )
+        .eq('receipt_lines.receipts.organization_id', this.ctx.organizationId)
+        // Exclude reversed/canceled/draft receipts — only posted receipts
+        // represent real on-hand stock. (receipt_line_lots rows are NOT
+        // removed on reversal, so without this they'd inflate aging.)
+        .eq('receipt_lines.receipts.status', 'posted');
+    // PostgREST types nested embeds as arrays; the runtime shape is the
+    // single related row we expect, hence the same `unknown` cast the
+    // pre-pagination code used.
+    const window = (q: ReturnType<typeof base>, from: number, to: number) =>
+      q.order('id', { ascending: true }).range(from, to) as unknown as PromiseLike<{
+        data: RawLotRow[] | null;
+        error: { message: string } | null;
+      }>;
+    const data = opts.itemIds
+      ? await fetchAllRowsByIds<RawLotRow>(opts.itemIds, (batch) => (from, to) =>
+          window(base().in('receipt_lines.item_id', batch), from, to),
+        )
+      : await fetchAllRows<RawLotRow>((from, to) => window(base(), from, to));
 
-    const picks = await this.pickTotals();
+    const picks = await this.pickTotals({ client, itemIds: opts.itemIds, warehouseIds: limitedTo });
     const now = this.now();
 
     // Aggregate received qty per (item, lot); keep latest item meta, min
@@ -273,12 +344,14 @@ export class LotsService {
   /**
    * Batch FEFO suggestions for many items in ONE aging scan (avoids the
    * pick-page N+1 of calling getAgingInventory once per item). Returns a map
-   * keyed by itemId; items with no remaining lots are simply absent.
+   * keyed by itemId; items with no remaining lots are simply absent. The same
+   * answer for a picker limited by warehouse as for a manager.
    */
   async getFefoSuggestionsByItems(itemIds: string[]): Promise<Record<string, FefoSuggestion[]>> {
     assertModuleEnabled(this.ctx, 'lot_serial');
     const wanted = new Set(itemIds);
-    const all = await this.getAgingInventory();
+    // Only the items on the order are read, on the whole-organization basis.
+    const all = await this.getAgingInventory([...wanted]);
     const out: Record<string, FefoSuggestion[]> = {};
     for (const r of all) {
       if (!wanted.has(r.itemId)) continue;
@@ -304,17 +377,18 @@ export class LotsService {
    *  step-up first) and the lot module, checked here, not only by the reports
    *  layout, because a server action is reachable without the page.
    *
-   *  Only lots of items the reader can read: receipts and lot_pick_events are
-   *  readable by every member, so both reads inner-join the item (PostgREST
-   *  drops the row when row level security hides the item) and drop any row
-   *  whose item still comes back null. Otherwise a scoped reader saw another
-   *  warehouse's receipt numbers and the SO numbers of the orders its lot
-   *  went into. */
+   *  Only lots of items the reader can read: both reads inner-join the item
+   *  (PostgREST drops the row when row level security hides the item) and drop
+   *  any row whose item still comes back null. Receipts follow the member's
+   *  warehouses; picks are read by every member, so a reader limited by
+   *  warehouse is shown only the picks of orders in those warehouses and the
+   *  result says so (`limitedToYourWarehouses`). */
   async traceLot(lotNumber: string): Promise<LotTraceResult> {
     assertPermission(this.ctx, 'reports:read');
     assertModuleEnabled(this.ctx, 'lot_serial');
     const term = lotNumber.trim();
     if (!term) throw new ServiceError('validation_error', 'Enter a lot number to trace.');
+    const limitedTo = await this.limitedWarehouseIds();
     // Search literally: `term` is raw operator input from the lot-trace box.
     const needle = `%${escapeIlike(term)}%`;
 
@@ -338,20 +412,23 @@ export class LotsService {
     // The parent order's number rides along: lot_pick_events snapshots no order
     // handle, and the trace report shows WHICH order consumed the lot — it must
     // print the same SO- number the order page does, not an id prefix.
-    // order_requests is readable by every accepted org member under RLS.
+    // order_requests is readable by every accepted org member under RLS; its
+    // warehouse says which warehouse a pick belongs to.
     const { data: pickRows, error: pickErr } = await this.ctx.supabase
       .from('lot_pick_events')
       .select(
         `order_request_id, qty, picked_at, picked_by, lot_number,
-         order_request:order_requests!order_request_id (order_number),
+         order_request:order_requests!order_request_id (order_number, warehouse_id),
          item:inventory_items!item_id!inner (id)`,
       )
       .eq('organization_id', this.ctx.organizationId)
       .ilike('lot_number', needle);
     if (pickErr) throw new ServiceError('internal_error', pickErr.message);
 
+    const mine = limitedTo ? new Set(limitedTo) : null;
     return {
       lotNumber: term,
+      limitedToYourWarehouses: mine !== null,
       receipts: ((lotRows ?? []) as unknown as RawLotRow[])
         .filter((r) => r.receipt_lines?.inventory_items != null)
         .map((r) => ({
@@ -365,12 +442,17 @@ export class LotsService {
       picks: ((pickRows ?? []) as unknown as Array<{
         order_request_id: string | null; qty: number; picked_at: string; picked_by: string | null;
         order_request:
-          | { order_number: number | null }
-          | { order_number: number | null }[]
+          | { order_number: number | null; warehouse_id: string | null }
+          | { order_number: number | null; warehouse_id: string | null }[]
           | null;
         item: { id: string } | { id: string }[] | null;
       }>)
         .filter((p) => (Array.isArray(p.item) ? p.item.length > 0 : p.item != null))
+        .filter((p) => {
+          if (!mine) return true;
+          const order = Array.isArray(p.order_request) ? (p.order_request[0] ?? null) : (p.order_request ?? null);
+          return !!order?.warehouse_id && mine.has(order.warehouse_id);
+        })
         .map((p) => {
           const order = Array.isArray(p.order_request)
             ? (p.order_request[0] ?? null)

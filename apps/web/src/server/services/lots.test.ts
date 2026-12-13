@@ -1,9 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
+import { makeServiceContext as baseServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 import { DEFAULT_MODULE_IDS, type ModuleId } from '@stockpilot/core';
 
+// Re-pinned by the lots picking read: the whole-organization read uses the service role (the same stub here), and the reader's warehouses come from one mock.
+vi.mock('@/lib/auth/warehouse', () => ({
+  getWarehouseAccess: vi.fn(async () => ({ readableIds: [], writableIds: [], hasAllAccess: true, primaryWarehouseId: null })),
+}));
+const adminHolder = vi.hoisted(() => ({ client: undefined as unknown }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHolder.client }));
+
 import { LotsService } from './lots';
+
+function makeServiceContext(...args: Parameters<typeof baseServiceContext>) {
+  const ctx = baseServiceContext(...args);
+  adminHolder.client = ctx.supabase;
+  return ctx;
+}
 
 const withLotSerial = () => new Set<ModuleId>([...DEFAULT_MODULE_IDS, 'lot_serial']);
 

@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/table';
 import { isControlFlow } from '@/lib/control-flow';
 import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
+import { LOT_REPORT_WAREHOUSE_SCOPE_COPY } from '@/lib/reports/lot-scope-copy';
 import { traceLotAction } from '@/server/actions/lot-trace';
 import type { LotTraceResult } from '@/server/services/lots';
 
@@ -78,6 +79,11 @@ export function LotTraceSearch() {
       )}
       {result && (
         <>
+          {result.limitedToYourWarehouses && (
+            <p data-testid="lot-report-scope" className="text-muted-foreground text-[13px]">
+              {LOT_REPORT_WAREHOUSE_SCOPE_COPY}
+            </p>
+          )}
           <DetailSection
             headingId={receivedId}
             title={<>Received ({result.receipts.length})</>}

@@ -10,8 +10,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/reports/report-page-gate', () => ({ reportPageGate: vi.fn(async () => null) }));
 const agingReport = vi.hoisted(() => vi.fn());
+const limitedByWarehouse = vi.hoisted(() => vi.fn(async () => false));
 vi.mock('@/server/services/lots', () => ({
-  LotsService: { forCurrentUser: vi.fn(async () => ({ agingReport })) },
+  LotsService: { forCurrentUser: vi.fn(async () => ({ agingReport, limitedByWarehouse })) },
 }));
 
 import LotExpiryReportPage from './page';
@@ -31,9 +32,21 @@ function lot(over: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  limitedByWarehouse.mockResolvedValue(false);
 });
 
 describe('Aging & expiry', () => {
+  it('says which warehouses it covers only for a reader limited by warehouse', async () => {
+    agingReport.mockResolvedValue([lot({})]);
+    limitedByWarehouse.mockResolvedValue(true);
+    const { unmount } = render(await LotExpiryReportPage());
+    expect(screen.getByText('Covers the warehouses you work in.')).toBeInTheDocument();
+    unmount();
+    limitedByWarehouse.mockResolvedValue(false);
+    render(await LotExpiryReportPage());
+    expect(screen.queryByText('Covers the warehouses you work in.')).not.toBeInTheDocument();
+  });
+
   it('keeps the heading, the explanation and the columns', async () => {
     agingReport.mockResolvedValue([lot({})]);
     render(await LotExpiryReportPage());
