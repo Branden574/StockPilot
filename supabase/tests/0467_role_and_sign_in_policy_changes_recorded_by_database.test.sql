@@ -374,8 +374,16 @@ select is(
                      'source', 'database', 'made_as', 'authenticated', 'aal', 'aal2'),
   'R3: its details: the organization, before and after, source database, made_as authenticated, the token''s aal');
 
+-- Re-pinned by 0540: a signed-in member's own change below the second level is refused, so R4 and R5 make the change through a SECURITY DEFINER function with the same token.
+create function public.zz_rec_suite_set_policy_signed_in(p_org uuid, p_policy text) returns void
+language sql security definer set search_path = '' as $$
+  update public.organizations set mfa_policy = p_policy where id = p_org
+$$;
+revoke all on function public.zz_rec_suite_set_policy_signed_in(uuid, text) from public, anon, service_role;
+grant execute on function public.zz_rec_suite_set_policy_signed_in(uuid, text) to authenticated;
 insert into outcome (step, got) values ('R4',
-  pg_temp.run('authenticated', pg_temp.claims(:adm, 'authenticated', 'aal1'), pg_temp.policy_sql(:orgA, 'admins_required')));
+  pg_temp.run('authenticated', pg_temp.claims(:adm, 'authenticated', 'aal1'),
+              format('select public.zz_rec_suite_set_policy_signed_in(%L, %L)', :orgA, 'admins_required')));
 select is(
   pg_temp.got('R4')
   || ' ' || (select string_agg(a.metadata ->> 'aal', ',') from public.audit_logs a
@@ -384,7 +392,8 @@ select is(
   'ok:1 aal1',
   'R4: the row carries the token''s aal as sent');
 insert into outcome (step, got) values ('R5',
-  pg_temp.run('authenticated', pg_temp.claims(:adm, 'authenticated'), pg_temp.policy_sql(:orgA, 'optional')));
+  pg_temp.run('authenticated', pg_temp.claims(:adm, 'authenticated'),
+              format('select public.zz_rec_suite_set_policy_signed_in(%L, %L)', :orgA, 'optional')));
 select is(
   pg_temp.got('R5')
   || ' ' || (select string_agg(format('%s %s %s', a.user_id, (a.metadata ? 'aal')::text, a.metadata -> 'aal'), ',')

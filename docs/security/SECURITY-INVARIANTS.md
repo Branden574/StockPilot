@@ -1809,6 +1809,32 @@ actually fire.
   and the lock footprint in
   `scripts/db-concurrency/0539_migration_lock_footprint.sh`.
 
+### INV-C13 — the sign-in policy changes only from the second sign-in level
+
+- **Invariant**: a change of `organizations.mfa_policy`, in either direction,
+  by `anon` or a signed-in user (`current_user` `authenticated` or `anon`) is
+  refused (42501, hint `aal2_required`) unless the session's token is at the
+  second sign-in level (`auth.jwt() ->> 'aal'` is `aal2`; a token with no
+  level, or claims that are not JSON, count as the first). The guard is
+  `organizations_mfa_policy_guard` (before update of `mfa_policy`, for each
+  row, when the value changes), calling `tg_organizations_mfa_policy_guard`
+  (`SECURITY INVOKER`, search path pinned, executable by no API role). The
+  owner, `service_role` and `SECURITY DEFINER` bodies are not held. An insert
+  needs no rule of its own: no API role has an `INSERT` policy on
+  `organizations` (0138).
+- **Why it matters**: the sign-in policy decides who must hold an
+  authenticator. The web already asks for the second level before it changes
+  the policy; the rule now holds for every request that carries a member's
+  own token, not only for that action.
+- **Enforced by**: migration 0540.
+- **Tested at**: INV-48 (the guard's shape, with a disabled-guard and a
+  false-condition control) and
+  [`0540_sign_in_policy_change_needs_second_step.test.sql`](../../supabase/tests/0540_sign_in_policy_change_needs_second_step.test.sql)
+  (refusals at the first level in both directions for an owner and an admin,
+  the same changes at the second level, the roles that are not held, the
+  other organization triggers, mutation controls, the preflight, lock prelude
+  and post-check replayed from the recorded statements).
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
