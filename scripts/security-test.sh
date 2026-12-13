@@ -2027,6 +2027,20 @@ PGTAP_TESTS=(
   # when the event has no warehouse or one they may write in. The lock
   # footprint is scripts/db-concurrency/0576_migration_lock_footprint.sh.
   supabase/tests/0576_order_attachment_and_calendar_rules.test.sql
+
+  # Data API request gate, first stage, report only (0577): schema gate gains
+  # gate.aal2_pre_request(), SECURITY INVOKER with search_path empty and EXECUTE
+  # for anon, authenticated and service_role, and the role authenticator gains
+  # the setting that names it as the Data API's pre-request function. The
+  # function refuses nothing and never raises (every cell of a session, verb,
+  # path and request-headers matrix, also with the helper and the premise check
+  # made to fail); it sets the X-SP-Gate response header and logs one line for
+  # a session that owes its code on a path off the allowlist (read through a
+  # twin that keeps each log line); anon and service_role never reach the
+  # helper; the migration's preflight and post-check are replayed from the
+  # recorded statements. The lock footprint is
+  # scripts/db-concurrency/0577_migration_lock_footprint.sh.
+  supabase/tests/0577_data_api_request_gate_report_only.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
