@@ -127,10 +127,11 @@ select is(
   'T3: an item the organization''s admin adds (signed-in client) in its own warehouse gets its opening stock in that warehouse''s Unplaced location, as before');
 
 -- ══ R. The restatements ══════════════════════════════════════════════════
+-- Re-pinned by 0541: the insert rule also asks members:invite.
 select is(
   (select md5(pg_get_expr(polwithcheck, polrelid)) from pg_policy
     where polrelid = 'public.organization_invites'::regclass and polname = 'organization_invites_insert'),
-  '29b9b70ad03443a5e44e0a45866cb212',
+  '35ba08225829cb34ff20a03d17e28a6a',
   'R1: the invite insert rule is 0500''s');
 -- Changed on purpose by 0518: the trigger now takes its destination from
 -- public._opening_stock_location (shared with open_item_stock), which carries

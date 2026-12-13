@@ -1835,6 +1835,38 @@ actually fire.
   other organization triggers, mutation controls, the preflight, lock prelude
   and post-check replayed from the recorded statements).
 
+### INV-C14 — admin writes on invites, warehouse access, procedure categories, export presets and module rows ask the permission the app asks
+
+- **Invariant**: `organization_invites_insert` and `_delete`, the three
+  `uwa_admin_*` rules on `user_warehouse_assignments` and the three
+  `procedure_categories_*` write rules ask, in `USING` and in `WITH CHECK`,
+  `has_org_role(organization_id, 'admin')` and `has_permission(organization_id,
+  <key>)` (`members:invite` for invites and warehouse access,
+  `organization:update` for procedure categories). `export_presets_delete`
+  asks membership, `items:export`, and the creator or an admin. A row trigger
+  on `organization_modules`, for `anon` and `authenticated` only, refuses a
+  module switch (an enabled insert, a change of `enabled`, `tier`,
+  `enabled_at` or `enabled_by`, any delete) without `organization:update`,
+  any change to the `maintenance_requests` settings without
+  `maintenance_requests:configure`, and any move of a row between
+  organizations or modules. The owner and an owner-level Act-as seat hold
+  every permission by role; a member below admin writes none of these
+  tables. Reads and every privilege are unchanged. A new column that
+  switches a module, or a new module setting with its own permission, belongs
+  in the trigger function.
+- **Why it matters**: the app asks the same permission before each of these
+  writes, so the database follows the app's rule and does not depend on which
+  client wrote the row.
+- **Enforced by**: migration 0541, nine rules restated whole by drop and
+  create and one `SECURITY INVOKER` function with two triggers, behind a
+  preflight, a lock prelude and a post-check.
+- **Tested at**:
+  [`0541_admin_writes_follow_permission.test.sql`](../../supabase/tests/0541_admin_writes_follow_permission.test.sql)
+  (every write shape for each kind of member on every table, reads, the rule
+  text, the function's posture, the mutation controls, the preflight, lock
+  prelude and post-check replayed from the recorded statements) and the lock
+  footprint in `scripts/db-concurrency/0541_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
