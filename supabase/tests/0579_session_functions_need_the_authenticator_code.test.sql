@@ -327,10 +327,12 @@ select is(
   (select md5(prosrc) from pg_proc where oid = 'gate.session_meets_mfa()'::regprocedure),
   '85bf4ab1b6a710b1bb8a5595bb0ffff7',
   'H7: the helper is the one 0571 added (body md5)');
+-- Re-pinned by 0577 (gate.aal2_pre_request() names the path in its allowlist text; it does not call the functions).
 select is(
   (select count(*) from pg_proc p
     where p.prosrc ~ 'revoke_my_other_sessions|revoke_my_session'
       and p.proname not in ('revoke_my_other_sessions', 'revoke_my_session')
+      and p.oid <> 'gate.aal2_pre_request()'::regprocedure
       and p.pronamespace::regnamespace::text not like 'pg_temp%'),
   0::bigint,
   'H8: no other function in the database calls either session function');
