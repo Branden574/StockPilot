@@ -292,8 +292,8 @@ export const RELEASES: Release[] = [
     // Moved again by wn/permissions-and-charters-1212 (2026-12-12; was: '2026-12-12T00:10:00Z'): the View items permission and charter saves release is published at
     // 2026-12-12T03:15:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
     // Moved again by wn/whats-new-security-1213 (2026-12-13; was: '2026-12-12T03:15:00Z'): the web release of 2026-12-12 and 2026-12-13 is published at
-    // 2026-12-13T17:30:00Z, directly below this one, so the placeholder is that same minute.
-    publishedAt: '2026-12-13T17:30:00Z',
+    // 2026-12-13T19:00:00Z, directly below this one, so the placeholder is that same minute.
+    publishedAt: '2026-12-13T19:00:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -381,7 +381,7 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-13T17:30:00Z: web changes that went live on 2026-12-12 and 2026-12-13, web only, no phone release. publishedAt is a whole minute after the last of them merged
+  // PUBLISHED 2026-12-13T19:00:00Z: web changes that went live on 2026-12-12 and 2026-12-13, web only, no phone release. publishedAt is a whole minute after the last of them merged
   // (#1128 at 2026-12-13T16:39:41Z); the Liquid Glass placeholder above moved to the same minute so the registry stays newest first.
   // Each entry, the merged change it describes, and where the words come from:
   // - return-links-open-for-90-days (#1123, f2ba4e571, migration 0552): the link page's words are in app/returns/request/[token]/page.tsx (ReturnLinkInvalid) and new-link-form.tsx ("Email me a new link"); the rule (90 days after the link is issued, or while a return on the order is requested, approved or received; a link issued before 2026-09-21 does not open) is the header of 0552_return_links_expire_after_90_days.sql; the email goes to the address the order holds (services/return-link-renewal.ts).
@@ -389,16 +389,17 @@ export const RELEASES: Release[] = [
   // - quickbooks-connect-same-person and integrations-connect-result (#1121, e28e0bf87, S35): the 30 minutes is OAUTH_STATE_MAX_AGE_MS (server/connectors/oauth-state.ts); the sentences are lib/integrations/connect-notices.ts; the labels are components/settings/integrations-panel.tsx. Sage Intacct is left out on purpose.
   // - assistant-schedule-lookup-follows-the-schedule-page (#1104, f90d829a1, S137): listScheduleEvents is wrapped with readsWith(..., 'schedule:read', 'schedule:manage') in lib/ai/tools.ts, the Schedule page's own rule; staff hold neither by default (constants/permissions.ts), tools.read-permission.test.ts pins it.
   // - receipts-and-po-lines-follow-your-warehouses and lot-reports-cover-your-warehouses (#1128, ce255e55b, migration 0560): the sentence is LOT_REPORT_WAREHOUSE_SCOPE_COPY (lib/reports/lot-scope-copy.ts), shown on Aging & expiry and Recall / lot trace only when the reader is limited by warehouse.
+  // - portal-invite-opens-the-workspace-that-sent-it (#1133, 479520405; database half #1134, 350c32420, migration 0568): app/portal/page.tsx (the two sentences shown), server/services/portal-invite-choice.ts (the rule) and server/services/customers.ts (the invite is recorded after the email was accepted for sending). The link and the module are the Customers page's own (customers:manage, b2b_portal).
   // - order-date-moves-only-schedule-entries-you-may-write (#1128, migration 0561): the sentence is neededByRevisedCopy, case not_moved (packages/core orders/needed-by-revision.ts), shown as a warning by components/orders/revise-needed-by-dialog.tsx.
   // Not announced on purpose: serial numbers following the item and warehouse (#1126, 0558) and item saves under a charter (#1127, 0559) are the database now making checks the app already made; the second is already described by item-saves-need-a-charter-the-member-works-in (#1101).
   {
     id: 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12',
     revision: 1,
     status: 'published',
-    title: 'Return links last 90 days, signature photos, QuickBooks connecting, and warehouse limits on receipts',
+    title: 'Return links, signature photos, QuickBooks connecting, portal invitations, and warehouse limits',
     summary:
-      'On the web, a return link opens for 90 days after it is sent and offers Email me a new link. A Wet signature photo is seen only by who added it, order approvers and the driver. QuickBooks is connected by the person who started it within 30 minutes. The AI Assistant looks up the Schedule only for members who can open it. Receipts, purchase order lines and lot reports follow a member\'s warehouses, and an order\'s date moves its Schedule entry only where the member may make changes.',
-    publishedAt: '2026-12-13T17:30:00Z',
+      'On the web, a return link opens for 90 days after it is sent and offers Email me a new link. A Wet signature photo is seen only by who added it, order approvers and the driver. QuickBooks is connected by the person who started it within 30 minutes. A portal invitation opens the workspace that sent it. The AI Assistant looks up the Schedule only for members who can open it. Receipts, purchase order lines, lot reports and an order\'s Schedule entry follow a member\'s warehouses.',
+    publishedAt: '2026-12-13T19:00:00Z',
     entries: [
       {
         id: 'return-links-open-for-90-days',
@@ -410,7 +411,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'A return link now has an end, and the person who needs one after it ends can ask for a new one without contacting your team.',
         howItAffectsYou:
-          'A return link issued before 21 September 2026 no longer opens; its page offers the same button. The new link goes only to the address the order already holds, and the page does not say whether a link was found for the code it was given.',
+          'A return link issued before 21 September 2026 no longer opens; its page offers the same button. The new link goes only to the address the order already holds.',
         whatToDo:
           'No action needed. If someone says their return link does not work, ask them to open it and choose Email me a new link.',
         link: { href: '/dashboard/returns', label: 'Open Returns' },
@@ -521,6 +522,22 @@ export const RELEASES: Release[] = [
         whatToDo:
           'If you see that sentence, ask someone who works in that warehouse to check the entry on the Schedule.',
         audience: { anyPermission: ['orders:approve'], modules: ['orders'] },
+      },
+      {
+        id: 'portal-invite-opens-the-workspace-that-sent-it',
+        category: 'improved',
+        area: 'Customers',
+        title: 'A customer who presses a portal invitation opens the workspace that sent it',
+        whatChanged:
+          'A customer who presses a portal invitation opens the customer workspace that sent that invitation, including when the same account has been invited by more than one workspace. A person who is already set up with a workspace sees that one, with the message "The invite you pressed was not opened." A person with several invitations waiting who has pressed none is asked to open the invite they want from their email.',
+        whyItMatters:
+          'Each invitation leads to the workspace it came from.',
+        howItAffectsYou:
+          'When you invite a customer, the invite is recorded once the email has been accepted for sending. If the email cannot be sent, no invite is recorded.',
+        whatToDo:
+          'No action needed. If a customer reports that the portal did not open the workspace they expected, ask them to press the button in the invite email from that workspace.',
+        link: { href: '/dashboard/customers', label: 'Open Customers' },
+        audience: { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
       },
     ],
   },

@@ -29,7 +29,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
   });
 
-  it('holds the eight entries, each with the audience its page or rule asks', () => {
+  it('holds the nine entries, each with the audience its page or rule asks', () => {
     expect(rel().entries.map((e) => e.id)).toEqual([
       'return-links-open-for-90-days',
       'wet-signature-photo-audience',
@@ -39,12 +39,14 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
       'receipts-and-po-lines-follow-your-warehouses',
       'lot-reports-cover-your-warehouses',
       'order-date-moves-only-schedule-entries-you-may-write',
+      'portal-invite-opens-the-workspace-that-sent-it',
     ]);
     expect(entry('return-links-open-for-90-days').audience).toEqual({ anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] });
     expect(entry('quickbooks-connect-same-person').audience).toEqual({ anyPermission: ['integrations:manage'], modules: ['integrations'] });
     expect(entry('integrations-connect-result').audience).toEqual({ anyPermission: ['integrations:manage'], modules: ['integrations'] });
     expect(entry('lot-reports-cover-your-warehouses').audience).toEqual({ anyPermission: ['reports:read'], modules: ['lot_serial'] });
     expect(entry('order-date-moves-only-schedule-entries-you-may-write').audience).toEqual({ anyPermission: ['orders:approve'], modules: ['orders'] });
+    expect(entry('portal-invite-opens-the-workspace-that-sent-it').audience).toEqual({ anyPermission: ['customers:manage'], modules: ['b2b_portal'] });
   });
 
   it('quotes the return link page, the lot report sentence, the Integrations sentences and the date confirmation as the code shows them', () => {
@@ -76,6 +78,18 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     );
   });
 
+  it('quotes the portal page sentences and the order of the invite record as the code has them', () => {
+    const page = source('app/portal/page.tsx');
+    expect(page).toContain('The invite you pressed was not opened.');
+    expect(page).toContain('Open your invite to continue');
+    const e = entry('portal-invite-opens-the-workspace-that-sent-it');
+    expect(e.whatChanged).toContain('"The invite you pressed was not opened."');
+    const customers = source('server/services/customers.ts');
+    expect(customers.indexOf("The invite email could not be sent.")).toBeGreaterThan(-1);
+    expect(customers.indexOf("The invite email could not be sent.")).toBeLessThan(customers.indexOf("await admin.from('customer_users').upsert("));
+    expect(entry('return-links-open-for-90-days').howItAffectsYou).not.toContain('found for the code');
+  });
+
   it('names the permissions by the labels the app shows', () => {
     const perms = readFileSync(join(root, '..', '..', '..', 'packages/core/src/constants/permissions.ts'), 'utf8');
     for (const label of ['Approve / fulfill orders', 'View schedule', 'Manage schedule']) expect(perms).toContain(`label: '${label}'`);
@@ -83,9 +97,8 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(entry('assistant-schedule-lookup-follows-the-schedule-page').whatChanged).toContain('View schedule or Manage schedule');
   });
 
-  it('says nothing about the portal invitation change, and no emoji or exclamation mark', () => {
+  it('has no emoji and no exclamation mark', () => {
     const all = JSON.stringify(rel());
-    expect(all).not.toMatch(/portal invit/i);
     expect(all).not.toContain('!');
     expect(all).not.toMatch(/\p{Extended_Pictographic}/u);
   });
