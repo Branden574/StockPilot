@@ -2041,6 +2041,17 @@ PGTAP_TESTS=(
   # recorded statements. The lock footprint is
   # scripts/db-concurrency/0577_migration_lock_footprint.sh.
   supabase/tests/0577_data_api_request_gate_report_only.test.sql
+
+  # Three actions need the authenticator code (0578): approve_po_import_commit,
+  # create_rental and set_user_category_access start with the helper check, so
+  # a session that has a verified authenticator factor and is not at aal2 is
+  # refused with 42501 and the hint aal2_required, while a session at aal2, an
+  # account with no verified factor and a call with no account on the request
+  # behave as before; each body is its old body plus the check (md5), posture,
+  # grants and comments are unchanged, and the migration's own preflight and
+  # post-check are replayed from the recorded statements. The lock footprint
+  # is scripts/db-concurrency/0578_migration_lock_footprint.sh.
+  supabase/tests/0578_three_actions_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

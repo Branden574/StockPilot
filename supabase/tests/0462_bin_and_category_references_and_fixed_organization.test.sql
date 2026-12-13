@@ -532,7 +532,8 @@ select is(
      from pg_proc p where p.oid = to_regprocedure('public.set_user_category_access(uuid,uuid,uuid,uuid[])')),
   -- Re-pinned by 0502 (assigned_by is the caller) and 0503 (only what
   -- changes is written). 0462's own body: 4d01697e2783ac43 4c8e3183c693b47f.
-  '72a6e6c232ae4e0e' || 'f823b5c61fac1d0c' || '|true|search_path=public|postgres|false|true',
+  -- Re-pinned by 0578: the body now starts with the check 0578 adds (it was 72a6e6c232ae4e0e f823b5c61fac1d0c).
+  '3251daa1f543ab81' || 'd60dd840b75cfeff' || '|true|search_path=public|postgres|false|true',
   'C10: set_user_category_access is the new body, SECURITY DEFINER with search_path public, owned by postgres, executable by authenticated and not by anon');
 
 -- ══ O. A warehouse's and a location's organization ═══════════════════════

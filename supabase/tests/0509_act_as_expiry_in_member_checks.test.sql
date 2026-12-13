@@ -145,9 +145,11 @@ insert into sxp_fn (k, sig, old_md5) values
 -- tagged -- B112 each (the same lookups refuse a disabled account, 0524 R1),
 -- cut here first so the seat-expiry line is measured against the 0508 body
 -- as before.
+-- Re-pinned by 0578: sxp_strip also cuts the check 0578 adds first to create_rental, and R2 pins its new md5 00eaea4030f56c28935f8d5a179d8b05.
 create function pg_temp.sxp_strip(p_src text) returns text language sql immutable as $$
-  select regexp_replace(regexp_replace(p_src, E'\n[^\n]*-- B112(?=\n)', '', 'g'),
-                        E'\n[^\n]*-- seat-expiry[^\n]*', '', 'g')
+  select replace(regexp_replace(regexp_replace(p_src, E'\n[^\n]*-- B112(?=\n)', '', 'g'),
+                                E'\n[^\n]*-- seat-expiry[^\n]*', '', 'g'),
+                 E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', '')
 $$;
 -- The 0508 function: the live definition of p_k's function without its
 -- tagged line, re-created (only ever inside an undone subtransaction).
@@ -249,7 +251,7 @@ select is(
   -- Re-pinned by 0524 (guard was 970dbf00d72b73216000a3af1616bf24, rental
   -- 64a66c444cd529bc5229f74eab4d7bc6): two lines tagged -- B112 each; without
   -- them each is this migration's body exactly (0524 R1).
-  'guard=95331be6fc9263f01409a23caf1dcdf7, rental=d4f0e577a5b0f7782420fba040060a71, scoped=b816ef6f82911837f747b948b8e02ce3',
+  'guard=95331be6fc9263f01409a23caf1dcdf7, rental=00eaea4030f56c28935f8d5a179d8b05, scoped=b816ef6f82911837f747b948b8e02ce3',
   'R2: the new bodies (md5)');
 
 -- ══ P. Posture ════════════════════════════════════════════════════════════

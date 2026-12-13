@@ -228,10 +228,12 @@ insert into cae_fn (k, sig, tag, old_md5, new_md5) values
   ('assign', 'public.assign_cycle_count(uuid,uuid)',                                          'B93',  'a6465a1011c8a7daaae47668adad14e4', '436cd7bd4cec2b36f7a6b03a052fc1d7'),
   ('force',  'public.force_reassign_cycle_count(uuid,uuid,text)',                             'B93',  '056c537203447f4cbc4fde19761f08e1', 'eca59e710f9c66088a2a71d30b2c9153'),
   ('guard',  'public.tg_maintenance_requests_guard()',                                        'B112', '970dbf00d72b73216000a3af1616bf24', '95331be6fc9263f01409a23caf1dcdf7'),
-  ('rental', 'public.create_rental(uuid,uuid,text,text,timestamp with time zone,text,jsonb)', 'B112', '64a66c444cd529bc5229f74eab4d7bc6', 'd4f0e577a5b0f7782420fba040060a71');
+  ('rental', 'public.create_rental(uuid,uuid,text,text,timestamp with time zone,text,jsonb)', 'B112', '64a66c444cd529bc5229f74eab4d7bc6', '00eaea4030f56c28935f8d5a179d8b05');
 -- p_src without the lines that end with the tag.
+-- Re-pinned by 0578: cae_strip also cuts the check 0578 adds first to create_rental, and rental's new_md5 is 00eaea4030f56c28935f8d5a179d8b05.
 create function pg_temp.cae_strip(p_src text, p_tag text) returns text language sql immutable as $$
-  select regexp_replace(p_src, E'\n[^\n]*-- ' || p_tag || E'(?=\n)', '', 'g')
+  select replace(regexp_replace(p_src, E'\n[^\n]*-- ' || p_tag || E'(?=\n)', '', 'g'),
+                 E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', '')
 $$;
 -- The function p_k as it was before this migration: its live definition
 -- without its tagged lines, re-created (only ever inside an undone
