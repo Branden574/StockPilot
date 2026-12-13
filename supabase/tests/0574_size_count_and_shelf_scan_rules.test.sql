@@ -651,11 +651,12 @@ select is(
      from public.organization_modules m where m.organization_id = :orgC and m.module_id in ('instant_size_count', 'ai_shelf_scan')),
   'ai_shelf_scan=false instant_size_count=false',
   'T7: an organization whose two modules are off has them off (the fixture turned them on in A, B and D)');
+-- Re-pinned by 0575 (its migration drops one of the two size_count_adjustments rules).
 select is(
   (select count(*)::text from pg_policy pol where pol.polrelid = 'public.size_count_adjustments'::regclass)
   || '/' || (select count(*)::text from pg_policy pol where pol.polrelid = 'public.cycle_counts'::regclass),
-  '2/3',
-  'T8: size_count_adjustments (two rules) and cycle_counts (three rules) are not touched by this file');
+  '1/3',
+  'T8: size_count_adjustments (one rule) and cycle_counts (three rules) are not touched by this file');
 select is(
   (select md5(prosrc) from pg_proc where oid = 'public.user_can_access_warehouse(uuid,uuid,text)'::regprocedure)
   || '/' || (select md5(prosrc) from pg_proc where oid = 'public.rls_orgs_with_module(text)'::regprocedure),
