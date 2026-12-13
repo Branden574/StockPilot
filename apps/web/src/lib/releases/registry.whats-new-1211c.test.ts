@@ -30,8 +30,9 @@ const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules:
 describe('the phone release of wn/whats-new-1211c: published in its final place', () => {
   it('is held once, at revision 1, as the second release, directly below the Liquid Glass draft and above the procedure video release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[2]!.id).toBe(ID);
-    expect(RELEASES[3]!.id).toBe(VIDEO);
+    // Re-pinned by wn/whats-new-security-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the web release of 2026-12-12 and 2026-12-13 (return links, signature photos, QuickBooks connecting, warehouse limits), and the Liquid Glass placeholder minute 2026-12-12T03:15:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-13T17:30:00Z. Nothing is loosened.
+    expect(RELEASES[3]!.id).toBe(ID);
+    expect(RELEASES[4]!.id).toBe(VIDEO);
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(rel().revision).toBe(1);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
@@ -40,7 +41,7 @@ describe('the phone release of wn/whats-new-1211c: published in its final place'
   it('PUBLISHED TEST: is published, on a whole minute after the procedure video release and after the phone update was built, at the same minute as the Liquid Glass placeholder', () => {
     expect(rel().status).toBe('published');
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
-    expect(Date.parse(rel().publishedAt)).toBeLessThan(Date.parse(RELEASES[1]!.publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeLessThan(Date.parse(RELEASES[2]!.publishedAt));
     expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES.find((r) => r.id === VIDEO)!.publishedAt));
     expect(Date.parse(rel().publishedAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-11T22:13:00Z'));
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
@@ -80,7 +81,7 @@ describe('the phone release of wn/whats-new-1211c: published in its final place'
       expect(list.releases.map((r) => r.id)).toContain(ID);
       expect(list.latestUnread?.id).toBe(viewer === fullReader ? 'view-permission-and-charter-saves-2026-12' : ID);
     }
-    expect(registryFingerprint(RELEASES).startsWith(`view-permission-and-charter-saves-2026-12@1:published|${ID}@1:published|${VIDEO}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`return-links-signature-photos-schedule-and-warehouse-limits-2026-12@1:published|view-permission-and-charter-saves-2026-12@1:published|${ID}@1:published|${VIDEO}@1:published|`)).toBe(true);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
   });
 });

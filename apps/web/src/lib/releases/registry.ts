@@ -291,7 +291,9 @@ export const RELEASES: Release[] = [
     // placeholder is that same minute.
     // Moved again by wn/permissions-and-charters-1212 (2026-12-12; was: '2026-12-12T00:10:00Z'): the View items permission and charter saves release is published at
     // 2026-12-12T03:15:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
-    publishedAt: '2026-12-12T03:15:00Z',
+    // Moved again by wn/whats-new-security-1213 (2026-12-13; was: '2026-12-12T03:15:00Z'): the web release of 2026-12-12 and 2026-12-13 is published at
+    // 2026-12-13T17:30:00Z, directly below this one, so the placeholder is that same minute.
+    publishedAt: '2026-12-13T17:30:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -376,6 +378,149 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-13T17:30:00Z: web changes that went live on 2026-12-12 and 2026-12-13, web only, no phone release. publishedAt is a whole minute after the last of them merged
+  // (#1128 at 2026-12-13T16:39:41Z); the Liquid Glass placeholder above moved to the same minute so the registry stays newest first.
+  // Each entry, the merged change it describes, and where the words come from:
+  // - return-links-open-for-90-days (#1123, f2ba4e571, migration 0552): the link page's words are in app/returns/request/[token]/page.tsx (ReturnLinkInvalid) and new-link-form.tsx ("Email me a new link"); the rule (90 days after the link is issued, or while a return on the order is requested, approved or received; a link issued before 2026-09-21 does not open) is the header of 0552_return_links_expire_after_90_days.sql; the email goes to the address the order holds (services/return-link-renewal.ts).
+  // - wet-signature-photo-audience (#1117, a1a159f75, migration 0547): the "order_request_attachments read" and "manager delete" rules and order_signature_photo_reader(); the kind label "Wet signature" is components/orders/order-attachments-panel.tsx; "Approve / fulfill orders" is the label of orders:approve (packages/core constants/permissions.ts).
+  // - quickbooks-connect-same-person and integrations-connect-result (#1121, e28e0bf87, S35): the 30 minutes is OAUTH_STATE_MAX_AGE_MS (server/connectors/oauth-state.ts); the sentences are lib/integrations/connect-notices.ts; the labels are components/settings/integrations-panel.tsx. Sage Intacct is left out on purpose.
+  // - assistant-schedule-lookup-follows-the-schedule-page (#1104, f90d829a1, S137): listScheduleEvents is wrapped with readsWith(..., 'schedule:read', 'schedule:manage') in lib/ai/tools.ts, the Schedule page's own rule; staff hold neither by default (constants/permissions.ts), tools.read-permission.test.ts pins it.
+  // - receipts-and-po-lines-follow-your-warehouses and lot-reports-cover-your-warehouses (#1128, ce255e55b, migration 0560): the sentence is LOT_REPORT_WAREHOUSE_SCOPE_COPY (lib/reports/lot-scope-copy.ts), shown on Aging & expiry and Recall / lot trace only when the reader is limited by warehouse.
+  // - order-date-moves-only-schedule-entries-you-may-write (#1128, migration 0561): the sentence is neededByRevisedCopy, case not_moved (packages/core orders/needed-by-revision.ts), shown as a warning by components/orders/revise-needed-by-dialog.tsx.
+  // Not announced on purpose: serial numbers following the item and warehouse (#1126, 0558) and item saves under a charter (#1127, 0559) are the database now making checks the app already made; the second is already described by item-saves-need-a-charter-the-member-works-in (#1101).
+  {
+    id: 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Return links last 90 days, signature photos, QuickBooks connecting, and warehouse limits on receipts',
+    summary:
+      'On the web, a return link opens for 90 days after it is sent and offers Email me a new link. A Wet signature photo is seen only by who added it, order approvers and the driver. QuickBooks is connected by the person who started it within 30 minutes. The AI Assistant looks up the Schedule only for members who can open it. Receipts, purchase order lines and lot reports follow a member\'s warehouses, and an order\'s date moves its Schedule entry only where the member may make changes.',
+    publishedAt: '2026-12-13T17:30:00Z',
+    entries: [
+      {
+        id: 'return-links-open-for-90-days',
+        category: 'improved',
+        area: 'Returns',
+        title: 'A return link opens for 90 days, and its page offers a new link',
+        whatChanged:
+          'A return link now opens for 90 days after it is sent, or for as long as a return on the order is open (requested, approved or received). After that, the link page says "This return link isn\'t active" and offers Email me a new link, which emails a new link to the email address on the order.',
+        whyItMatters:
+          'A return link now has an end, and the person who needs one after it ends can ask for a new one without contacting your team.',
+        howItAffectsYou:
+          'A return link issued before 21 September 2026 no longer opens; its page offers the same button. The new link goes only to the address the order already holds, and the page does not say whether a link was found for the code it was given.',
+        whatToDo:
+          'No action needed. If someone says their return link does not work, ask them to open it and choose Email me a new link.',
+        link: { href: '/dashboard/returns', label: 'Open Returns' },
+        audience: { anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] },
+      },
+      {
+        id: 'wet-signature-photo-audience',
+        category: 'improved',
+        area: 'Orders',
+        title: 'A Wet signature photo is seen only by the person who added it, approvers and the driver',
+        whatChanged:
+          'A Wet signature photo on an order, and its picture file, can now be seen only by the person who added it, a member who holds Approve / fulfill orders, and the order\'s assigned driver. Anyone else no longer sees it in the order\'s attachments. Removing one takes a manager who is also one of those three. Other attachments, such as photos of dropped-off items, are not affected by this rule.',
+        whyItMatters:
+          'A signature is personal to the order it was taken for, so who may see it is now decided in one place.',
+        howItAffectsYou:
+          'A member who needs to see a signature photo should hold Approve / fulfill orders or be the order\'s driver.',
+        whatToDo:
+          'No action needed. If someone cannot see a signature photo they expect, check their Approve / fulfill orders permission and who the order\'s driver is.',
+        audience: { anyPermission: ['orders:approve', 'orders:assign_delivery'], modules: ['orders'] },
+      },
+      {
+        id: 'quickbooks-connect-same-person',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Finish connecting QuickBooks where you started',
+        whatChanged:
+          'After you select Connect QuickBooks or Reconnect in Settings, Integrations, the QuickBooks sign-in that follows is finished by you, in the same browser, within 30 minutes.',
+        whyItMatters:
+          'A connection you start stays yours to finish, and it expires after 30 minutes.',
+        howItAffectsYou:
+          'If more than 30 minutes pass, if you sign out in between, or if the QuickBooks sign-in is finished in another browser or by someone else, QuickBooks is not connected and the page asks you to start again. A connection that was waiting when this change went live has to be started again.',
+        whatToDo:
+          'If QuickBooks shows Connecting… and you are not in the middle of connecting, select Connect QuickBooks and finish the steps.',
+        link: { href: '/dashboard/settings/integrations', label: 'Open Integrations' },
+        audience: { anyPermission: ['integrations:manage'], modules: ['integrations'] },
+      },
+      {
+        id: 'integrations-connect-result',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Integrations says whether QuickBooks connected',
+        whatChanged:
+          'When you come back from the QuickBooks sign-in, the Integrations page says that QuickBooks is connected, or why it is not, for example when the sign-in was cancelled or more than 30 minutes passed after the connection was started.',
+        whyItMatters:
+          'You know straight away whether the connection finished, and what to do next.',
+        howItAffectsYou:
+          'You see one sentence above the cards each time you come back from the QuickBooks sign-in.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/settings/integrations', label: 'Open Integrations' },
+        audience: { anyPermission: ['integrations:manage'], modules: ['integrations'] },
+      },
+      {
+        id: 'assistant-schedule-lookup-follows-the-schedule-page',
+        category: 'improved',
+        area: 'AI Assistant',
+        title: 'The AI Assistant looks up the Schedule only for members who can open it',
+        whatChanged:
+          'The AI Assistant\'s Schedule lookup, which lists upcoming deliveries, pickups and kit drops, is now offered only to a member who holds View schedule or Manage schedule, the permissions the Schedule page asks.',
+        whyItMatters:
+          'The Assistant now shows the Schedule to the same members the Schedule page does.',
+        howItAffectsYou:
+          'By default, owners, admins and managers hold these permissions and staff do not, so for staff the Assistant no longer looks up the Schedule.',
+        whatToDo:
+          'No action needed. To let a member ask the Assistant about the Schedule, give them View schedule.',
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        id: 'receipts-and-po-lines-follow-your-warehouses',
+        category: 'improved',
+        area: 'Receiving',
+        title: 'Receipts and purchase order lines follow the warehouses a member works in',
+        whatChanged:
+          'Receipts, their lines and lots, and purchase order lines now follow the warehouses a member works in. A staff member or viewer sees the receipts of the warehouses they are assigned to and the lines of the purchase orders they may read. A member with no assigned warehouse sees no receipts. Managers, admins and owners see every warehouse, as before.',
+        whyItMatters:
+          'Receiving records now follow the same warehouse rule as the rest of stock.',
+        howItAffectsYou:
+          'If a staff member or viewer cannot find a receipt, check that they are assigned to the warehouse it was received into. Receipts already recorded are not changed.',
+        whatToDo:
+          'No action needed. To let a member see a warehouse\'s receipts, assign them to that warehouse.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'lot-reports-cover-your-warehouses',
+        category: 'improved',
+        area: 'Reports',
+        title: 'Lot reports say when they cover only your warehouses',
+        whatChanged:
+          'For a member limited to some warehouses, Aging & expiry and Recall / lot trace now say "Covers the warehouses you work in." Their received and picked quantities are counted for those warehouses only.',
+        whyItMatters:
+          'A lot report limited to some warehouses is no longer easy to mistake for the whole organization.',
+        howItAffectsYou:
+          'A member who reads every warehouse sees no sentence and no change.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/reports/lot-expiry', label: 'Open Aging & expiry' },
+        audience: { anyPermission: ['reports:read'], modules: ['lot_serial'] },
+      },
+      {
+        id: 'order-date-moves-only-schedule-entries-you-may-write',
+        category: 'improved',
+        area: 'Orders',
+        title: 'Changing an order\'s needed-by date moves its Schedule entry only where you may make changes',
+        whatChanged:
+          'When you change an order\'s needed-by date, its Schedule entry now moves with it only if the entry belongs to no warehouse or you may make changes in the warehouse it belongs to. Managers, admins and owners may in every warehouse. If the entry does not move, the order\'s date still changes, and the confirmation says "The Schedule entry may not match the order; check it on the Schedule."',
+        whyItMatters:
+          'A date change on an order no longer moves a Schedule entry of a warehouse you may not change.',
+        howItAffectsYou:
+          'The confirmation after you save the date says whether the entry moved.',
+        whatToDo:
+          'If you see that sentence, ask someone who works in that warehouse to check the entry on the Schedule.',
+        audience: { anyPermission: ['orders:approve'], modules: ['orders'] },
       },
     ],
   },
