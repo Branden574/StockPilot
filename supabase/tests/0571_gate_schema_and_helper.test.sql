@@ -72,6 +72,7 @@
 -- an API role. Synthetic ids and example.test addresses only. Namespace
 -- 9a7e0000. begin/rollback: nothing leaks.
 
+-- Re-pinned by 0582: O1, H6 and H7 look at the two functions this file created; a later file adds one more to schema gate.
 begin;
 select plan(45);
 
@@ -356,7 +357,7 @@ select is(
 -- ══ O. The owner's premises ════════════════════════════════════════════════
 select is(
   (select string_agg(pg_get_userbyid(p.proowner), ',' order by p.proname) from pg_proc p
-    where p.pronamespace = to_regnamespace('gate'))
+    where p.pronamespace = to_regnamespace('gate') and p.proname in ('factor_read_state', 'session_meets_mfa'))
   || '|' || (select (r.rolbypassrls or r.rolsuper)::text from pg_roles r where r.rolname = 'postgres')
   || '|' || has_table_privilege('postgres', 'auth.mfa_factors', 'SELECT')::text
   || '|' || (select c.relrowsecurity::text from pg_class c where c.oid = 'auth.mfa_factors'::regclass),
@@ -400,14 +401,14 @@ select is(
   'H5: schema gate is owned by postgres; USAGE for anon, authenticated and service_role; CREATE for none of them; nothing for PUBLIC');
 select is(
   (select coalesce(string_agg(p.oid::regprocedure::text, ',' order by p.proname), '') from pg_proc p
-    where p.pronamespace = to_regnamespace('gate'))
+    where p.pronamespace = to_regnamespace('gate') and p.proname in ('factor_read_state', 'session_meets_mfa'))
   || '|' || (select count(*) from pg_class c where c.relnamespace = to_regnamespace('gate'))::text
   || '|' || (select count(*) from pg_type t where t.typnamespace = to_regnamespace('gate'))::text,
   'gate.factor_read_state(),gate.session_meets_mfa()|0|0',
   'H6: schema gate holds exactly the two functions, and no relation or type');
 select is(
   (select coalesce(string_agg((obj_description(p.oid, 'pg_proc') is not null)::text, ',' order by p.proname), '')
-     from pg_proc p where p.pronamespace = to_regnamespace('gate')) || '|'
+     from pg_proc p where p.pronamespace = to_regnamespace('gate') and p.proname in ('factor_read_state', 'session_meets_mfa')) || '|'
   || (obj_description(to_regnamespace('gate'), 'pg_namespace') is not null)::text,
   'true,true|true',
   'H7: the schema and both functions carry a comment');
