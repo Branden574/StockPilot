@@ -2289,6 +2289,15 @@ PGTAP_TESTS=(
   # refused per command, and the second level, no factor and the service role
   # keep working; the preflight, lock prelude and post-check are replayed.
   supabase/tests/0611_organization_modules_need_the_authenticator_code.test.sql
+  # 0612: the table(s) of migration 0612 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0612_warehouses_need_the_authenticator_code.test.sql
+  # The guard: every reachable table has the session rule or is listed as left out.
+  supabase/tests/aal2_gate_catalog.test.sql
+  # The callers: views, functions, triggers, cron and the service role keep working.
+  supabase/tests/aal2_gate_callers.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
