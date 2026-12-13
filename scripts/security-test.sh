@@ -2065,6 +2065,18 @@ PGTAP_TESTS=(
   # post-check replayed from the recorded statements. The lock footprint is
   # scripts/db-concurrency/0579_migration_lock_footprint.sh.
   supabase/tests/0579_session_functions_need_the_authenticator_code.test.sql
+  # The request context for a session that has not met its account's sign-in
+  # factors (0582): gate.request_context_org(uuid) answers four fields of the
+  # caller's own organization (id, name, mfa_policy, all_modules_comp) only to
+  # such a session that is a member of it by public.is_org_member, and
+  # public.get_request_context() is 0471's body with one changed expression:
+  # the organization row the caller's row level security shows, and only when
+  # that answers nothing, those four fields. The answer is 0471's for every
+  # caller, role and level while organizations is readable (compared with a
+  # copy of 0471's body); the preflight and post-check are replayed from the
+  # recorded statements. The lock footprint is
+  # scripts/db-concurrency/0582_migration_lock_footprint.sh.
+  supabase/tests/0582_request_context_for_sessions_owing_the_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -72,6 +72,7 @@
 -- an API role. Synthetic ids and example.test addresses only. Namespace
 -- 9a7e0000. begin/rollback: nothing leaks.
 
+-- Re-pinned by 0582: O1, H6 and H7 look at the two functions this file created; a later file adds one more to schema gate.
 begin;
 select plan(45);
 
@@ -404,7 +405,7 @@ select is(
     where p.pronamespace = to_regnamespace('gate'))
   || '|' || (select count(*) from pg_class c where c.relnamespace = to_regnamespace('gate'))::text
   || '|' || (select count(*) from pg_type t where t.typnamespace = to_regnamespace('gate'))::text,
-  'gate.aal2_pre_request(),gate.factor_read_state(),gate.session_meets_mfa()|0|0',
+  'gate.aal2_pre_request(),gate.factor_read_state(),gate.request_context_org(uuid),gate.session_meets_mfa()|0|0',
   'H6: schema gate holds exactly the two functions, and no relation or type');
 select is(
   (select coalesce(string_agg((obj_description(p.oid, 'pg_proc') is not null)::text, ',' order by p.proname), '')
