@@ -30,8 +30,8 @@
 --                    account (the auth server's own writes through the
 --                    triggers, the service role); the triggers on the table
 --                    at the second level and with no factor.
--- PART P  (P1-P13)   The preflight, replayed from the recorded statements.
--- PART A  (A1-A8)    The post-check and the closing statement, replayed.
+-- PART P  (P1-P17)   The preflight, replayed from the recorded statements.
+-- PART A  (A1-A11)    The post-check and the closing statement, replayed.
 -- PART Z  (Z1)       Every undone attempt changed nothing.
 --
 -- Fixtures as the test superuser. Every call as an API role runs through
@@ -40,7 +40,7 @@
 -- begin/rollback.
 
 begin;
-select plan(108);
+select plan(115);
 
 -- ── Fixture ────────────────────────────────────────────────────────────────
 \set org_a '\'c0583000-0000-4000-8000-00000000000a\''
@@ -407,9 +407,9 @@ create function pg_temp.state() returns text language sql stable as $$
 $$;
 create temp table _snap on commit drop as select pg_temp.state() v;
 
-select is(pg_temp.mig_count('$pre_user_profiles_gate_'), 2::bigint, 'P1: the CLI recorded the preflight in its two blocks, once each (this section runs that text)');
+select is(pg_temp.mig_count('$pre_user_profiles_gate_'), 3::bigint, 'P1: the CLI recorded the preflight in its three blocks, once each (this section runs that text)');
 select is(pg_temp.mig_count('$lock_user_profiles_gate$'), 1::bigint, 'P2: and the lock prelude exactly once');
-select is(pg_temp.mig_count('$post_user_profiles_gate_'), 2::bigint, 'P3: and the post-check in its two blocks, once each');
+select is(pg_temp.mig_count('$post_user_profiles_gate_'), 3::bigint, 'P3: and the post-check in its three blocks, once each');
 select alike(pg_temp.try_block('$pre_user_profiles_gate_', null),
   '55000:user_profiles_gate_preflight:user_profiles_gate_preflight: public.user_profiles(policies) drifted (found md5 %); public.user_profiles has 4 session rule(s) already;',
   'P4: run again after the migration, the preflight stops before changing anything (55000): a second run is refused');
@@ -441,6 +441,21 @@ select is(pg_temp.try_block('$pre_user_profiles_gate_', 'set local client_min_me
   '55000:user_profiles_gate_preflight:user_profiles_gate_preflight: gate.factor_read_state() missing;',
   'P13: the readiness check missing: it stops');
 
+-- The readiness check (the helper can read the factor table), in its own block.
+-- Row security cannot be forced on auth.mfa_factors here (the local role is a
+-- superuser, which row security never applies to), so the helper is replaced
+-- inside the undone block by one that answers the state under test.
+select is(pg_temp.try_block('$pre_user_profiles_gate_c$', null), 'ok', 'P14: the readiness check passes while the helper answers ok');
+select alike(pg_temp.try_block('$pre_user_profiles_gate_c$', 'set local client_min_messages = warning; create or replace function gate.factor_read_state() returns text language sql as $f$ select ''blind''::text $f$'),
+  '55000:user_profiles_gate_preflight:user_profiles_gate_preflight: gate.factor_read_state() answered blind%',
+  'P15: a helper that answers blind: it stops, naming the state');
+select alike(pg_temp.try_block('$pre_user_profiles_gate_c$', 'set local client_min_messages = warning; create or replace function gate.factor_read_state() returns text language plpgsql as $f$ begin raise exception ''boom''; end $f$'),
+  '55000:user_profiles_gate_preflight:user_profiles_gate_preflight: gate.factor_read_state() answered error P0001%',
+  'P16: a helper that fails: it stops, naming the error');
+select alike(pg_temp.try_block('$pre_user_profiles_gate_c$', 'set local client_min_messages = warning; create or replace function gate.factor_read_state() returns text language sql as $f$ select null::text $f$'),
+  '55000:user_profiles_gate_preflight:user_profiles_gate_preflight: gate.factor_read_state() answered null%',
+  'P17: a helper that answers nothing: it stops');
+
 -- ── A. The post-check and the closing statement ────────────────────────────
 select is(pg_temp.try_block('$post_user_profiles_gate_', null), 'ok', 'A1: the post-check passes on the migrated state');
 select alike(pg_temp.try_block('$post_user_profiles_gate_', 'alter policy aal2_gate_select on public.user_profiles using (true)'),
@@ -461,6 +476,13 @@ select is(pg_temp.try_block('$post_user_profiles_gate_', 'alter table public.use
 select is(pg_temp.try_block('$post_user_profiles_gate_', 'revoke execute on function gate.session_meets_mfa() from authenticated'),
   '55000:user_profiles_gate_postcheck:user_profiles_gate_postcheck: the helper is not callable by authenticated;',
   'A7: with the helper not callable, the post-check stops');
+select is(pg_temp.try_block('$post_user_profiles_gate_c$', null), 'ok', 'A9: the post-check readiness check passes while the helper answers ok');
+select alike(pg_temp.try_block('$post_user_profiles_gate_c$', 'set local client_min_messages = warning; create or replace function gate.factor_read_state() returns text language sql as $f$ select ''blind''::text $f$'),
+  '55000:user_profiles_gate_postcheck:user_profiles_gate_postcheck: gate.factor_read_state() answered blind%',
+  'A10: a helper that answers blind: it stops, naming the state');
+select alike(pg_temp.try_block('$post_user_profiles_gate_c$', 'set local client_min_messages = warning; create or replace function gate.factor_read_state() returns text language plpgsql as $f$ begin raise exception ''boom''; end $f$'),
+  '55000:user_profiles_gate_postcheck:user_profiles_gate_postcheck: gate.factor_read_state() answered error P0001%',
+  'A11: a helper that fails: it stops, naming the error');
 select is(
   (select lower(btrim(regexp_replace(m.statements[array_upper(m.statements, 1)], '^\s*--[^\n]*\n', '', 'gn'), E' \n\t;'))
      from supabase_migrations.schema_migrations m where m.name = 'user_profiles_need_the_authenticator_code'),

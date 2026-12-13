@@ -46,13 +46,18 @@
 --      bodies 0571 created (md5) and authenticated may call the helper and
 --      use schema gate (a rule that calls a function its caller may not call
 --      would refuse everyone); authenticated may read the columns the account's
---      own row is read through.
+--      own row is read through; and gate.factor_read_state() answers 'ok' (the
+--      helper can read the factor table; otherwise it answers true for every
+--      account). That call runs in its own block, in a subtransaction it
+--      always undoes, before the prelude (see LOCKS).
 --   2. The lock prelude (LOCKS below).
 --   3. The four rules.
 --   4. Post-check (55000, hint user_profiles_gate_postcheck): the rules of the
 --      table are exactly the three it had and these four, as the catalog
 --      deparses them; row level security, the helper's grants and the column
 --      grants are as before.
+--      gate.factor_read_state() answers 'ok' again (the state it returned is
+--      named in the message).
 --   5. reset lock_timeout.
 --
 -- ── LOCKS ─────────────────────────────────────────────────────────────────
@@ -66,7 +71,14 @@
 -- subtransaction that is undone when a table is busy, so nothing is held
 -- between tries. After the 40th busy try the 55P03 is raised as it is and
 -- nothing is applied. The preflight reads catalogs only, in a block it always
--- undoes. No statement after the prelude takes a new table lock. Proof:
+-- undoes. The one table read, gate.factor_read_state() (a read of
+-- auth.mfa_factors, an ACCESS SHARE lock), runs in the preflight BEFORE the
+-- prelude inside a subtransaction that is undone, which releases that lock, so
+-- the file holds no table lock when the prelude starts and the read waits at
+-- most the 900 ms bound. In the post-check the same call runs after the
+-- prelude, when this transaction already holds auth.mfa_factors (it is in
+-- supautils.policy_grants for the running role) and so cannot wait on
+-- itself or anyone. No statement after the prelude takes a new table lock. Proof:
 -- scripts/db-concurrency/0583_migration_lock_footprint.sh.
 --
 -- ── ERRORS ────────────────────────────────────────────────────────────────
@@ -202,6 +214,31 @@ begin
 end
 $pre_user_profiles_gate_b$;
 
+-- The helper can read the factor table: gate.factor_read_state() answers 'ok'.
+-- Run in a subtransaction that is always undone (releasing its read lock); the
+-- variable keeps its value. A busy table (55P03) is raised as it is.
+do $pre_user_profiles_gate_c$
+declare
+  v_state text;
+begin
+  begin
+    v_state := gate.factor_read_state();
+    raise exception using errcode = 'XX583', message = 'undo';
+  exception
+    when sqlstate 'XX583' then
+      null;
+    when lock_not_available then
+      raise;
+    when others then
+      v_state := 'error ' || sqlstate;
+  end;
+  if v_state is distinct from 'ok' then
+    raise exception 'user_profiles_gate_preflight: gate.factor_read_state() answered %', coalesce(v_state, 'null')
+      using errcode = '55000', hint = 'user_profiles_gate_preflight';
+  end if;
+end
+$pre_user_profiles_gate_c$;
+
 -- ═══ 1. The lock prelude (see LOCKS above) ══════════════════════════════════
 -- Inside DO because the CLI batch is not a transaction block (a top-level
 -- LOCK TABLE refuses there, 0373); the locks last until the batch commits.
@@ -332,5 +369,28 @@ begin
   end if;
 end
 $post_user_profiles_gate_b$;
+
+-- The helper still reads the factor table: gate.factor_read_state() answers 'ok'.
+do $post_user_profiles_gate_c$
+declare
+  v_state text;
+begin
+  begin
+    v_state := gate.factor_read_state();
+    raise exception using errcode = 'XX583', message = 'undo';
+  exception
+    when sqlstate 'XX583' then
+      null;
+    when lock_not_available then
+      raise;
+    when others then
+      v_state := 'error ' || sqlstate;
+  end;
+  if v_state is distinct from 'ok' then
+    raise exception 'user_profiles_gate_postcheck: gate.factor_read_state() answered %', coalesce(v_state, 'null')
+      using errcode = '55000', hint = 'user_profiles_gate_postcheck';
+  end if;
+end
+$post_user_profiles_gate_c$;
 
 reset lock_timeout;
