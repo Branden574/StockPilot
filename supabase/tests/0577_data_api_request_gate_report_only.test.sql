@@ -39,6 +39,7 @@
 -- 9b7e0000. begin/rollback: nothing leaks.
 
 -- Re-pinned by 0582 (schema gate gains gate.request_context_org(uuid), a SECURITY DEFINER function: S7, D8 and the preflight replays A3 to A9 account for it).
+-- Re-pinned by 0614 (a later stage is live at head: the report function and its comment are restated from the recorded 0577 statements at the start of the transaction).
 begin;
 select plan(62);
 
@@ -51,6 +52,11 @@ insert into auth.users (id, email, raw_user_meta_data) values
 on conflict (id) do nothing;
 insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, phone) values
   ('9b7e0000-0000-4000-8000-000000000102', :enrolled, 'prereq totp', 'totp', 'verified', now(), now(), null);
+
+do $r$ begin execute (select regexp_replace(substr(st, position('create' in lower(st))), '^create function', 'create or replace function', 'i') from supabase_migrations.schema_migrations m, unnest(m.statements) st
+                       where m.name = 'data_api_request_gate_report_only' and st ~* 'create function gate\.aal2_pre_request' limit 1); end $r$;
+do $r$ begin execute (select substr(st, position('comment' in lower(st))) from supabase_migrations.schema_migrations m, unnest(m.statements) st
+                       where m.name = 'data_api_request_gate_report_only' and st ~* 'comment on function gate\.aal2_pre_request' limit 1); end $r$;
 
 -- One call of the function: '<ok>|<response.headers after>' or 'ERR:<sqlstate>'.
 -- p_as is the request role, p_sub the account (null: none), p_aal the aal

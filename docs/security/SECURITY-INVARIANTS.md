@@ -177,7 +177,13 @@
      and service_role; it sets `response.headers` through one quoted
      literal (INV-40d). No invariant was added, so no number was taken. The
      pgTAP file count in section 10 was not re-derived; the manifest in
-     `scripts/security-test.sh` gains the 0577 test with this entry. -->
+     `scripts/security-test.sh` gains the 0577 test with this entry.
+
+     AMENDED 2026-12-13 (migration 0614): gate.aal2_pre_request() is
+     replaced in place (same attributes, same grants; no new function in
+     schema `gate`). No invariant was added, so no number was taken. The
+     pgTAP file count in section 10 was not re-derived; the manifest gains
+     the 0614 test with this entry. -->
 
 # Security invariants
 

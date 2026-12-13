@@ -55,11 +55,11 @@ import { describe, expect, it } from 'vitest';
  * The mirror says what the request function says.
  */
 
+// Re-pinned by 0614: /rpc/revoke_my_other_sessions is off the request function's list (the comments above describe the stage before it); each call of it below is refused by the function itself (0579) for a session that owes its code, or runs after the rule is met.
 const AAL1_ALLOWED_FUNCTIONS: readonly string[] = [
   'get_request_context',
   'consume_mfa_recovery_code',
   'list_my_sessions',
-  'revoke_my_other_sessions',
 ];
 
 const AAL1_ALLOWED_TABLE_READS: readonly string[] = [
@@ -300,6 +300,11 @@ const SESSION_FUNCTIONS = 'The sessions page and sign-out actions, behind the co
  * a moved line does not fail). Each says why. Anything new is a finding.
  */
 const OFF_THE_LIST: Record<string, string> = {
+  'app/api/v1/auth/signed-out/route.ts rpc:revoke_my_other_sessions': 'A phone\'s Sign out at the code screen: refused for a session that owes its code (0579); the route records revoke_error and answers ok.',
+  'server/actions/auth.ts rpc:revoke_my_other_sessions': 'The fallback of the sign-out action when the Auth server call fails: refused for a session that owes its code (0579); the answer is \'failed\', which that action already handles.',
+  'server/actions/mfa-recovery.ts rpc:revoke_my_other_sessions': 'The fallback after a recovery code was accepted, run after every factor of the account is removed, so the session meets the rule.',
+  'server/security/passkeys.ts rpc:revoke_my_other_sessions': 'The fallback after a passkey is removed, from a session that has signed in with the passkey (raised to the second level); a session that owes its code is refused (0579) and the failure is reported.',
+  'server/services/sessions.ts rpc:revoke_my_other_sessions': SESSION_FUNCTIONS,
   'lib/auth/api-context.ts from:organizations GET': FALLBACK,
   'lib/auth/api-context.ts from:organization_modules GET': FALLBACK,
   'lib/auth/effective-permissions.ts from:role_permission_overrides GET': FALLBACK,

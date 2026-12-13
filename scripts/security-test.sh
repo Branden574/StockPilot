@@ -2312,6 +2312,13 @@ PGTAP_TESTS=(
   # preflight and post-check are replayed from the recorded statements. The
   # lock footprint is scripts/db-concurrency/0613_migration_lock_footprint.sh.
   supabase/tests/0613_order_and_return_actions_need_the_authenticator_code.test.sql
+
+  # The Data API's request gate, stage writes (0614): a session that owes its
+  # authenticator code is refused (42501, hint aal2_required) on every verb
+  # except GET and HEAD, off the allowlist; GET and HEAD are still only
+  # logged. The file replays the preflight and post-check from the recorded
+  # statements and kills its mutation controls.
+  supabase/tests/0614_data_api_request_gate_writes.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
