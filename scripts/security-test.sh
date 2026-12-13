@@ -2203,6 +2203,12 @@ PGTAP_TESTS=(
   # statements. The lock footprint is
   # scripts/db-concurrency/0594_migration_lock_footprint.sh.
   supabase/tests/0594_reservations_and_overrides_need_the_authenticator_code.test.sql
+
+  # 0595: the table(s) of migration 0595 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0595_quiet_rows_01_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
