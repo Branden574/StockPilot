@@ -391,6 +391,7 @@ export const RELEASES: Release[] = [
   // - receipts-and-po-lines-follow-your-warehouses and lot-reports-cover-your-warehouses (#1128, ce255e55b, migration 0560): the sentence is LOT_REPORT_WAREHOUSE_SCOPE_COPY (lib/reports/lot-scope-copy.ts), shown on Aging & expiry and Recall / lot trace only when the reader is limited by warehouse.
   // - portal-invite-opens-the-workspace-that-sent-it (#1133, 479520405; database half #1134, 350c32420, migration 0568): app/portal/page.tsx (the two sentences shown), server/services/portal-invite-choice.ts (the rule) and server/services/customers.ts (the invite is recorded after the email was accepted for sending). The link and the module are the Customers page's own (customers:manage, b2b_portal).
   // - order-date-moves-only-schedule-entries-you-may-write (#1128, migration 0561): the sentence is neededByRevisedCopy, case not_moved (packages/core orders/needed-by-revision.ts), shown as a warning by components/orders/revise-needed-by-dialog.tsx.
+  // - audit-log-plain-words-for-recorded-events (#1140, e795e422e; added to this release the same day, revision left at 1 because it went live minutes before and the line is a wording change): the 24 labels are the EVENT_LABELS entries after the comment "Rows the database writes itself" in lib/audit/format.ts; the quoted examples are read from there by registry.web-1213.test.ts. The Audit log's link and permission are the page's own (activity_logs:read). Phone What's New is not changed.
   // Not announced on purpose: serial numbers following the item and warehouse (#1126, 0558) and item saves under a charter (#1127, 0559) are the database now making checks the app already made; the second is already described by item-saves-need-a-charter-the-member-works-in (#1101).
   {
     id: 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12',
@@ -538,6 +539,20 @@ export const RELEASES: Release[] = [
           'No action needed. If a customer reports that the portal did not open the workspace they expected, ask them to press the button in the invite email from that workspace.',
         link: { href: '/dashboard/customers', label: 'Open Customers' },
         audience: { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      },
+      {
+        id: 'audit-log-plain-words-for-recorded-events',
+        category: 'improved',
+        area: 'Audit log',
+        title: 'Audit log rows for member, sign-in, schedule, serial number, customer and item picture events read in plain words',
+        whatChanged:
+          'On the web, in the Audit log, rows for 24 events now read in plain words. They cover a member being removed, warehouse access and permission exceptions being added, changed or removed, a delivery driver being marked or unmarked, a password being changed, an authenticator being added or removed, schedule events, serial numbers, customer details and status, and item pictures. Examples are "Member removed", "Password changed", "Authenticator added", "Schedule event changed", "Serial number removed" and "Item picture added".',
+        whyItMatters: 'You can read what happened on a row without knowing how it is stored.',
+        howItAffectsYou:
+          'People who read the Audit log see these words on the rows for those events. Nothing else about the rows changes.',
+        whatToDo: 'No action needed. Open the Audit log to see them.',
+        link: { href: '/dashboard/audit', label: 'Open the Audit log' },
+        audience: { anyPermission: ['activity_logs:read'] },
       },
     ],
   },
