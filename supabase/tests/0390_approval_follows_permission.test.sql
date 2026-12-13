@@ -329,10 +329,11 @@ select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
                                               E'public.has_org_role(v_req.organization_id, ''manager'')\n          or public.has_permission(v_req.organization_id, ''orders:approve'')'))
      from pg_proc p where p.oid = to_regprocedure('public.approve_order_request(uuid)')),
+  -- Re-pinned by 0613: the md5(prosrc) pins of approve_order_request 96e1b3ba->44afdfe7 and approve_partial 155e9e79->e83771e7 moved, with the values R1, R2 and R11 derive from them (2e42aaaf->51d16415, 3d134dd6->33f8b254); 0613 adds the session check first to each body and nothing else (its test H2 proves it).
   -- Re-pinned by 0416 (was 7883f466ae2642cbb4664ebc473e571b|96e5f7c8b4cdd6b7e4ffcc994c9ed642):
   -- slice E adds the warehouse term; 0416 R1 proves that removing it gives 0390's body
   -- (7883f466), whose role term this checks.
-  '96e1b3bac997a88e9ac7e230d14f43af|5a051791335746fe61fa2513d6d541f0',
+  '44afdfe7c3952a7eea4a9bf39a90a203|07c8cc6832c5bea94356f9e70528ebe9',
   'R1: approve_order_request has 0390''s body (md5 7883f466), and putting the role term back gives production''s pre-0390 body exactly (96e5f7c8): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
@@ -341,7 +342,7 @@ select is(
   -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0|64bb847ffc8681adeed4b881c1b6a4ab):
   -- slice E adds the warehouse term; 0416 R2 proves that removing it gives 0390's body
   -- (40ca0878), whose role term this checks.
-  '155e9e7985033b6030248760261a6a9c|ceab4c1aeefd78f4ed26636d2e8778ce',
+  'e83771e70fc3a8448f3f7a541c60eb83|d4ca70f99171145891ae76d2659270e5',
   'R2: approve_partial has 0390''s body (md5 40ca0878), and putting the role term back gives production''s pre-0390 body exactly (64bb847f): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
@@ -494,8 +495,8 @@ $r$), 'public.has_permission(v_org, ''orders:approve'')',
   -- resume_fulfillment=6cd0f43bc073c47555bbc12268c20415): the six bodies carry slice E's
   -- blocks; 0416 R1-R6 prove each body is otherwise as before and 0416 P1 that the rest of
   -- each definition is unchanged.
-  E'approve_order_request=2e42aaafaef5ce726ef4a492e507b8ad\n'
-  'approve_partial=3d134dd6d201a9794b86ffffe66c5d8f\n'
+  E'approve_order_request=51d164154fb3ac0b754932a8dd870a79\n'
+  'approve_partial=33f8b254d54f668e27cbb02f3694a7e6\n'
   -- Re-pinned by 0508 (S53; assign_picking was b538d3ac082473f69e5f373b94d15df9): the
   -- picker check asks the twin (one line tagged -- S53; 0508 R3); the header is unchanged.
   'assign_picking=887354017ef47e00a4a3d66c580590fc\n'

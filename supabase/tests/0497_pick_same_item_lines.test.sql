@@ -316,7 +316,7 @@ end $$;
 -- back (P1 proves this is 0496's body). Re-pinned by 0499 (S88): the S88
 -- lookup block 0499 adds before the row lock is removed first.
 create function pg_temp.back(p_src text) returns text language sql immutable as $$
-  select replace(regexp_replace(regexp_replace(p_src, '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'),
+  select replace(regexp_replace(regexp_replace(replace(p_src, E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', ''), '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'),
                  E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop')
 $$;
 -- Runs p_sql under the live bodies ('0497') or under 0496's (both pick
@@ -380,7 +380,7 @@ select is(
   '52486d2d1661a8667ab3153c8b4e914a|530df9bd601dc8a3eecd58a1366f3a0d|b8f1ef1fb01efa5c04c916c178129541|21c1c86c683bf16f99be25ed8953b50a',
   'P1: each body minus its same-item lines, with the loop''s for update of ii put back, IS 0496''s; minus 0496''s pick-local lines too, the 0365 and 0495 bodies');
 select is(
-  (select (pg_temp.strip(w.prosrc, 'pick-rack') = c.prosrc)::text
+  (select (pg_temp.strip(w.prosrc, 'pick-rack') = replace(c.prosrc, E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', ''))::text
      from pg_proc c, pg_proc w
     where c.oid = 'public.complete_picking(uuid)'::regprocedure
       and w.oid = 'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure),
@@ -400,7 +400,8 @@ select is(
     where oid in ('public.complete_picking(uuid)'::regprocedure, 'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure)),
   -- Re-pinned by 0499 (S88; was 9d9eb27f...,7ae7dcb1...): 0499 adds its lookup
   -- block to both; 0499's test R1 proves taking it out gives these files' bodies.
-  '5fa9ac1daa95f6d803287baf478c3f79,e0c4f78444e5e07789b529574216826f',
+  -- Re-pinned by 0613: the md5(prosrc) pins of complete_picking 5fa9ac1d->3f70b04d moved, and pg_temp.back and P2 also take the session check out first; 0613 adds that check first to complete_picking and nothing else (its test H2 proves it).
+  '3f70b04d8f684de1c162f7db2caf4ec3,e0c4f78444e5e07789b529574216826f',
   'P4: the two bodies are this file''s');
 
 -- ══ A. Posture ════════════════════════════════════════════════════════════

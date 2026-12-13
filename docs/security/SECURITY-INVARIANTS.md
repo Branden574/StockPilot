@@ -2554,6 +2554,37 @@ actually fire.
   `scripts/db-concurrency/0589_migration_lock_footprint.sh` to
   `scripts/db-concurrency/0594_migration_lock_footprint.sh`.
 
+### INV-C34 — seven order, return and stock-level actions need the authenticator code
+
+- **Invariant**: `approve_order_request`, `approve_partial`,
+  `complete_picking`, `approve_return`, `receive_return`,
+  `create_return_request` and `apply_level_delta` start with
+  `if not gate.session_meets_mfa() then raise exception 'Enter your
+  authenticator code to continue.' using errcode = '42501', hint =
+  'aal2_required'; end if;`. A session whose account has a verified factor
+  and whose token is not at `aal2` is refused with that error before any other
+  check of the function. A session at `aal2`, an account with no verified
+  factor, and a call with no account on the request (the service role, a cron
+  job, a trigger fired by a service write) reach the function's own first
+  check as before. A call made inside the database (`approve_return` reaching
+  `approve_partial` to issue a replacement, `ledger.post_cycle_count` reaching
+  `apply_level_delta`) is made in the caller's request and meets the check
+  at its first function. Signature, language, `SECURITY DEFINER`, settings,
+  owner, comment and grants are unchanged.
+- **Why it matters**: the web's step-up prompt and the phone's code screen
+  act on `42501` with the hint `aal2_required`; these functions write with
+  their owner's rights, so the rule has to be asked inside each of them.
+- **Enforced by**: migration 0613, behind a preflight (each body is the pinned
+  one, the helper is the 0571 body) and a post-check (each body is the pinned
+  new body, equals its old body once the check is taken out, and starts with
+  the check).
+- **Tested at**:
+  [`0613_seven_actions_need_the_authenticator_code.test.sql`](../../supabase/tests/0613_seven_actions_need_the_authenticator_code.test.sql)
+  (behaviour for each kind of session, mutation controls, structure, the
+  preflight and post-check replayed from the recorded statements) and
+  `security_invariants.test.sql` INV-60 and INV-60b; lock footprint in
+  `scripts/db-concurrency/0613_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure

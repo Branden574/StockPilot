@@ -2298,6 +2298,19 @@ PGTAP_TESTS=(
   supabase/tests/aal2_gate_catalog.test.sql
   # The callers: views, functions, triggers, cron and the service role keep working.
   supabase/tests/aal2_gate_callers.test.sql
+
+  # Seven actions need the authenticator code (0613): approve_order_request,
+  # approve_partial, complete_picking, approve_return, receive_return,
+  # create_return_request and apply_level_delta start with the helper check, so
+  # a session that has a verified authenticator factor and is not at aal2 is
+  # refused with 42501 and the hint aal2_required, while a session at aal2, an
+  # account with no verified factor and a call with no account on the request
+  # behave as before; a return approval that issues a replacement is refused
+  # and done on the same terms; each body is its old body plus the check (md5),
+  # posture, grants and comments are unchanged, and the migration's own
+  # preflight and post-check are replayed from the recorded statements. The
+  # lock footprint is scripts/db-concurrency/0613_migration_lock_footprint.sh.
+  supabase/tests/0613_seven_actions_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
