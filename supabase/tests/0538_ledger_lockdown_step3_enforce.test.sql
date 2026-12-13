@@ -336,12 +336,13 @@ select is(
     where has_table_privilege('service_role', 'public.stock_movements', p)),
   'DELETE,INSERT,SELECT,UPDATE',
   'G3: service_role keeps SELECT, INSERT, UPDATE and DELETE (seeds, tests and the server''s own client)');
+-- Re-pinned by 0564: the four privileges are taken from both roles.
 select is(
   (select string_agg(r || ':' || p, ',' order by r, p)
      from unnest(array['anon', 'authenticated']) r, unnest(array['TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) p
     where has_table_privilege(r, 'public.stock_movements', p)),
-  'anon:MAINTAIN,anon:REFERENCES,anon:TRIGGER,anon:TRUNCATE,authenticated:MAINTAIN,authenticated:REFERENCES,authenticated:TRIGGER,authenticated:TRUNCATE',
-  'G4: TRUNCATE, REFERENCES, TRIGGER and MAINTAIN are left as they were for anon and authenticated (another item''s to change)');
+  null,
+  'G4: anon and authenticated hold none of TRUNCATE, REFERENCES, TRIGGER and MAINTAIN on stock_movements (0564)');
 select ok(
   has_table_privilege('anon', 'public.stock_movements', 'SELECT')
   and has_table_privilege('service_role', 'public.stock_movements', 'TRUNCATE'),

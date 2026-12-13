@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(84);
+select plan(87);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3829,6 +3829,71 @@ select is(
   'INV-51b control: a planted SELECT grant to anon and a read policy without the Wet signature term are each seen'
 );
 revoke select on table public.shipments from anon;
+
+-- INV-52. TRUNCATE, REFERENCES, TRIGGER and MAINTAIN (S9, 0564): no relation
+-- of public that the migration role owns gives anon or authenticated any of
+-- them, and the migration role's default table privileges (in public and
+-- database-wide) give neither role any of them, so a new table starts without
+-- them too.
+select is(
+  (select coalesce(string_agg(n.nspname || '.' || c.relname || ':' || a.grantee::regrole::text || ':' || a.privilege_type, ',' order by c.relname, a.privilege_type), 'none')
+     from pg_class c
+     join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
+     cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+    where c.relkind in ('r', 'p', 'v', 'm', 'f')
+      and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+      and a.privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'))
+  || '|' ||
+  (select coalesce(string_agg(d.defaclnamespace::text || ':' || a.grantee::regrole::text || ':' || a.privilege_type, ',' order by a.privilege_type), 'none')
+     from pg_default_acl d cross join lateral aclexplode(d.defaclacl) a
+    where d.defaclrole = 'postgres'::regrole and d.defaclobjtype = 'r'
+      and (d.defaclnamespace = 0 or d.defaclnamespace = 'public'::regnamespace)
+      and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+      and a.privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN')),
+  'none|none',
+  'INV-52: no public relation and no default privilege of the migration role gives anon or authenticated TRUNCATE, REFERENCES, TRIGGER or MAINTAIN'
+);
+
+-- INV-53. The six report functions answer a signed-in caller only (S9, 0564):
+-- service_role, anon and PUBLIC hold no EXECUTE, and no body tests the calling
+-- role. The maintenance photo table gives neither anon nor authenticated
+-- INSERT.
+select is(
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname in
+          ('report_movement_type_summary', 'report_top_movers', 'report_shrinkage_totals',
+           'report_item_out_movements', 'report_bundle_activity', 'report_bundle_component_value')
+      and (has_function_privilege('service_role', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute')
+           or p.prosrc ~ 'service_role' or p.prosecdef
+           or exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)))
+  || '|' ||
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname like 'report\_%' and has_function_privilege('authenticated', p.oid, 'execute'))
+  || '|' ||
+  (select (has_table_privilege('anon', 'public.maintenance_request_attachments', 'INSERT')
+           or has_table_privilege('authenticated', 'public.maintenance_request_attachments', 'INSERT'))::text)
+,
+  '0|6|false',
+  'INV-53: the report functions are authenticated-only and name no role; the maintenance photo table has no INSERT privilege for the API roles'
+);
+
+-- INV-53b. VACUITY + MUTATION CONTROL for INV-52 and INV-53: a planted
+-- TRUNCATE grant to authenticated, a service_role EXECUTE and an INSERT grant
+-- on the maintenance table are each seen by the same reads.
+grant truncate on table public.organizations to authenticated;
+grant insert on table public.maintenance_request_attachments to anon;
+grant execute on function public.report_top_movers(uuid, timestamptz, integer) to service_role;
+select is(
+  (select count(*)::text from pg_class c, aclexplode(c.relacl) a
+    where c.oid = 'public.organizations'::regclass and a.grantee = 'authenticated'::regrole and a.privilege_type = 'TRUNCATE')
+  || '|' || has_table_privilege('anon', 'public.maintenance_request_attachments', 'INSERT')::text
+  || '|' || has_function_privilege('service_role', 'public.report_top_movers(uuid, timestamptz, integer)', 'execute')::text,
+  '1|true|true',
+  'INV-53b control: a planted TRUNCATE grant, an INSERT grant on the maintenance photo table and a service_role EXECUTE on a report function are each seen'
+);
+revoke truncate on table public.organizations from authenticated;
+revoke insert on table public.maintenance_request_attachments from anon;
+revoke execute on function public.report_top_movers(uuid, timestamptz, integer) from service_role;
 
 select * from finish();
 rollback;
