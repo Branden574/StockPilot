@@ -392,6 +392,7 @@ export const RELEASES: Release[] = [
   // - portal-invite-opens-the-workspace-that-sent-it (#1133, 479520405; database half #1134, 350c32420, migration 0568): app/portal/page.tsx (the two sentences shown), server/services/portal-invite-choice.ts (the rule) and server/services/customers.ts (the invite is recorded after the email was accepted for sending). The link and the module are the Customers page's own (customers:manage, b2b_portal).
   // - order-date-moves-only-schedule-entries-you-may-write (#1128, migration 0561): the sentence is neededByRevisedCopy, case not_moved (packages/core orders/needed-by-revision.ts), shown as a warning by components/orders/revise-needed-by-dialog.tsx.
   // - audit-log-plain-words-for-recorded-events (#1140, e795e422e; added to this release the same day, revision left at 1 because it went live minutes before and the line is a wording change): the 24 labels are the EVENT_LABELS entries after the comment "Rows the database writes itself" in lib/audit/format.ts; the quoted examples are read from there by registry.web-1213.test.ts. The Audit log's link and permission are the page's own (activity_logs:read). Phone What's New is not changed.
+  // - settings-and-team-controls-for-owners-and-admins (#1143, d65b3bb7b, live 2026-12-13 20:00Z; added to this release with revision left at 1: the release went live one hour earlier, the same-day Audit log entry above was added the same way, and raising it would show the ten earlier entries again to everyone who read them; the change is what members below admin see, so a reader who already read this release is not told again): the Settings tiles are SETTINGS_NAV_GROUPS entries with adminRole (components/settings/settings-nav.tsx); the Tags controls follow canManage (components/tags/tags-manager.tsx, tags/page.tsx); the quoted sentence is ADMIN_ONLY_SETTING_COPY (packages/core constants/permissions.ts); the Team sentences are in server/services/team.ts. Read by registry.web-1213.test.ts. Phone What's New is not changed (web only).
   // Not announced on purpose: serial numbers following the item and warehouse (#1126, 0558) and item saves under a charter (#1127, 0559) are the database now making checks the app already made; the second is already described by item-saves-need-a-charter-the-member-works-in (#1101).
   {
     id: 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12',
@@ -553,6 +554,23 @@ export const RELEASES: Release[] = [
         whatToDo: 'No action needed. Open the Audit log to see them.',
         link: { href: '/dashboard/audit', label: 'Open the Audit log' },
         audience: { anyPermission: ['activity_logs:read'] },
+      },
+      {
+        id: 'settings-and-team-controls-for-owners-and-admins',
+        category: 'improved',
+        area: 'Settings and Tags',
+        title: 'Some Settings and Team changes are for owners and admins, and Tags controls need Manage categories',
+        whatChanged:
+          'On the web, the Archived item cleanup and Email routing tiles in Settings show to owners and admins only, and their pages send anyone else back to Settings. On Tags, New tag, Edit and Delete show to people who have Manage categories; everyone else sees the list of tags without them. Changes to automatic reordering, email routing, archived item cleanup, procedure categories and Team (invitations, a member\'s role or delivery driver setting, removing a member, a member\'s warehouse access) tell a person below admin that only owners and admins can make them.',
+        whyItMatters: 'A screen shows what you can use, and when a change is for owners and admins the message says so.',
+        howItAffectsYou:
+          'If you are a manager or staff member, Settings has no Archived item cleanup or Email routing tile, and Tags shows no New tag, Edit or Delete unless you have Manage categories. A setting you try to change that is for owners and admins says "Only owners and admins can change this setting. Nothing was saved." Owners and admins see the Settings tiles and the Team controls.',
+        whatToDo:
+          'To change one of these settings, ask an owner or admin. To add, rename or delete tags, ask an admin to give you Manage categories.',
+        audience: {
+          roles: ['manager', 'staff', 'viewer'],
+          anyPermission: ['items:update', 'items:delete', 'organization:update'],
+        },
       },
     ],
   },
