@@ -1,4 +1,5 @@
 -- supabase/tests/0491_purchase_order_access_by_warehouse.test.sql
+-- Re-pinned by 0560: R6 (was a control that lines stay readable by any member) now expects the line of a purchase order the member cannot read to be unreadable too.
 -- pgTAP proof for migration 0491: purchase order reads go by
 -- purchase_orders_select alone, and purchase order writes need 'View purchase
 -- orders' and stay inside the warehouses the writer may change. Lines,
@@ -464,8 +465,8 @@ select is(pg_temp.u(:mgrNoRd, pg_temp.seen_q()) || ' ' || pg_temp.u(:admNoRd, pg
 select is(pg_temp.u(:bAdm, pg_temp.seen_q()), 'ok:',
   'R5: another organization''s admin reads none of organization A''s purchase orders');
 select is(pg_temp.u(:stfMan, format('select count(*)::text from public.purchase_order_items where id = %L', :lnD2)),
-  'ok:1',
-  'R6 (control): purchase order lines stay readable by any member, A2''s draft line included');
+  'ok:0',
+  'R6: purchase order lines follow their purchase order (0560): staff in A1 holding manage read no line of A2''s draft');
 
 -- ═══ W. Purchase order writes ═══════════════════════════════════════════════
 select is(pg_temp.u(:stfMan, pg_temp.notes_q(:poA1)) || ' ' || pg_temp.u(:stfMan, pg_temp.notes_q(:poA2)) || ' '

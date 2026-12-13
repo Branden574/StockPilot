@@ -2151,6 +2151,32 @@ actually fire.
   post-check replayed from the recorded statements) and the lock footprint in
   `scripts/db-concurrency/0558_migration_lock_footprint.sh`.
 
+### INV-C21 — receipts and purchase order lines follow the warehouse
+
+- **Invariant**: `receipts`, `receipt_lines` and `receipt_line_lots` have one
+  rule per command, each `TO authenticated`, and no rule for all commands.
+  `receipts_select` returns a receipt to a member of its organization whose
+  warehouses (every warehouse for manager rank and above, the assigned ones for
+  staff and viewers) include the receipt's warehouse; lines and lots follow
+  their receipt. The write rules ask staff rank, then manager rank or write
+  access to the receipt's warehouse (a receipt also names a warehouse of its
+  own organization). `purchase_order_items_select` returns a line to manager
+  rank and above, or to a member who may read the line's purchase order.
+- **Why it matters**: the app lists receipts and purchase order lines of the
+  member's own warehouses, and the stock tables answer by warehouse; a rule that
+  answers only by membership shows other warehouses' receipts to anyone in the
+  organization. The set helpers keep the read rule to one answer per statement,
+  not one per row.
+- **Enforced by**: migration 0560, behind a preflight, a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0560_receipts_and_po_lines_follow_warehouse_access.test.sql`](../../supabase/tests/0560_receipts_and_po_lines_follow_warehouse_access.test.sql)
+  (reads and writes for each kind of member, posting and reversing a receipt,
+  the purchase order page's reads, the set form against the per-row form, the
+  rule text, the mutation controls, the preflight, lock prelude and post-check
+  replayed from the recorded statements) and the lock footprint in
+  `scripts/db-concurrency/0560_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure

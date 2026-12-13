@@ -1,4 +1,5 @@
 -- supabase/tests/receipt_post_rule.test.sql
+-- Re-pinned by 0560: staff and viewers are assigned to the warehouse, so the receipt they try to reverse is one they may read (a receipt of a warehouse a member does not work in is not found, P0002).
 --
 -- Who the database lets post a receipt on a purchase order, and reverse a
 -- posted receipt, for every role and for the permission overrides that could
@@ -113,6 +114,8 @@ insert into public.user_permission_overrides (organization_id, user_id, permissi
     from rule_cases c, unnest(string_to_array(nullif(c.revokes, ''), ',')) as r(p);
 insert into public.warehouses (id, organization_id, name, code, status) values
   (:wh, :org, 'Receipt Rule Main', 'WH-RRT', 'active');
+insert into public.user_warehouse_assignments (organization_id, user_id, warehouse_id)
+  select :org::uuid, pg_temp.member(n), :wh::uuid from rule_cases where role in ('staff', 'viewer');
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type, is_bundle) values
   (:it, :org, :wh, 'RRT-1', 'Receipt rule part', 0, 'active', 'none', false);

@@ -1,4 +1,5 @@
 -- supabase/tests/0385_order_shortfall_po.test.sql
+-- Re-pinned by 0560: Z2 purchase_order_items_select e8b9c078->e80ffac5 (lines follow the purchase order for members below manager rank).
 -- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved.
 -- That body gained one block, after the update that rewinds the order, that leaves the order with no
 -- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
@@ -1282,7 +1283,7 @@ select is(
   -- calling. Computed on the local stack after 0491.
   -- Re-pinned by 0506 (was a209a489a4b1af2db8b4485320609620|9): idempotency_keys_select
   -- reads for managers and above only (docket S104); F2-5 reads the key as a manager.
-  'purchase_orders + purchase_order_items + idempotency_keys policies|e8b9c07839f3d20066949bd2659e547d|9',
+  'purchase_orders + purchase_order_items + idempotency_keys policies|e80ffac576700c3d24c2897a10e57d90|9',
   'Z2: ledger.*, the 0380/0381/0382 objects, the order, schedule, PO and idempotency-key policies, the PO triggers and the 0384 column grants are the ones F2-5 was proven against');
 
 select * from finish();

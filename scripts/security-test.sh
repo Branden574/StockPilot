@@ -1875,6 +1875,17 @@ PGTAP_TESTS=(
   # footprint is scripts/db-concurrency/0559_migration_lock_footprint.sh.
   supabase/tests/0559_item_saves_need_the_charter_the_member_works_in.test.sql
 
+  # Receipts and purchase order lines follow the warehouse (0560): a member
+  # below manager rank reads and writes receipts, receipt lines and lots only
+  # of the warehouses they work in, and reads a purchase order line only when
+  # they may read its purchase order; managers keep every line and receipt of
+  # the organization. Posting and reversing a receipt, the purchase order page,
+  # the weekly digest, the service role and a member with every warehouse keep
+  # working; the migration's preflight, lock prelude and post-check are
+  # replayed from the recorded statements. The lock footprint is
+  # scripts/db-concurrency/0560_migration_lock_footprint.sh.
+  supabase/tests/0560_receipts_and_po_lines_follow_warehouse_access.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice

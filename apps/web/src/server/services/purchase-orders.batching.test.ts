@@ -30,6 +30,11 @@ vi.mock('@/lib/auth/warehouse', () => ({
     readonly code = 'forbidden' as const;
   },
 }));
+// The keep-check reads every purchase order line of the organization as the
+// service role (a member's own reads see only their warehouses); the tests
+// hand it the same stub the service context holds.
+const keepCheckAdmin = vi.hoisted(() => ({ client: undefined as unknown }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => keepCheckAdmin.client }));
 vi.mock('./audit', () => ({
   audit: vi.fn(async () => {}),
   auditMany: vi.fn(async (rows: readonly unknown[]) => ({ written: rows.length, lost: 0 })),
@@ -52,13 +57,18 @@ vi.mock('./inventory', () => ({
 
 import {
   inFilters,
-  makeServiceContext,
+  makeServiceContext as makeBaseServiceContext,
   makeSupabaseStub,
   type MockCall,
 } from '@/test/supabase-mock';
 
 import { audit, auditMany } from './audit';
 import { PurchaseOrdersService } from './purchase-orders';
+function makeServiceContext(...args: Parameters<typeof makeBaseServiceContext>) {
+  keepCheckAdmin.client = args[0];
+  return makeBaseServiceContext(...args);
+}
+
 
 const uuid = (i: number, p = '0') => `${p.repeat(8)}-0000-4000-8000-${String(i).padStart(12, '0')}`;
 

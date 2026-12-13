@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
+import { makeServiceContext as makeBaseServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
 // po-imports approve/cancel only touch the DB + audit. Stub the heavy
 // collaborators the module pulls in so the suite stays hermetic.
@@ -8,10 +8,14 @@ const { mockAudit: _mockAudit, mockAuditMany: _mockAuditMany } = vi.hoisted(() =
   mockAudit: vi.fn(async () => {}),
   mockAuditMany: vi.fn(async (rows: readonly unknown[]) => ({ written: rows.length, lost: 0 })),
 }));
+// The keep-check reads every purchase order line of the organization as the
+// service role (a member's own reads see only their warehouses); the tests
+// hand it the same stub the service context holds.
+const keepCheckAdmin = vi.hoisted(() => ({ client: undefined as unknown }));
 vi.mock('./audit', () => ({ audit: _mockAudit, auditMany: _mockAuditMany }));
 vi.mock('@/lib/po-parser', () => ({ parsePoFile: vi.fn() }));
 vi.mock('@/lib/po-scan/extract', () => ({ extractPoFromMedia: vi.fn(), SCAN_MODEL_NAME: 'mock' }));
-vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => keepCheckAdmin.client }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => undefined) }));
 
 const mockAudit = _mockAudit;
@@ -21,6 +25,11 @@ import { reportError } from '@/lib/error-reporter';
 
 import { ServiceError } from './context';
 import { PoImportsService } from './po-imports';
+function makeServiceContext(...args: Parameters<typeof makeBaseServiceContext>) {
+  keepCheckAdmin.client = args[0];
+  return makeBaseServiceContext(...args);
+}
+
 
 const IMPORT_ID = 'imp-1';
 const WH_UUID = 'aaaaaaaa-0000-0000-0000-000000000001';
