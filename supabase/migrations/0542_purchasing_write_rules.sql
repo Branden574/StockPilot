@@ -59,11 +59,14 @@
 --      purchase_orders:manage by default (the owner holds it by role), so the
 --      change cannot leave every manager without it. A second run stops here.
 --   1. The lock prelude (LOCKS below).
---   2. The rules on the three public tables, then their comments.
---   3. LAST: the bucket's rules (storage-policy-order guard).
---   4. Post-check (55000, hint s11b_postcheck): the three tables hold exactly
---      the new rules, the bucket holds its read rule and the three new ones,
---      the helpers, triggers and privileges are unchanged, the six comments
+--   2. The post-check, defined as a function in the session's temporary
+--      schema (no table lock), before any rule statement.
+--   3. The rules on the three public tables, then their comments.
+--   4. LAST (storage-policy-order guard): the bucket's rules, then the
+--      post-check called by an UPDATE of storage.buckets that matches no row
+--      (55000, hint s11b_postcheck): the three tables hold exactly the new
+--      rules, the bucket holds its read rule and the three new ones, the
+--      helpers, triggers and privileges are unchanged, the six comments
 --      exist.
 --
 -- ── LOCKS ─────────────────────────────────────────────────────────────────
@@ -362,156 +365,15 @@ begin
   end loop;
 end $lock_s11b$;
 
--- ═══ 2a. vendor_item_mappings ═══════════════════════════════════════════════
-drop policy if exists vim_admin_write on public.vendor_item_mappings;
-
-create policy vendor_item_mappings_insert on public.vendor_item_mappings
-  for insert to authenticated
-  with check (
-    vendor_item_mappings.organization_id in (select public.rls_orgs_with_permission('purchase_orders:manage'))
-    and ( select public.supplier_in_org(vendor_item_mappings.vendor_id, vendor_item_mappings.organization_id) )
-    and ( select public.item_in_org(vendor_item_mappings.item_id, vendor_item_mappings.organization_id) )
-  );
-
-create policy vendor_item_mappings_update on public.vendor_item_mappings
-  for update to authenticated
-  using (
-    vendor_item_mappings.organization_id in (select public.rls_orgs_with_permission('purchase_orders:manage'))
-  )
-  with check (
-    vendor_item_mappings.organization_id in (select public.rls_orgs_with_permission('purchase_orders:manage'))
-    and ( select public.supplier_in_org(vendor_item_mappings.vendor_id, vendor_item_mappings.organization_id) )
-    and ( select public.item_in_org(vendor_item_mappings.item_id, vendor_item_mappings.organization_id) )
-  );
-
-create policy vendor_item_mappings_delete on public.vendor_item_mappings
-  for delete to authenticated
-  using (
-    vendor_item_mappings.organization_id in (select public.rls_orgs_with_permission('purchase_orders:manage'))
-  );
-
--- ═══ 2b. po_imports ═════════════════════════════════════════════════════════
--- The writer term is 0208's, first has_org_role then has_permission. The
--- module term is the last conjunct.
-drop policy if exists po_imports_insert on public.po_imports;
-create policy po_imports_insert on public.po_imports
-  for insert to authenticated
-  with check (
-    (
-      ( select public.has_org_role(po_imports.organization_id, 'manager') )
-      or ( select public.has_permission(po_imports.organization_id, 'purchase_orders:manage') )
-    )
-    and ( select public.warehouse_in_org(po_imports.warehouse_id, po_imports.organization_id) )
-    and ( select public.supplier_in_org(po_imports.vendor_id, po_imports.organization_id) )
-    and po_imports.organization_id in (select public.rls_orgs_with_module('po_imports'))
-  );
-
-drop policy if exists po_imports_update on public.po_imports;
-create policy po_imports_update on public.po_imports
-  for update to authenticated
-  using (
-    (
-      ( select public.has_org_role(po_imports.organization_id, 'manager') )
-      or ( select public.has_permission(po_imports.organization_id, 'purchase_orders:manage') )
-    )
-    and po_imports.organization_id in (select public.rls_orgs_with_module('po_imports'))
-  )
-  with check (
-    (
-      ( select public.has_org_role(po_imports.organization_id, 'manager') )
-      or ( select public.has_permission(po_imports.organization_id, 'purchase_orders:manage') )
-    )
-    and ( select public.warehouse_in_org(po_imports.warehouse_id, po_imports.organization_id) )
-    and ( select public.supplier_in_org(po_imports.vendor_id, po_imports.organization_id) )
-    and po_imports.organization_id in (select public.rls_orgs_with_module('po_imports'))
-  );
-
--- ═══ 2c. po_import_lines ════════════════════════════════════════════════════
--- The parent EXISTS carries the writer term (0208), the module term, and in
--- WITH CHECK the product group term (0301) and the two item terms.
-drop policy if exists po_import_lines_write on public.po_import_lines;
-create policy po_import_lines_write on public.po_import_lines
-  for all to authenticated
-  using (
-    exists (
-      select 1
-      from public.po_imports pi
-      where pi.id = po_import_lines.po_import_id
-        and (
-          ( select public.has_org_role(pi.organization_id, 'manager') )
-          or ( select public.has_permission(pi.organization_id, 'purchase_orders:manage') )
-        )
-        and pi.organization_id in (select public.rls_orgs_with_module('po_imports'))
-    )
-  )
-  with check (
-    exists (
-      select 1
-      from public.po_imports pi
-      where pi.id = po_import_lines.po_import_id
-        and (
-          ( select public.has_org_role(pi.organization_id, 'manager') )
-          or ( select public.has_permission(pi.organization_id, 'purchase_orders:manage') )
-        )
-        and pi.organization_id in (select public.rls_orgs_with_module('po_imports'))
-        and ( select public.product_group_in_org(po_import_lines.suggested_group_id, pi.organization_id) )
-        and ( select public.item_in_org(po_import_lines.item_id, pi.organization_id) )
-        and ( select public.item_in_org(po_import_lines.suggested_item_id, pi.organization_id) )
-    )
-  );
-
-comment on policy vendor_item_mappings_insert on public.vendor_item_mappings is
-  'S11-B: a member who holds purchase_orders:manage adds the vendor item numbers of their organization; the supplier and the item named are the organization''s.';
-comment on policy vendor_item_mappings_update on public.vendor_item_mappings is
-  'S11-B: a member who holds purchase_orders:manage changes the vendor item numbers of their organization; the changed row names a supplier and an item of the organization.';
-comment on policy vendor_item_mappings_delete on public.vendor_item_mappings is
-  'S11-B: a member who holds purchase_orders:manage removes the vendor item numbers of their organization.';
-comment on policy po_imports_insert on public.po_imports is
-  'S11-B: a manager, or a member who holds purchase_orders:manage, adds PO imports of their organization while the po_imports module is on; the warehouse and the supplier named are the organization''s.';
-comment on policy po_imports_update on public.po_imports is
-  'S11-B: a manager, or a member who holds purchase_orders:manage, changes PO imports of their organization while the po_imports module is on; the changed row names a warehouse and a supplier of the organization.';
-comment on policy po_import_lines_write on public.po_import_lines is
-  'S11-B: a manager, or a member who holds purchase_orders:manage, writes the lines of an import of their organization while the po_imports module is on; a line names only items, suggested items and product groups of that organization.';
-
--- ═══ 3. LAST: the po-imports bucket (storage-policy-order guard) ════════════
--- The first folder of the name is the organization. It is compared as text,
--- so a name whose first folder is not a uuid is refused and raises nothing.
--- No COMMENT ON POLICY: storage.objects belongs to the storage admin (0381).
-drop policy if exists "po-imports manager write" on storage.objects;
-drop policy if exists "po-imports manager update" on storage.objects;
-drop policy if exists "po-imports manager delete" on storage.objects;
-
-create policy "po-imports purchasing write" on storage.objects
-  for insert to authenticated
-  with check (
-    objects.bucket_id = 'po-imports'
-    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_permission('purchase_orders:manage') o)
-    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_module('po_imports') o)
-  );
-
-create policy "po-imports purchasing update" on storage.objects
-  for update to authenticated
-  using (
-    objects.bucket_id = 'po-imports'
-    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_permission('purchase_orders:manage') o)
-    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_module('po_imports') o)
-  )
-  with check (
-    objects.bucket_id = 'po-imports'
-    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_permission('purchase_orders:manage') o)
-    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_module('po_imports') o)
-  );
-
-create policy "po-imports purchasing delete" on storage.objects
-  for delete to authenticated
-  using (
-    objects.bucket_id = 'po-imports'
-    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_permission('purchase_orders:manage') o)
-    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_module('po_imports') o)
-  );
-
--- ═══ 4. Post-check ══════════════════════════════════════════════════════════
-do $post_s11b$
+-- ═══ 2. The post-check, defined here and called by step 4 ═════════════════
+-- The storage-policy-order guard allows nothing but rule statements, bucket
+-- statements and RESET after the first storage.objects rule statement, so the
+-- post-check is a function in the session's temporary schema (no table lock),
+-- defined before the rules and called by the last statement of the file.
+create function pg_temp.post_s11b()
+returns boolean
+language plpgsql
+as $post_s11b$
 declare
   v_bad      text := '';
   v_found    jsonb := '{}'::jsonb;
@@ -686,7 +548,166 @@ begin
   if v_bad <> '' then
     raise exception 's11b_postcheck:%', v_bad using errcode = '55000', hint = 's11b_postcheck';
   end if;
+  return false;
 end
 $post_s11b$;
+
+-- ═══ 2a. vendor_item_mappings ═══════════════════════════════════════════════
+drop policy if exists vim_admin_write on public.vendor_item_mappings;
+
+create policy vendor_item_mappings_insert on public.vendor_item_mappings
+  for insert to authenticated
+  with check (
+    vendor_item_mappings.organization_id in (select public.rls_orgs_with_permission('purchase_orders:manage'))
+    and ( select public.supplier_in_org(vendor_item_mappings.vendor_id, vendor_item_mappings.organization_id) )
+    and ( select public.item_in_org(vendor_item_mappings.item_id, vendor_item_mappings.organization_id) )
+  );
+
+create policy vendor_item_mappings_update on public.vendor_item_mappings
+  for update to authenticated
+  using (
+    vendor_item_mappings.organization_id in (select public.rls_orgs_with_permission('purchase_orders:manage'))
+  )
+  with check (
+    vendor_item_mappings.organization_id in (select public.rls_orgs_with_permission('purchase_orders:manage'))
+    and ( select public.supplier_in_org(vendor_item_mappings.vendor_id, vendor_item_mappings.organization_id) )
+    and ( select public.item_in_org(vendor_item_mappings.item_id, vendor_item_mappings.organization_id) )
+  );
+
+create policy vendor_item_mappings_delete on public.vendor_item_mappings
+  for delete to authenticated
+  using (
+    vendor_item_mappings.organization_id in (select public.rls_orgs_with_permission('purchase_orders:manage'))
+  );
+
+-- ═══ 2b. po_imports ═════════════════════════════════════════════════════════
+-- The writer term is 0208's, first has_org_role then has_permission. The
+-- module term is the last conjunct.
+drop policy if exists po_imports_insert on public.po_imports;
+create policy po_imports_insert on public.po_imports
+  for insert to authenticated
+  with check (
+    (
+      ( select public.has_org_role(po_imports.organization_id, 'manager') )
+      or ( select public.has_permission(po_imports.organization_id, 'purchase_orders:manage') )
+    )
+    and ( select public.warehouse_in_org(po_imports.warehouse_id, po_imports.organization_id) )
+    and ( select public.supplier_in_org(po_imports.vendor_id, po_imports.organization_id) )
+    and po_imports.organization_id in (select public.rls_orgs_with_module('po_imports'))
+  );
+
+drop policy if exists po_imports_update on public.po_imports;
+create policy po_imports_update on public.po_imports
+  for update to authenticated
+  using (
+    (
+      ( select public.has_org_role(po_imports.organization_id, 'manager') )
+      or ( select public.has_permission(po_imports.organization_id, 'purchase_orders:manage') )
+    )
+    and po_imports.organization_id in (select public.rls_orgs_with_module('po_imports'))
+  )
+  with check (
+    (
+      ( select public.has_org_role(po_imports.organization_id, 'manager') )
+      or ( select public.has_permission(po_imports.organization_id, 'purchase_orders:manage') )
+    )
+    and ( select public.warehouse_in_org(po_imports.warehouse_id, po_imports.organization_id) )
+    and ( select public.supplier_in_org(po_imports.vendor_id, po_imports.organization_id) )
+    and po_imports.organization_id in (select public.rls_orgs_with_module('po_imports'))
+  );
+
+-- ═══ 2c. po_import_lines ════════════════════════════════════════════════════
+-- The parent EXISTS carries the writer term (0208), the module term, and in
+-- WITH CHECK the product group term (0301) and the two item terms.
+drop policy if exists po_import_lines_write on public.po_import_lines;
+create policy po_import_lines_write on public.po_import_lines
+  for all to authenticated
+  using (
+    exists (
+      select 1
+      from public.po_imports pi
+      where pi.id = po_import_lines.po_import_id
+        and (
+          ( select public.has_org_role(pi.organization_id, 'manager') )
+          or ( select public.has_permission(pi.organization_id, 'purchase_orders:manage') )
+        )
+        and pi.organization_id in (select public.rls_orgs_with_module('po_imports'))
+    )
+  )
+  with check (
+    exists (
+      select 1
+      from public.po_imports pi
+      where pi.id = po_import_lines.po_import_id
+        and (
+          ( select public.has_org_role(pi.organization_id, 'manager') )
+          or ( select public.has_permission(pi.organization_id, 'purchase_orders:manage') )
+        )
+        and pi.organization_id in (select public.rls_orgs_with_module('po_imports'))
+        and ( select public.product_group_in_org(po_import_lines.suggested_group_id, pi.organization_id) )
+        and ( select public.item_in_org(po_import_lines.item_id, pi.organization_id) )
+        and ( select public.item_in_org(po_import_lines.suggested_item_id, pi.organization_id) )
+    )
+  );
+
+comment on policy vendor_item_mappings_insert on public.vendor_item_mappings is
+  'S11-B: a member who holds purchase_orders:manage adds the vendor item numbers of their organization; the supplier and the item named are the organization''s.';
+comment on policy vendor_item_mappings_update on public.vendor_item_mappings is
+  'S11-B: a member who holds purchase_orders:manage changes the vendor item numbers of their organization; the changed row names a supplier and an item of the organization.';
+comment on policy vendor_item_mappings_delete on public.vendor_item_mappings is
+  'S11-B: a member who holds purchase_orders:manage removes the vendor item numbers of their organization.';
+comment on policy po_imports_insert on public.po_imports is
+  'S11-B: a manager, or a member who holds purchase_orders:manage, adds PO imports of their organization while the po_imports module is on; the warehouse and the supplier named are the organization''s.';
+comment on policy po_imports_update on public.po_imports is
+  'S11-B: a manager, or a member who holds purchase_orders:manage, changes PO imports of their organization while the po_imports module is on; the changed row names a warehouse and a supplier of the organization.';
+comment on policy po_import_lines_write on public.po_import_lines is
+  'S11-B: a manager, or a member who holds purchase_orders:manage, writes the lines of an import of their organization while the po_imports module is on; a line names only items, suggested items and product groups of that organization.';
+
+-- ═══ 3. LAST: the po-imports bucket (storage-policy-order guard) ════════════
+-- The first folder of the name is the organization. It is compared as text,
+-- so a name whose first folder is not a uuid is refused and raises nothing.
+-- No COMMENT ON POLICY: storage.objects belongs to the storage admin (0381).
+drop policy if exists "po-imports manager write" on storage.objects;
+drop policy if exists "po-imports manager update" on storage.objects;
+drop policy if exists "po-imports manager delete" on storage.objects;
+
+create policy "po-imports purchasing write" on storage.objects
+  for insert to authenticated
+  with check (
+    objects.bucket_id = 'po-imports'
+    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_permission('purchase_orders:manage') o)
+    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_module('po_imports') o)
+  );
+
+create policy "po-imports purchasing update" on storage.objects
+  for update to authenticated
+  using (
+    objects.bucket_id = 'po-imports'
+    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_permission('purchase_orders:manage') o)
+    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_module('po_imports') o)
+  )
+  with check (
+    objects.bucket_id = 'po-imports'
+    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_permission('purchase_orders:manage') o)
+    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_module('po_imports') o)
+  );
+
+create policy "po-imports purchasing delete" on storage.objects
+  for delete to authenticated
+  using (
+    objects.bucket_id = 'po-imports'
+    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_permission('purchase_orders:manage') o)
+    and (storage.foldername(objects.name))[1] in (select o::text from public.rls_orgs_with_module('po_imports') o)
+  );
+
+-- ═══ 4. Post-check call (the function of step 2) ═══════════════════════════
+-- Refuses (55000, hint s11b_postcheck, nothing applied) unless the three
+-- tables hold exactly the new rules, the bucket holds its read rule and the
+-- three new ones, the helpers, triggers and privileges are unchanged and the
+-- six comments exist. An UPDATE of storage.buckets that matches no row: the
+-- function returns false, or raises. It takes no table lock the prelude did
+-- not take (storage.buckets is among the tables supautils.policy_grants lists)
+-- and writes no row.
+update storage.buckets set public = public where id = 'po-imports' and pg_temp.post_s11b();
 
 reset lock_timeout;

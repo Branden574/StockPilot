@@ -703,8 +703,8 @@ select is(
 
 -- ═══ PART P: the preflight, replayed ═══════════════════════════════════════
 select is(
-  pg_temp.mig_count('$pre_s11b$')::text || '/' || pg_temp.mig_count('$lock_s11b$')::text || '/' || pg_temp.mig_count('$post_s11b$')::text,
-  '2/1/1',
+  pg_temp.mig_count('$pre_s11b$')::text || '/' || pg_temp.mig_count('$lock_s11b$')::text || '/' || pg_temp.mig_count('post_s11b')::text,
+  '2/1/2',
   'P0: the CLI recorded the migration''s two preflight blocks, lock prelude and post-check (this file runs that text)');
 select is(
   pg_temp.try_block('$pre_s11b$', null),
@@ -812,17 +812,17 @@ select is(
              union select 'public.po_import_lines' union select 'storage.objects') l)),
   'A1: the lock prelude takes ACCESS EXCLUSIVE on the three tables, storage.objects and every existing table supautils.policy_grants lists for the role, and nothing before it');
 select is(
-  pg_temp.try_block('$post_s11b$', null),
+  pg_temp.try_block('post_s11b', null),
   'ok',
   'A2: the post-check passes on the state the migration leaves');
 select is(
-  pg_temp.try_block('$post_s11b$', pg_temp.pre_state())
-  || ' / ' || pg_temp.try_block('$post_s11b$', $$revoke delete on public.po_imports from authenticated$$)
-  || ' / ' || pg_temp.try_block('$post_s11b$', $$comment on policy po_imports_insert on public.po_imports is null$$)
-  || ' / ' || pg_temp.try_block('$post_s11b$', $y$create or replace function public.item_in_org(p_item_id uuid, p_org_id uuid) returns boolean language sql stable security definer set search_path = public as $f$ select true $f$$y$)
-  || ' / ' || pg_temp.try_block('$post_s11b$', $$alter table public.po_import_lines disable trigger po_import_lines_updated_at$$)
-  || ' / ' || pg_temp.try_block('$post_s11b$', $$drop policy "po-imports authenticated read" on storage.objects$$)
-  || ' / ' || pg_temp.try_block('$post_s11b$', $$delete from public.role_default_permissions where role = 'manager' and permission = 'purchase_orders:manage'$$),
+  pg_temp.try_block('post_s11b', pg_temp.pre_state())
+  || ' / ' || pg_temp.try_block('post_s11b', $$revoke delete on public.po_imports from authenticated$$)
+  || ' / ' || pg_temp.try_block('post_s11b', $$comment on policy po_imports_insert on public.po_imports is null$$)
+  || ' / ' || pg_temp.try_block('post_s11b', $y$create or replace function public.item_in_org(p_item_id uuid, p_org_id uuid) returns boolean language sql stable security definer set search_path = public as $f$ select true $f$$y$)
+  || ' / ' || pg_temp.try_block('post_s11b', $$alter table public.po_import_lines disable trigger po_import_lines_updated_at$$)
+  || ' / ' || pg_temp.try_block('post_s11b', $$drop policy "po-imports authenticated read" on storage.objects$$)
+  || ' / ' || pg_temp.try_block('post_s11b', $$delete from public.role_default_permissions where role = 'manager' and permission = 'purchase_orders:manage'$$),
   '55000:s11b_postcheck:comments drifted, objects(policies) drifted, po_import_lines(policies) drifted, po_imports(policies) drifted, vendor_item_mappings(policies) drifted / '
   '55000:s11b_postcheck:privileges drifted / '
   '55000:s11b_postcheck:comments drifted / '
