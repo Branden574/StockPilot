@@ -1922,6 +1922,17 @@ PGTAP_TESTS=(
   # is scripts/db-concurrency/0568_migration_lock_footprint.sh.
   supabase/tests/0568_portal_user_rows_are_written_by_the_server.test.sql
 
+  # Private Realtime channels (0570, docket S55 and S59): the per-person
+  # channels user:<id>:sessions and user:<id>:perms are read by their own
+  # member only (two SELECT rules on realtime.messages, no write rule for any
+  # role); another member, a suffix or prefix, a differently cased id, any
+  # other topic, no user id and anon read nothing; a disabled account still
+  # reads its own two topics; the service role is not held. The migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0570_migration_lock_footprint.sh.
+  supabase/tests/0570_private_realtime_channels.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
