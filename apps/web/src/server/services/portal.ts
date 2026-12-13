@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
@@ -16,6 +17,7 @@ import {
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { accountIsDisabledOrThrow, loadAccountStatus } from '@/lib/auth/account-status';
+import { PORTAL_INVITE_PASS_COOKIE, verifyPortalInvitePass } from '@/lib/auth/portal-invite-pass';
 import { stepUpIsOwedByUser } from '@/lib/auth/step-up-gate';
 import { reportError } from '@/lib/error-reporter';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
@@ -23,6 +25,7 @@ import { ServiceError } from '@/server/services/context';
 import { dispatchEvent } from '@/server/services/integration-events';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
 import { isOrderBusyError } from '@/server/services/lib/order-busy';
+import { choosePortalMapping } from '@/server/services/portal-invite-choice';
 import { pendingReturnQuantitiesByLine } from '@/server/services/returns';
 import { trackingRowsForOrders } from '@/server/services/returns-requester';
 
@@ -161,6 +164,42 @@ function authErrorIsDefiniteSignedOut(error: AuthErrorShape): boolean {
   return typeof status === 'number' && status >= 400 && status < 500 && status !== 429;
 }
 
+/**
+ * Whether the portal is on (module and plan) for at least one of these
+ * organizations: the question behind "open your invite" (a waiting invitation
+ * can be opened only where the portal is on). One read of each table, the
+ * first ten organizations; a read that fails throws like the gate's.
+ */
+async function anyPortalIsOn(
+  admin: ReturnType<typeof createAdminClient>,
+  organizationIds: readonly string[],
+): Promise<boolean> {
+  const ids = [...new Set(organizationIds)].slice(0, 10);
+  if (ids.length === 0) return false;
+  const [{ data: modules, error: moduleError }, { data: orgs, error: orgError }] = await Promise.all([
+    admin
+      .from('organization_modules')
+      .select('organization_id')
+      // in-list-bound: ids is cut to the first ten organizations above
+      .in('organization_id', ids)
+      .eq('module_id', 'b2b_portal')
+      .eq('enabled', true),
+    admin
+      .from('organizations')
+      .select('id, plan, access_tier, billing_arrangement, stripe_subscription_id, trial_ends_at, trial_tier')
+      // in-list-bound: ids is cut to the first ten organizations above
+      .in('id', ids),
+  ]);
+  if (moduleError || orgError) {
+    console.error('[portal] portal state unreadable:', (moduleError ?? orgError)?.code || 'unknown');
+    throw new ModulesUnavailableError();
+  }
+  const on = new Set(((modules ?? []) as Array<{ organization_id: string }>).map((m) => m.organization_id));
+  return ((orgs ?? []) as Array<OrgBillingState & { id: string }>).some(
+    (o) => on.has(o.id) && planAllowsB2bPortal(o),
+  );
+}
+
 /** A log tag for an Auth error: its code or class name, never its message. */
 function authErrorTag(error: AuthErrorShape): string {
   if (typeof error?.code === 'string' && error.code) return error.code;
@@ -183,15 +222,26 @@ export const PORTAL_MAPPINGS_TRIED_MAX = 10;
  * caller lets that throw reach its own error handling; nothing is opened on
  * it. A user with several customers gets the accepted one with the earliest
  * acceptance (one whose portal is off is passed over for the next accepted
- * one); a mapping only invited opens when there is no accepted one, the
- * newest invite alone, and that first resolution stamps its accepted_at.
+ * one). A mapping only invited opens when there is no accepted one and it is
+ * the invitation pressed (docket S84, portal-invite-choice.ts) or the
+ * account's only mapping; acceptance is stored only through that invitation's
+ * pass (the cookie /auth/confirm sets; only the page asks for it with
+ * `opts.readInvitePass`, the actions never do), never by a visit.
+ * `opts.report` hears the two outcomes that are not a context: `invite_needed`
+ * (invitations wait, none opened) and `pressed_not_opened` (an invite was
+ * pressed while another workspace is already accepted).
  *
  * An account that has a verified authenticator, on a session that has not
  * entered its code, is sent to the code page before anything is resolved: the
  * rule requireOrgContext() applies to a member (lib/auth/step-up-gate), here
  * for the portal page and every portal action, which all build on this.
  */
-export async function resolvePortalContext(): Promise<PortalContext | null> {
+export async function resolvePortalContext(
+  opts: {
+    readInvitePass?: boolean;
+    report?: (outcome: 'invite_needed' | 'pressed_not_opened') => void;
+  } = {},
+): Promise<PortalContext | null> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -296,8 +346,7 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
   // shadow the customer's existing portal. Among accepted mappings the
   // EARLIEST acceptance wins, compared as times (never as text), so a later
   // acceptance cannot displace an earlier one; equal times go to the lower
-  // customer id. A mapping that is not accepted opens only when the account
-  // has no accepted mapping at all, and then only the newest invite.
+  // customer id. Invited mappings follow, newest invite first.
   const acceptedAt = (c: { accepted_at: string | null }) => Date.parse(c.accepted_at ?? '');
   const accepted = candidates
     .filter((c) => c.accepted_at && Number.isFinite(acceptedAt(c)))
@@ -312,8 +361,49 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
         (Date.parse(b.invited_at) || 0) - (Date.parse(a.invited_at) || 0) ||
         a.customer.id.localeCompare(b.customer.id),
     );
-  const tried = accepted.length > 0 ? accepted : invited.slice(0, 1);
-  if (tried.length === 0) return null;
+  const sorted = [...accepted, ...invited];
+
+  // The invitation pressed (docket S84): a valid pass for THIS account names
+  // the customer; anything else is a visit with no pass.
+  const invitePass = opts.readInvitePass
+    ? ((await cookies()).get(PORTAL_INVITE_PASS_COOKIE)?.value ?? null)
+    : null;
+  const pass = invitePass ? verifyPortalInvitePass(invitePass) : null;
+  // Every mapping of the account counts for "the only one", archived
+  // customers included (the read above lists active customers only), so
+  // archiving never turns another workspace's invitation into the only one.
+  // Asked only when a lone pending mapping could be the answer.
+  let totalMappings = sorted.length;
+  if (sorted.length === 1 && !sorted[0]!.accepted_at) {
+    const { data: all, error: countError } = await admin
+      .from('customer_users')
+      .select('customer_id')
+      .eq('user_id', user.id)
+      // two rows already answer "more than one"
+      .limit(2);
+    if (countError) {
+      console.error('[portal] customer mapping count unreadable:', countError.code || 'unknown');
+      throw new ModulesUnavailableError();
+    }
+    totalMappings = (all ?? []).length;
+  }
+  const choice = choosePortalMapping(sorted, {
+    passCustomerId: pass?.status === 'valid' && pass.userId === user.id ? pass.customerId : null,
+    totalMappings,
+  });
+  if (choice.kind === 'none') {
+    // Several invitations wait and none was pressed: nothing opens and nothing
+    // is stored. The person is asked to open the invite they want, unless no
+    // waiting invitation could open at all (then they are not a portal user).
+    if (await anyPortalIsOn(admin, invited.map((c) => c.customer.organization_id))) {
+      opts.report?.('invite_needed');
+    }
+    return null;
+  }
+  if (choice.pressedNotOpened) opts.report?.('pressed_not_opened');
+  // An accepted mapping whose portal is off is passed over for the next
+  // accepted one (S64); a pending mapping has no next one.
+  const tried = choice.chosen.accepted_at ? accepted : [choice.chosen];
 
   // Module + plan gate: disabling b2b_portal OR downgrading below Business
   // shuts the customer portal off, mirroring the org-side gate. On the admin
@@ -379,7 +469,7 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
   const moduleRow = moduleByOrg.get(customer.organization_id);
   const org = orgById.get(customer.organization_id) ?? null;
 
-  if (!chosen.accepted_at) {
+  if (choice.store && !chosen.accepted_at) {
     await admin
       .from('customer_users')
       .update({ accepted_at: new Date().toISOString() })

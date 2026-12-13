@@ -38,7 +38,32 @@ export const dynamic = 'force-dynamic';
  * names nobody: a choice there stays on the device.
  */
 export default async function PortalPage() {
-  const ctx = await resolvePortalContext();
+  // The pass a pressed invite left (an HttpOnly cookie set by /auth/confirm,
+  // docket S84) is read by the resolver, which alone decides what it may
+  // store; the portal's actions never ask for it.
+  const heard: { outcome: 'invite_needed' | 'pressed_not_opened' | null } = { outcome: null };
+  const ctx = await resolvePortalContext({
+    readInvitePass: true,
+    report: (o) => {
+      heard.outcome = o;
+    },
+  });
+
+  if (!ctx && heard.outcome === 'invite_needed') {
+    return (
+      <ExternalShell glassPage="links" width="md">
+        <ExternalStatusCard
+          title="Open your invite to continue"
+          body={
+            <>
+              Open your supplier&apos;s invite email and press its button. If the link has run
+              out, ask that supplier to send it again.
+            </>
+          }
+        />
+      </ExternalShell>
+    );
+  }
 
   if (!ctx) {
     // The not-a-portal-user prompt on the shared external frame (P5.1): one
@@ -73,6 +98,15 @@ export default async function PortalPage() {
   return (
     <ExternalShell glassPage="links" className="max-w-4xl">
       <AppearanceAccountSync userId={ctx.userId} />
+      {heard.outcome === 'pressed_not_opened' ? (
+        <p
+          role="status"
+          className="border-border bg-muted text-foreground mb-6 rounded-lg border px-4 py-3 text-[14px] leading-[21px]"
+        >
+          The invite you pressed was not opened. You are already set up with {ctx.orgName}. To
+          order from another supplier, ask {ctx.orgName} or that supplier to help.
+        </p>
+      ) : null}
       <header className="border-border mb-8 flex items-center gap-3 border-b pb-4">
         {ctx.orgLogoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- external org logo, sized fixed

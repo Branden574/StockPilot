@@ -11,6 +11,12 @@ import {
 import { fetchSiteIsElsewhere } from '@/lib/auth/cross-site-request';
 import { noteLoginDevice } from '@/lib/auth/login-device';
 import { newSessionIdOf } from '@/lib/auth/new-session-id';
+import {
+  mintPortalInvitePass,
+  PORTAL_INVITE_PASS_COOKIE,
+  PORTAL_INVITE_PASS_MAX_AGE_S,
+  PORTAL_INVITE_PASS_PATH,
+} from '@/lib/auth/portal-invite-pass';
 import { clientIpForRecord, clientPlaceFromHeaders } from '@/lib/client-ip';
 import { reportError } from '@/lib/error-reporter';
 import { createClient } from '@/lib/supabase/server';
@@ -690,7 +696,29 @@ export async function POST(request: NextRequest) {
           // Never the answer's problem. The sign-in goes un-noted.
         }
       }
-      return NextResponse.redirect(`${origin}${landingFor(type, next)}`, 303);
+      const landing = landingFor(type, next);
+      const done = NextResponse.redirect(`${origin}${landing}`, 303);
+      // A pressed portal invite (docket S84): its `r` names the customer, and
+      // GoTrue made a session for the account `r` names (checked above). The
+      // browser gets a pass for exactly that account and customer, in a
+      // short-lived HttpOnly cookie sent to the portal only, never in an
+      // address. The route stores nothing: the portal's resolver alone decides
+      // what the pass may stamp, behind its own gates. Any other success
+      // clears a pass an earlier press left.
+      const pass =
+        landing === '/portal' && verdict.customerId && sessionUserId === recipient
+          ? mintPortalInvitePass({ userId: recipient, customerId: verdict.customerId })
+          : null;
+      if (pass || request.cookies.has(PORTAL_INVITE_PASS_COOKIE)) {
+        done.cookies.set(PORTAL_INVITE_PASS_COOKIE, pass ?? '', {
+          httpOnly: true,
+          secure: origin.startsWith('https://'),
+          sameSite: 'lax',
+          path: PORTAL_INVITE_PASS_PATH,
+          maxAge: pass ? PORTAL_INVITE_PASS_MAX_AGE_S : 0,
+        });
+      }
+      return done;
     }
   }
 

@@ -17,6 +17,8 @@ export interface EmailedConfirmLink {
   r: string | null;
   /** The account `r` names, or null when it does not check out. */
   recipient: string | null;
+  /** The customer a portal invitation's `r` names (docket S84), or null. */
+  customer: string | null;
 }
 
 export function emailedConfirmLink(text: string): EmailedConfirmLink {
@@ -37,5 +39,6 @@ export function emailedConfirmLink(text: string): EmailedConfirmLink {
     next: url.searchParams.get('next'),
     r,
     recipient: verdict?.status === 'valid' ? verdict.userId : null,
+    customer: verdict?.status === 'valid' ? (verdict.customerId ?? null) : null,
   };
 }
