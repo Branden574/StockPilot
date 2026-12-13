@@ -169,7 +169,15 @@
      pgTAP file count in section 10 was counted from the manifest in
      `scripts/security-test.sh`, which gains the 0571 test with this entry
      (it had read 168, behind the manifest); the other two figures beside it
-     were not re-derived. -->
+     were not re-derived.
+
+     AMENDED 2026-12-13 (migration 0577): schema `gate` gains a third
+     function, gate.aal2_pre_request(), SECURITY INVOKER with an empty
+     search_path (INV-27 judges that pin), granted to anon, authenticated
+     and service_role; it sets `response.headers` through one quoted
+     literal (INV-40d). No invariant was added, so no number was taken. The
+     pgTAP file count in section 10 was not re-derived; the manifest in
+     `scripts/security-test.sh` gains the 0577 test with this entry. -->
 
 # Security invariants
 
