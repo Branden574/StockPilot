@@ -27,6 +27,7 @@ import { IconChip } from '@/components/ui/row';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { emailChangeExpired } from '@/lib/email-change-expired';
 import { supabase } from '@/lib/supabase';
 import { invalidateProfile } from '@/lib/use-profile';
 import { useTheme } from '@/lib/use-theme';
@@ -223,7 +224,7 @@ export default function ChangeEmailScreen() {
   };
 
   const pending = status?.pendingEmail ?? null;
-  const expired = status?.expiresAt ? now > new Date(status.expiresAt).getTime() : false;
+  const expired = emailChangeExpired(status, now);
 
   return (
     <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
