@@ -99,6 +99,7 @@ import type {
   PoImportStatus,
   PoImportUploaderProfile,
 } from '@stockpilot/core';
+import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
 
 /**
  * Approving an import into a warehouse where the caller may not change
@@ -2166,6 +2167,9 @@ export class PoImportsService {
       },
     );
     if (commitErr) {
+      // A session that owes its authenticator code: the step-up refusal.
+      const owesCode = aal2DatabaseRefusal(commitErr);
+      if (owesCode) throw owesCode;
       const message = commitErr.message ?? '';
       if (message.includes('po_import_not_claimable')) {
         throw new ServiceError(

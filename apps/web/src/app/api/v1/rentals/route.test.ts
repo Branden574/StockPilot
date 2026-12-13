@@ -259,3 +259,33 @@ describe('POST /api/v1/rentals: access that cannot be checked is refused before 
     expect(await res.json()).toEqual(INTERNAL_BODY);
   });
 });
+
+describe('POST /api/v1/rentals: the authenticator-code refusal', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('answers 403 forbidden with details.reason aal2_required, the answer the phone reads for a session that owes its code', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx());
+    mockCreate(async () => {
+      throw new ServiceError('forbidden', 'Re-authenticate with MFA before performing this action.', {
+        reason: 'aal2_required',
+      });
+    });
+    const res = await POST(buildRequest(validBody()));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: 'forbidden',
+      message: 'Re-authenticate with MFA before performing this action.',
+      details: { reason: 'aal2_required' },
+    });
+  });
+
+  it('a plain 403 forbidden still carries no details', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx());
+    mockCreate(async () => {
+      throw new ServiceError('forbidden', 'nope');
+    });
+    const res = await POST(buildRequest(validBody()));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'forbidden', message: 'nope' });
+  });
+});

@@ -14,7 +14,8 @@ import { checkRateLimit } from '@/lib/rate-limit';
  * Abuse posture: authenticated users only (a public beacon is a spam
  * funnel), 10 reports/user/hour fail-OPEN (losing a crash signal is worse
  * than an extra webhook post), 2KB body cap, fields truncated server-side.
- * Always returns 204 — the boundary never cares.
+ * Always returns 204 — the boundary never cares — also for a session that owes
+ * its code when its request context could not be built.
  *
  * Before the authenticator code too (docket S43a). The boundaries post here
  * from /signin/mfa, where an enrolled member's session is still aal1, and

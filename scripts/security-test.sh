@@ -2354,6 +2354,11 @@ WEB_TESTS=(
   # holds every route handler under src/app to the rule or to a reviewed list
   # (core's stepUpOwed truth table is in MANIFEST 4).
   src/lib/auth/api-context.step-up.test.ts
+  # A session that owes its authenticator code makes only the Data API calls the
+  # database's request function lets through, and no member-client call is
+  # reachable from a route that answers before the code, except the reviewed
+  # allowlist.
+  src/lib/auth/aal-gate-allowlist.guard.test.ts
   # The factor list is read before the organization's policy: a list that
   # cannot be read throws before any organization read.
   src/lib/auth/api-context.factor-list-order.test.ts

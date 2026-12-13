@@ -1,3 +1,4 @@
+// Re-pinned by feat/authenticator-code-prompt-on-database-refusals: an allowlisted route's session that owes its code gets no context (the 503 context_unavailable) when get_request_context gives no answer.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -248,6 +249,7 @@ function fieldFindings(web: Map<string, string>): string[] {
       'account_disabled',
       'auth_unavailable',
       'auth_unavailable',
+      'auth_unavailable',
       'organization_changed',
     ];
     if (JSON.stringify(sorted) !== JSON.stringify(expected)) {
@@ -352,12 +354,12 @@ describe('the null-context answer', () => {
       [
         'lib/auth/api-context.ts',
         `noteApiRefusal(req, 'account_disabled'); noteApiRefusal(req, 'auth_unavailable');
-         noteApiRefusal(req, 'auth_unavailable'); noteApiRefusal(req, 'organization_changed');
-         noteApiRefusal(req, cause);`,
+         noteApiRefusal(req, 'auth_unavailable'); noteApiRefusal(req, 'auth_unavailable');
+         noteApiRefusal(req, 'organization_changed'); noteApiRefusal(req, cause);`,
       ],
     ]);
     expect(fieldFindings(web)).toEqual([
-      'lib/auth/api-context.ts marks [(not a literal), account_disabled, auth_unavailable, auth_unavailable, organization_changed], reviewed [account_disabled, auth_unavailable, auth_unavailable, organization_changed]',
+      'lib/auth/api-context.ts marks [(not a literal), account_disabled, auth_unavailable, auth_unavailable, auth_unavailable, organization_changed], reviewed [account_disabled, auth_unavailable, auth_unavailable, auth_unavailable, organization_changed]',
     ]);
   });
 });

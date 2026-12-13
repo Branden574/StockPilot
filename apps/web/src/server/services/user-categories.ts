@@ -4,6 +4,7 @@ import { audit } from './audit';
 import { ServiceContext, ServiceError, assertPermission } from './context';
 import { LOOKUP_ROW_CEILING } from './lib/lookup-ceiling';
 import { fetchAllRows, PAGE_SIZE } from './lib/paginate';
+import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
 
 /**
  * Service for managing per-viewer category visibility grants.
@@ -214,6 +215,10 @@ export class UserCategoriesService {
       p_category_ids: categoryIds,
     });
     if (error) {
+      // A session that owes its authenticator code: the step-up refusal,
+      // before the 42501 arms below read it as a missing role.
+      const owesCode = aal2DatabaseRefusal(error);
+      if (owesCode) throw owesCode;
       if (error.code === 'P0002') {
         throw new ServiceError('not_found', 'User is not a member of this organization.');
       }
