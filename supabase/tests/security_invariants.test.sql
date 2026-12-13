@@ -4160,9 +4160,10 @@ select is(
 );
 revoke execute on function public.revoke_my_session(uuid) from anon;
 
--- INV-60. Seven actions start with the session check (0613): the first
--- statement of approve_order_request, approve_partial, complete_picking,
--- approve_return, receive_return, create_return_request and apply_level_delta,
+-- INV-60. Order, return and stock-level actions start with the session check
+-- (0613): the first statement of approve_order_request, approve_partial,
+-- complete_picking, complete_picking_with_racks, approve_return,
+-- receive_return, create_return_request and apply_level_delta,
 -- straight after the one begin of the body, is
 --   if not gate.session_meets_mfa() then raise exception ... 42501 ... aal2_required
 -- so a later restatement of any of them that drops or moves it fails here.
@@ -4180,10 +4181,10 @@ $b$)) = $b$  if not gate.session_meets_mfa() then
 $b$)::text, ', ' order by p.proname)
      from pg_proc p
     where p.pronamespace = 'public'::regnamespace
-      and p.proname in ('approve_order_request', 'approve_partial', 'complete_picking', 'approve_return',
-                        'receive_return', 'create_return_request', 'apply_level_delta')),
-  'apply_level_delta=true, approve_order_request=true, approve_partial=true, approve_return=true, complete_picking=true, create_return_request=true, receive_return=true',
-  'INV-60: the seven order, return and stock-level functions each start with the session check (42501, hint aal2_required)'
+      and p.proname in ('approve_order_request', 'approve_partial', 'complete_picking', 'complete_picking_with_racks',
+                        'approve_return', 'receive_return', 'create_return_request', 'apply_level_delta')),
+  'apply_level_delta=true, approve_order_request=true, approve_partial=true, approve_return=true, complete_picking=true, complete_picking_with_racks=true, create_return_request=true, receive_return=true',
+  'INV-60: the eight order, return and stock-level functions each start with the session check (42501, hint aal2_required)'
 );
 
 -- INV-60b. VACUITY + MUTATION CONTROL for INV-60: the same read on a body

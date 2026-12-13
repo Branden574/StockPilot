@@ -1504,7 +1504,7 @@ create function pg_temp.old_def(p_name text) returns text language sql stable as
      and regexp_replace(st, '^(\s*--[^\n]*\n)*\s*', '') ~* ('^create\s+(or\s+replace\s+)?function\s+public\.' || p_name || '\s*\(')
    order by m.version desc limit 1
 $$;
--- Re-pinned by 0613: pre_state also takes the session check 0613 adds first out of approve_partial (the body the preflight pins), and G4 names approve_partial among the drifted.
+-- Re-pinned by 0613: pre_state also takes the session check 0613 adds first out of approve_partial and complete_picking_with_racks (the bodies the preflight pins), and G4 names them among the drifted.
 -- The state before the migration: the eight bodies as the earlier migrations
 -- last wrote them, 0396's two trigger definitions, the two helpers gone.
 create function pg_temp.pre_state() returns text language sql stable as $f$
@@ -1525,6 +1525,7 @@ create or replace trigger trg_order_requests_zz_replacement_header
 drop function public._return_replacement_warehouse_gate(uuid, uuid);
 drop function public._replacement_line_parents(uuid[], boolean)$p$
          || E';\n' || replace(pg_get_functiondef('public.approve_partial(uuid)'::regprocedure), E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', '')
+         || E';\n' || replace(pg_get_functiondef('public.complete_picking_with_racks(uuid,jsonb)'::regprocedure), E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', '')
     from unnest(array['cancel_return_replacement', 'release_return_replacement_early', 'change_return_replacement',
                       'close_return_replacement_rest', 'cancel_return', '_return_exchange_on_cancel',
                       'tg_order_requests_replacement_header', 'tg_order_request_lines_replacement_guard']) n
@@ -1576,6 +1577,7 @@ select is(
   || 'public.cancel_return_replacement(uuid,integer,text,text) drifted, '
   || 'public.change_return_replacement(uuid,integer,jsonb,text,text,jsonb) drifted, '
   || 'public.close_return_replacement_rest(uuid,integer,text,text) drifted, '
+  || 'public.complete_picking_with_racks(uuid,jsonb) drifted, '
   || 'public.release_return_replacement_early(uuid,uuid,text) drifted, '
   || 'public.tg_order_request_lines_replacement_guard() drifted, public.tg_order_requests_replacement_header() drifted, '
   || 'trg_order_requests_zz_replacement_header drifted, trg_zz_order_request_lines_replacement_guard drifted',

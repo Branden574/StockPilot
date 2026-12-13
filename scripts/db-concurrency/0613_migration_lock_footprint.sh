@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 #
 # Lock footprint of migration 0613 (this script finds the file by its name,
-# *_seven_actions_need_the_authenticator_code.sql, not by its number). The
-# file runs a catalog preflight, restates seven PL/pgSQL functions
-# (approve_order_request, approve_partial, complete_picking, approve_return,
-# receive_return, create_return_request, apply_level_delta) with a
+# *_order_and_return_actions_need_the_authenticator_code.sql, not by its
+# number). The file runs a catalog preflight, restates eight PL/pgSQL functions
+# (approve_order_request, approve_partial, complete_picking,
+# complete_picking_with_racks, approve_return, receive_return,
+# create_return_request, apply_level_delta) with a
 # check added as the first statement, restates their grants, and runs a
 # catalog post-check. What it locks:
 #
-#   - One table, public.order_requests, ACCESS SHARE: three bodies
-#     (approve_order_request, approve_partial, complete_picking) declare
+#   - One table, public.order_requests, ACCESS SHARE: four bodies
+#     (approve_order_request, approve_partial, complete_picking,
+#     complete_picking_with_racks) declare
 #     public.order_requests%rowtype, and CREATE OR REPLACE of a PL/pgSQL
 #     function reads that table's row type when it checks the body. The
 #     prelude takes this lock NOWAIT, retried up to 40 times, before the first
@@ -23,7 +25,7 @@
 #
 # Checked:
 #
-#   0.  The stack is at the state before the file (the seven bodies as 0499,
+#   0.  The stack is at the state before the file (the eight bodies as 0499,
 #       0394 and 0373 left them), and the file has no transaction control of
 #       its own.
 #   1.  Run as one transaction, rolled back: after its preflight the file
@@ -43,13 +45,13 @@
 #       55P03 after its 40 attempts and applies nothing.
 #   4.  The preflight refuses a second run: with the file applied earlier in
 #       the same transaction, a second copy stops with 55000 (hint
-#       authenticator_code_preflight) naming the seven functions; nothing is
+#       authenticator_code_preflight) naming the eight functions; nothing is
 #       kept.
 #   5.  A file that fails applies nothing: while another open transaction
 #       has changed complete_picking and not committed (the row of the function
 #       is held), the file run as the push runs it waits in its CREATE OR
 #       REPLACE and
-#       ends with 55P03 at its lock_timeout; the seven bodies are unchanged.
+#       ends with 55P03 at its lock_timeout; the eight bodies are unchanged.
 #   6.  No session in checks 1-3 saw 55P03, 40001 or 40P01.
 #
 # Every migration session rolls back or fails; the stack is left as it was.
@@ -67,11 +69,11 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 # MIG may name a mutated copy of the file, to prove a check sees what it says.
 MIG="${MIG:-}"
 if [ -z "$MIG" ]; then
-  for f in "$REPO"/supabase/migrations/*_seven_actions_need_the_authenticator_code.sql; do [ -f "$f" ] && MIG="$f" && break; done
+  for f in "$REPO"/supabase/migrations/*_order_and_return_actions_need_the_authenticator_code.sql; do [ -f "$f" ] && MIG="$f" && break; done
 fi
 TMP="$(mktemp -d)"
 
-BEFORE_WANT='apply_level_delta=7fcd9e854bc09f27ce0b09dbbd05d852,approve_order_request=96e1b3bac997a88e9ac7e230d14f43af,approve_partial=155e9e7985033b6030248760261a6a9c,approve_return=edf25c49264c74d8597fa87d6260112b,complete_picking=5fa9ac1daa95f6d803287baf478c3f79,create_return_request=36596e93f472b0f831a6a43bb316a294,receive_return=c44f3942d4ae1028ed86e6ad305866d0'
+BEFORE_WANT='apply_level_delta=7fcd9e854bc09f27ce0b09dbbd05d852,approve_order_request=96e1b3bac997a88e9ac7e230d14f43af,approve_partial=155e9e7985033b6030248760261a6a9c,approve_return=edf25c49264c74d8597fa87d6260112b,complete_picking=5fa9ac1daa95f6d803287baf478c3f79,complete_picking_with_racks=e0c4f78444e5e07789b529574216826f,create_return_request=36596e93f472b0f831a6a43bb316a294,receive_return=c44f3942d4ae1028ed86e6ad305866d0'
 
 FAILS=0
 ok()   { printf 'ok     %s\n' "$*"; }
@@ -120,7 +122,7 @@ SQL
 bodies_state() {
   q "select string_agg(p.proname || '=' || md5(p.prosrc), ',' order by p.proname) from pg_proc p
       where p.pronamespace = 'public'::regnamespace
-        and p.proname in ('apply_level_delta', 'approve_order_request', 'approve_partial', 'approve_return', 'complete_picking', 'create_return_request', 'receive_return')"
+        and p.proname in ('apply_level_delta', 'approve_order_request', 'approve_partial', 'approve_return', 'complete_picking', 'complete_picking_with_racks', 'create_return_request', 'receive_return')"
 }
 
 # shellcheck disable=SC2329 # called from the EXIT trap below
@@ -134,9 +136,9 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 # ═══ 0. Preconditions ═════════════════════════════════════════════════════
-[ -n "$MIG" ] && [ -f "$MIG" ] || { echo "missing supabase/migrations/*_seven_actions_need_the_authenticator_code.sql"; exit 1; }
+[ -n "$MIG" ] && [ -f "$MIG" ] || { echo "missing supabase/migrations/*_order_and_return_actions_need_the_authenticator_code.sql"; exit 1; }
 if [ "$(bodies_state)" != "$BEFORE_WANT" ]; then
-  echo "needs the state before the file: the seven bodies as 0499, 0394 and 0373 left them; found $(bodies_state)"; exit 1
+  echo "needs the state before the file: the eight bodies as 0499, 0394 and 0373 left them; found $(bodies_state)"; exit 1
 fi
 if grep -qiE '^[[:space:]]*(begin|commit|rollback|start transaction)[[:space:]]*;' "$MIG"; then
   echo "the file has its own transaction control: this script wraps it in one"; exit 1
@@ -189,7 +191,7 @@ check "1: after the preflight, no table lock outside the catalogs" "$(grep '^pre
 check "1: at the end, exactly the one table lock (ACCESS SHARE on public.order_requests)" "$(grep '^tables=' "$TMP/alone.out")" "tables=public.order_requests:AccessShareLock"
 check "1: no object lock either at the end (no role, schema or function lock held to commit)" "$(grep '^objects=' "$TMP/alone.out")" "objects=none"
 below "2: the file runs fast" "$(grep '^ms=' "$TMP/alone.out" | cut -d= -f2)" 250
-check "2: rolled back: the seven bodies as before" "$(bodies_state)" "$BEFORE_WANT"
+check "2: rolled back: the eight bodies as before" "$(bodies_state)" "$BEFORE_WANT"
 
 # ═══ 3. No table at any point ═════════════════════════════════════════════
 echo "== 3. ACCESS EXCLUSIVE held on every table in public, ledger, auth and extensions that postgres may lock, but public.order_requests: the file, rolled back"
@@ -237,16 +239,16 @@ T1="$(now_ms)"
 wait "$PH"
 check "3b: held for 9 s the file ends with 55P03 (one)" "$(grep -c 'ERROR:  55P03' "$TMP/long.x55")" "1"
 below "3b: after about 40 attempts (over 1.5 s, under 8 s)" "$(( (T1 - T0) > 1500 && (T1 - T0) < 8000 ? 0 : 1 ))" 1
-check "3b: nothing kept (the seven bodies as before)" "$(bodies_state)" "$BEFORE_WANT"
+check "3b: nothing kept (the eight bodies as before)" "$(bodies_state)" "$BEFORE_WANT"
 
 # ═══ 4. The preflight refuses a second run ════════════════════════════════
 echo "== 4. a second run stops the file before it changes anything"
 { echo "begin;"; cat "$MIG"; cat "$MIG"; echo "select 'DONE';"; echo "rollback;"; } \
   | "${PSQL[@]}" -v VERBOSITY=verbose > "$TMP/second.x55" 2>&1
 if grep -q 'ERROR:  55000' "$TMP/second.x55" && grep -q 'HINT:  authenticator_code_preflight' "$TMP/second.x55" \
-   && grep -qF 'public.apply_level_delta(' "$TMP/second.x55" && grep -qF 'public.approve_order_request(' "$TMP/second.x55" && grep -qF 'public.approve_partial(' "$TMP/second.x55" && grep -qF 'public.approve_return(' "$TMP/second.x55" && grep -qF 'public.complete_picking(' "$TMP/second.x55" && grep -qF 'public.create_return_request(' "$TMP/second.x55" && grep -qF 'public.receive_return(' "$TMP/second.x55" && grep -qF 'drifted' "$TMP/second.x55" \
+   && grep -qF 'public.apply_level_delta(' "$TMP/second.x55" && grep -qF 'public.approve_order_request(' "$TMP/second.x55" && grep -qF 'public.approve_partial(' "$TMP/second.x55" && grep -qF 'public.approve_return(' "$TMP/second.x55" && grep -qF 'public.complete_picking(' "$TMP/second.x55" && grep -qF 'public.complete_picking_with_racks(' "$TMP/second.x55" && grep -qF 'public.create_return_request(' "$TMP/second.x55" && grep -qF 'public.receive_return(' "$TMP/second.x55" && grep -qF 'drifted' "$TMP/second.x55" \
    && ! grep -q '^DONE$' "$TMP/second.x55"; then
-  ok "4: 55000 authenticator_code_preflight naming the seven functions as drifted"
+  ok "4: 55000 authenticator_code_preflight naming the eight functions as drifted"
 else
   bad "4: $(grep -E 'ERROR|HINT' "$TMP/second.x55" | head -3 | tr '\n' ' ')"
 fi
@@ -266,7 +268,7 @@ wait_event 0613-fp-fn-holder PgSleep || bad "5: the holder never reached its pg_
 wait "$PH"
 check "5: the file's statement waited and ended with 55P03 (one)" "$(grep -c 'ERROR:  55P03' "$TMP/fn-file.x55")" "1"
 below "5: it gives up at its lock_timeout" "$(( $(sed -n 's/^T1|//p' "$TMP/fn-file.x55") - $(sed -n 's/^T0|//p' "$TMP/fn-file.x55") ))" 2000
-check "5: nothing kept (the seven bodies as before)" "$(bodies_state)" "$BEFORE_WANT"
+check "5: nothing kept (the eight bodies as before)" "$(bodies_state)" "$BEFORE_WANT"
 
 # ═══ 6. Never a lock timeout or a retryable error ═════════════════════════
 echo "== 6. no session in checks 1-3 saw 55P03, 40001 or 40P01"

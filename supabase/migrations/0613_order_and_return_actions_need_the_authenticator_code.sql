@@ -1,7 +1,8 @@
--- 0613_seven_actions_need_the_authenticator_code.sql
+-- 0613_order_and_return_actions_need_the_authenticator_code.sql
 --
 -- Approving an order (approve_order_request), approving it in part
--- (approve_partial), completing its picking (complete_picking), approving,
+-- (approve_partial), completing its picking (complete_picking, and
+-- complete_picking_with_racks when racks are chosen), approving,
 -- receiving and creating a return (approve_return, receive_return,
 -- create_return_request) and applying a stock level change
 -- (apply_level_delta) are refused for a session that has not met its
@@ -11,11 +12,11 @@
 --
 -- NUMBER. The number may change at stacking. No function body, comment or
 -- preflight carries it; the pgTAP file finds the statements the CLI recorded
--- by this migration's name (seven_actions_need_the_authenticator_code).
+-- by this migration's name (order_and_return_actions_need_the_authenticator_code).
 --
 -- ── WHAT THIS MIGRATION DOES ───────────────────────────────────────────────
 --   0. A catalog preflight stops with 55000 (hint authenticator_code_preflight),
---      naming what differs, before anything changes, unless each of the seven
+--      naming what differs, before anything changes, unless each of the eight
 --      functions is the body the previous migration left (md5 pinned below),
 --      has one overload only and the same posture (PL/pgSQL, SECURITY DEFINER,
 --      volatile, its search_path and settings, owner postgres, its EXECUTE
@@ -47,7 +48,7 @@
 --   4. reset lock_timeout, so the bound does not carry to a later file.
 --
 -- WHO CHANGES: a session that has a verified authenticator factor and has not
--- entered its code (an aal1 token) is refused for these seven calls. Every
+-- entered its code (an aal1 token) is refused for these eight calls. Every
 -- other call is unchanged: a session at aal2, an account with no verified
 -- factor, and a call with no account on the request.
 --
@@ -61,8 +62,8 @@
 --
 -- ── LOCKS ──────────────────────────────────────────────────────────────────
 -- One table, ACCESS SHARE, for a few milliseconds: public.order_requests.
--- Three of the seven bodies (approve_order_request, approve_partial,
--- complete_picking) declare a variable as public.order_requests%rowtype, and
+-- Four of the eight bodies (approve_order_request, approve_partial,
+-- complete_picking, complete_picking_with_racks) declare a variable as public.order_requests%rowtype, and
 -- CREATE OR REPLACE of a PL/pgSQL function reads that table's row type when
 -- it checks the body. ACCESS SHARE conflicts only with a schema change on the
 -- table (ACCESS EXCLUSIVE); order reads and writes do not wait for it. The
@@ -74,7 +75,7 @@
 -- so it cannot deadlock. After the 40th busy attempt the 55P03 is raised as it
 -- is and nothing is applied. No role, schema or function lock is held to
 -- commit. A call already running finishes on the text it started with.
--- Another open transaction that has changed one of the seven functions and
+-- Another open transaction that has changed one of the eight functions and
 -- not committed holds its catalog row: the replace of that function waits for
 -- it and, at lock_timeout (900ms), ends with 55P03 with nothing applied.
 -- scripts/db-concurrency/0613_migration_lock_footprint.sh checks each of
@@ -113,7 +114,9 @@ begin
         ('public.complete_picking(uuid)',
          '5fa9ac1daa95f6d803287baf478c3f79|true|v|search_path=public, extensions|plpgsql|postgres|{postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres}|0ce6e221c2dd6e0550c3977b1d1275de'),
         ('public.apply_level_delta(uuid,numeric,text)',
-         '7fcd9e854bc09f27ce0b09dbbd05d852|true|v|search_path=public|plpgsql|postgres|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}|627ae82e5211f10ca9e5ede9723cdfe8')
+         '7fcd9e854bc09f27ce0b09dbbd05d852|true|v|search_path=public|plpgsql|postgres|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}|627ae82e5211f10ca9e5ede9723cdfe8'),
+        ('public.complete_picking_with_racks(uuid,jsonb)',
+         'e0c4f78444e5e07789b529574216826f|true|v|search_path=public, extensions|plpgsql|postgres|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}|24d94847e7984ffb7095920886c720f0')
       ) v(sig, want)
       left join pg_proc p on p.oid = to_regprocedure(v.sig)
       left join pg_language l on l.oid = p.prolang
@@ -127,12 +130,12 @@ begin
 
   if (select count(*) from pg_proc p
        where p.pronamespace = 'public'::regnamespace
-         and p.proname in ('approve_order_request', 'approve_partial', 'approve_return', 'receive_return', 'create_return_request', 'complete_picking', 'apply_level_delta')) <> 7 then
-    v_bad := v_bad || ' one of the seven functions has another overload;';
+         and p.proname in ('approve_order_request', 'approve_partial', 'approve_return', 'receive_return', 'create_return_request', 'complete_picking', 'complete_picking_with_racks', 'apply_level_delta')) <> 8 then
+    v_bad := v_bad || ' one of the eight functions has another overload;';
   end if;
 
   -- The helper the new first statement calls: the 0571 body and ACL, callable
-  -- by the owner of the seven functions (they run as it).
+  -- by the owner of the eight functions (they run as it).
   if to_regprocedure('gate.session_meets_mfa()') is null then
     v_bad := v_bad || ' gate.session_meets_mfa() missing;';
   else
@@ -158,7 +161,7 @@ $code_pre$;
 -- A busy table fails the attempt at once; the rollback of the attempt releases
 -- what it took and the next attempt starts after 50 to 150 ms holding no
 -- table lock. After the 40th busy attempt the 55P03 is raised as it is.
-do $lock_seven$
+do $lock_actions$
 declare
   v_try integer := 0;
 begin
@@ -174,7 +177,7 @@ begin
     end;
     perform pg_sleep(0.05 + random() * 0.1);
   end loop;
-end $lock_seven$;
+end $lock_actions$;
 
 -- ═══ 1. approve_order_request: 0499's body, the block first ═══════════════
 -- md5(prosrc) 96e1b3bac997a88e9ac7e230d14f43af -> 44afdfe7c3952a7eea4a9bf39a90a203.
@@ -1044,7 +1047,250 @@ $function$;
 revoke all on function public.apply_level_delta(uuid, numeric, text) from public, anon;
 grant execute on function public.apply_level_delta(uuid, numeric, text) to authenticated, service_role;
 
--- ═══ 8. Post-check: nothing kept unless exactly the intended change is there ═
+-- ═══ 8. complete_picking_with_racks: 0499's body, the block first ════════
+-- md5(prosrc) e0c4f78444e5e07789b529574216826f -> e451f778cfba5b929daec7e59dd92488.
+CREATE OR REPLACE FUNCTION public.complete_picking_with_racks(p_order_id uuid, p_racks jsonb)
+ RETURNS order_requests
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+declare
+  v_req            public.order_requests%rowtype;
+  v_line           record;
+  v_user           uuid := auth.uid();
+  v_all_null       boolean;
+  v_owed           numeric(14,4);
+  v_batch          numeric(14,4);
+  v_other_reserved numeric(14,4);
+  v_available      numeric(14,4);
+  v_reason         text;
+  -- Ledger rows that are NOT this call's: everything that already matched the
+  -- probe before the first draw, plus every row this call has since claimed.
+  v_seen_ids       uuid[];
+  v_item_ids       uuid[];
+  -- The rows this call created, captured one at a time. Only these get stamped.
+  v_mv_ids         uuid[] := '{}'::uuid[];
+  v_new_ids        uuid[];
+  v_racks          jsonb;  -- pick-rack
+  v_pick           text;  -- pick-rack
+  v_pick_prev      text;  -- pick-rack
+  v_local_prev     text;  -- pick-local
+begin
+  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+  if v_user is null then
+    raise exception 'unauthenticated' using errcode = '42501';
+  end if;
+
+  -- S88: the order is looked up first in the organizations the caller is
+  -- an active member of (is_org_member, the rule that reads orders). An
+  -- order outside them gets the answer an id that does not exist gets,
+  -- with nothing locked; the status and permission checks below come
+  -- after this one.
+  if not exists (
+    select 1
+      from public.order_requests o
+     where o.id = p_order_id
+       and public.is_org_member(o.organization_id)
+  ) then
+    raise exception 'order_request_not_found' using errcode = 'P0002';
+  end if;
+  select * into v_req from public.order_requests where id = p_order_id for update;
+  if not found then
+    raise exception 'order_request_not_found' using errcode = 'P0002';
+  end if;
+  if not public.user_can_access_inventory(v_user, v_req.warehouse_id, null, 'write') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if not public.has_org_role(v_req.organization_id, 'manager')
+     and v_req.assigned_picker_id is not null
+     and v_req.assigned_picker_id <> v_user then
+    raise exception 'not_assigned_picker' using errcode = '42501';
+  end if;
+  if v_req.status not in ('pick_slip_generated', 'picking_in_progress') then
+    raise exception 'invalid_status_transition'
+      using errcode = 'P0001', detail = v_req.status;
+  end if;
+  -- pick-rack: the racks the picker chose, read as a whole before anything moves.
+  v_racks := public._pick_racks_parse(p_order_id, p_racks);  -- pick-rack
+
+  -- The words a human reads. Mirrors formatOrderNumber() exactly: 'SO-' plus
+  -- the number zero-padded to AT LEAST six. greatest(6, length(...)) is what
+  -- makes it padStart() and not truncation — `lpad(n, 6, '0')` would cut
+  -- order 1,000,000 down to SO-100000, the label order 100,000 already owns,
+  -- in a ledger that cannot be corrected afterwards. A null or non-positive
+  -- number gets no label at all and falls back to the pre-0306 text, so the
+  -- row stays traceable rather than being labelled 'SO-'.
+  v_reason := case
+    when coalesce(v_req.order_number, 0) > 0
+      then 'Order pick (SO-'
+           || lpad(v_req.order_number::text,
+                   greatest(6, length(v_req.order_number::text)),
+                   '0')
+           || ')'
+    else 'Order pick (order_request ' || p_order_id::text || ')'
+  end;
+
+  select bool_and(quantity_picked is null)
+    into v_all_null
+    from public.order_request_lines
+    where order_request_id = p_order_id;
+  v_all_null := coalesce(v_all_null, true);
+
+  -- Every ledger row for this order's items that ALREADY answers to the probe
+  -- below. None of them were written by this call — the transaction may have
+  -- written a manual transfer for one of these items a statement ago, and it
+  -- carries this same transaction timestamp — so they are remembered by id and
+  -- excluded. The item ids are materialised into an array first because a
+  -- `in (select …)` semi-join costs the planner the (organization_id,
+  -- created_at) index and turns a bounded lookup into a seq scan of the whole
+  -- ledger; with the array it is an index cond on org + this transaction's
+  -- timestamp, which normally matches nothing at all.
+  select coalesce(array_agg(item_id), '{}'::uuid[])
+    into v_item_ids
+    from public.order_request_lines
+   where order_request_id = p_order_id;
+
+  select coalesce(array_agg(m.id), '{}'::uuid[])
+    into v_seen_ids
+    from public.stock_movements m
+   where m.organization_id = v_req.organization_id
+     and m.created_at      = now()
+     and m.item_id         = any(v_item_ids);
+
+  -- same-item: the order's items are locked here, all at once and in item id order (the order the loop below
+  -- same-item: locked them in as it read them), and the loop no longer locks. A loop that locks as it reads
+  -- same-item: skipped a line whose item an earlier line of this pick had already drawn, once that line was
+  -- same-item: read past the loop's first ten rows: nothing was drawn for it, the line was left as it was,
+  -- same-item: and the order still completed.
+  perform 1 from public.inventory_items ii where ii.id = any(v_item_ids) order by ii.id for update;  -- same-item
+  for v_line in
+    select l.id                  as line_id,
+           l.item_id             as item_id,
+           l.quantity_picked     as picked,
+           l.quantity_requested  as requested,
+           l.quantity_fulfilled  as fulfilled,
+           ii.quantity_on_hand   as on_hand
+    from public.order_request_lines l
+    join public.inventory_items ii on ii.id = l.item_id
+    where l.order_request_id = p_order_id
+    order by l.item_id
+      -- same-item: then by line id, so two lines of one item are read in a fixed order and a shortfall falls on the later one
+      , l.id  -- same-item
+  loop
+    v_owed := greatest(coalesce(v_line.requested, 0) - coalesce(v_line.fulfilled, 0), 0);
+
+    if v_all_null then
+      -- One-click: stage what's actually available so a short order backorders
+      -- the remainder instead of crashing adjust_stock. available = on_hand net
+      -- of OTHER orders' active holds (this order's own reservation is its to
+      -- draw). Explicit per-line picks (else branch) trust the keyed qty.
+      select coalesce(sum(quantity), 0) into v_other_reserved
+        from public.stock_reservations
+        where item_id = v_line.item_id
+          and released_at is null
+          -- 0365: IS DISTINCT FROM. A rental's hold has order_request_id
+          -- NULL, and `NULL <> p_order_id` is NULL, so every rental hold fell
+          -- out of this sum and a one-click pick could take units reserved
+          -- for a rental that is out with a borrower.
+          and order_request_id is distinct from p_order_id;
+      v_available := greatest(0, coalesce(v_line.on_hand, 0) - v_other_reserved);
+      -- same-item: on_hand above is the item's as the loop opened, before this pick drew anything. Re-read it
+      -- same-item: (under the lock taken before the loop) so a second line of an item sees what the first
+      -- same-item: took, and never takes units other orders hold.
+      v_available := greatest(0, coalesce((select ii.quantity_on_hand from public.inventory_items ii where ii.id = v_line.item_id), 0) - v_other_reserved);  -- same-item
+      -- pick-local: since 0496 a pick draws only live places in the order's warehouse or at organization
+      -- pick-local: level, so one-click also takes at most what live places there hold and the rest is
+      -- pick-local: backordered, as when on hand is short. Staging there is counted, so stock waiting in
+      -- pick-local: Staging still stops the pick with its put-away sentence, as before 0496.
+      v_available := least(v_available, (select coalesce(sum(s.quantity), 0) from public.item_stock_levels s join public.locations l on l.id = s.location_id where s.item_id = v_line.item_id and s.quantity > 0 and (l.warehouse_id is null or l.warehouse_id = v_req.warehouse_id) and l.deleted_at is null));  -- pick-local
+      v_batch := least(v_owed, v_available);
+    else
+      v_batch := least(coalesce(v_line.picked, 0), v_owed);
+    end if;
+    -- pick-rack: this line's racks, checked against its batch and its holdings (locked by location id).
+    v_pick := public._pick_racks_flag(v_req.organization_id, v_req.warehouse_id, v_line.line_id, v_line.item_id, v_batch, v_racks -> v_line.line_id::text);  -- pick-rack
+
+    if v_batch > 0 then
+      if v_pick is not null then v_pick_prev := current_setting('stockpilot.pick_from', true); perform set_config('stockpilot.pick_from', v_pick, true); end if;  -- pick-rack
+      v_local_prev := current_setting('stockpilot.pick_local', true); perform set_config('stockpilot.pick_local', pg_current_xact_id()::text || '/' || v_line.item_id::text || '/' || v_req.warehouse_id::text, true);  -- pick-local
+      perform public.adjust_stock(
+        v_line.item_id,
+        -v_batch,
+        'transfer',
+        null,
+        v_reason,
+        null
+      );
+      if v_pick is not null then perform set_config('stockpilot.pick_from', coalesce(v_pick_prev, ''), true); end if;  -- pick-rack
+      perform set_config('stockpilot.pick_local', coalesce(v_local_prev, ''), true);  -- pick-local
+
+      -- Capture the ledger row that call just inserted, BY ID. Every column
+      -- tested here is a property adjust_stock gives the row it writes (this
+      -- item, this transaction's timestamp, 'transfer', auth.uid(), no
+      -- reference yet), so the probe can never miss our own row; v_seen_ids is
+      -- what turns it from "rows that look like mine" into "the row that was
+      -- not there a moment ago".
+      select coalesce(array_agg(m.id), '{}'::uuid[])
+        into v_new_ids
+        from public.stock_movements m
+       where m.organization_id = v_req.organization_id
+         and m.item_id         = v_line.item_id
+         and m.created_at      = now()
+         and m.movement_type   = 'transfer'
+         and m.user_id         = v_user
+         and m.reference_type is null
+         and not (m.id = any(v_seen_ids));
+
+      v_seen_ids := v_seen_ids || v_new_ids;
+      -- Exactly one new row is the only outcome that identifies OUR row.
+      -- Anything else leaves this line unstamped rather than guessing — see
+      -- the header.
+      if coalesce(array_length(v_new_ids, 1), 0) = 1 then
+        v_mv_ids := v_mv_ids || v_new_ids;
+      end if;
+    end if;
+
+    update public.order_request_lines
+      set quantity_picked = v_batch
+      where id = v_line.line_id;
+  end loop;
+
+  -- Stamp the machine link on exactly the rows captured above, BY ID — the one
+  -- predicate that cannot reach a row this call did not write. An empty array
+  -- (nothing drawn, or a probe that could not identify its row) matches
+  -- nothing. See the header for why this is an UPDATE rather than an
+  -- adjust_stock argument.
+  update public.stock_movements
+     set reference_type = 'order_request',
+         reference_id   = p_order_id
+   where id = any(v_mv_ids)
+     and organization_id = v_req.organization_id;
+
+  update public.stock_reservations
+    set released_at = now()
+    where order_request_id = p_order_id
+      and released_at is null;
+
+  update public.order_requests
+    set status               = 'picking_complete',
+        picking_completed_at = now(),
+        picking_completed_by = v_user,
+        assigned_picker_id   = coalesce(assigned_picker_id, v_user)
+    where id = p_order_id;
+
+  select * into v_req from public.order_requests where id = p_order_id;
+  return v_req;
+end;
+$function$;
+
+revoke all on function public.complete_picking_with_racks(uuid, jsonb) from public, anon;
+grant execute on function public.complete_picking_with_racks(uuid, jsonb) to authenticated, service_role;
+
+-- ═══ 9. Post-check: nothing kept unless exactly the intended change is there ═
 do $code_post$
 declare
   v_bad   text := '';
@@ -1076,7 +1322,9 @@ begin
         ('public.complete_picking(uuid)',
          '5fa9ac1daa95f6d803287baf478c3f79', '3f70b04d8f684de1c162f7db2caf4ec3', '3f70b04d8f684de1c162f7db2caf4ec3|true|v|search_path=public, extensions|plpgsql|postgres|{postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres}|0ce6e221c2dd6e0550c3977b1d1275de'),
         ('public.apply_level_delta(uuid,numeric,text)',
-         '7fcd9e854bc09f27ce0b09dbbd05d852', '0619a26c2255c3ccf69bcab3162e9364', '0619a26c2255c3ccf69bcab3162e9364|true|v|search_path=public|plpgsql|postgres|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}|627ae82e5211f10ca9e5ede9723cdfe8')
+         '7fcd9e854bc09f27ce0b09dbbd05d852', '0619a26c2255c3ccf69bcab3162e9364', '0619a26c2255c3ccf69bcab3162e9364|true|v|search_path=public|plpgsql|postgres|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}|627ae82e5211f10ca9e5ede9723cdfe8'),
+        ('public.complete_picking_with_racks(uuid,jsonb)',
+         'e0c4f78444e5e07789b529574216826f', 'e451f778cfba5b929daec7e59dd92488', 'e451f778cfba5b929daec7e59dd92488|true|v|search_path=public, extensions|plpgsql|postgres|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}|24d94847e7984ffb7095920886c720f0')
       ) v(sig, old_md5, new_md5, want)
       left join pg_proc p on p.oid = to_regprocedure(v.sig)
       left join pg_language l on l.oid = p.prolang
@@ -1101,8 +1349,8 @@ begin
 
   if (select count(*) from pg_proc p
        where p.pronamespace = 'public'::regnamespace
-         and p.proname in ('approve_order_request', 'approve_partial', 'approve_return', 'receive_return', 'create_return_request', 'complete_picking', 'apply_level_delta')) <> 7 then
-    v_bad := v_bad || ' one of the seven functions has another overload;';
+         and p.proname in ('approve_order_request', 'approve_partial', 'approve_return', 'receive_return', 'create_return_request', 'complete_picking', 'complete_picking_with_racks', 'apply_level_delta')) <> 8 then
+    v_bad := v_bad || ' one of the eight functions has another overload;';
   end if;
 
   if v_bad <> '' then

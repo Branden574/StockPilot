@@ -305,11 +305,11 @@ select is(
   '9c3301fedd607398dccc72c7b4cfe371',
   'P1: the engine minus its pick-rack lines (and 0496''s pick-local lines) IS the 0373 body (md5 9c3301fe): with no flag every draw is unchanged');
 -- Re-pinned by 0499 (S88): the S88 lookup block 0499 adds is removed first.
--- Re-pinned by 0613: complete_picking has the session check 0613 adds first taken out before the rest.
+-- Re-pinned by 0613: complete_picking and complete_picking_with_racks have the session check 0613 adds first taken out before the rest.
 -- Re-pinned by 0497: both bodies are first taken back to 0496's (the lines
 -- tagged -- same-item removed and the loop's for update of ii put back; 0497 P1).
 select is(
-  (select md5(regexp_replace(replace(regexp_replace(regexp_replace(p.prosrc, '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), '\n[^\n]*-- (pick-rack|pick-local)[^\n]*', '', 'g')) from pg_proc p
+  (select md5(regexp_replace(replace(regexp_replace(regexp_replace(replace(p.prosrc, E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', ''), '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), '\n[^\n]*-- (pick-rack|pick-local)[^\n]*', '', 'g')) from pg_proc p
     where p.oid = 'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure)
   || '|' || (select md5(regexp_replace(replace(regexp_replace(regexp_replace(replace(p.prosrc, E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', ''), '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), '\n[^\n]*-- pick-local[^\n]*', '', 'g')) from pg_proc p
               where p.oid = 'public.complete_picking(uuid)'::regprocedure),

@@ -2554,11 +2554,11 @@ actually fire.
   `scripts/db-concurrency/0589_migration_lock_footprint.sh` to
   `scripts/db-concurrency/0594_migration_lock_footprint.sh`.
 
-### INV-C34 — seven order, return and stock-level actions need the authenticator code
+### INV-C34 — order, return and stock-level actions need the authenticator code
 
 - **Invariant**: `approve_order_request`, `approve_partial`,
-  `complete_picking`, `approve_return`, `receive_return`,
-  `create_return_request` and `apply_level_delta` start with
+  `complete_picking`, `complete_picking_with_racks`, `approve_return`,
+  `receive_return`, `create_return_request` and `apply_level_delta` start with
   `if not gate.session_meets_mfa() then raise exception 'Enter your
   authenticator code to continue.' using errcode = '42501', hint =
   'aal2_required'; end if;`. A session whose account has a verified factor
@@ -2579,7 +2579,7 @@ actually fire.
   new body, equals its old body once the check is taken out, and starts with
   the check).
 - **Tested at**:
-  [`0613_seven_actions_need_the_authenticator_code.test.sql`](../../supabase/tests/0613_seven_actions_need_the_authenticator_code.test.sql)
+  [`0613_order_and_return_actions_need_the_authenticator_code.test.sql`](../../supabase/tests/0613_order_and_return_actions_need_the_authenticator_code.test.sql)
   (behaviour for each kind of session, mutation controls, structure, the
   preflight and post-check replayed from the recorded statements) and
   `security_invariants.test.sql` INV-60 and INV-60b; lock footprint in
