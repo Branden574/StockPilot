@@ -1873,10 +1873,11 @@ const MUTATIONS: Mutation[] = [
       'app/api/v1/maintenance-requests/[id]/draft-opened/route.ts#POST',
     ],
   },
+  // Re-pinned by 0576
   {
     file: 'server/services/order-attachments.ts',
     anchor: 'async add(input: {',
-    remove: SERVICE_GATE,
+    remove: "assertPermission(this.ctx, 'orders:approve');",
     expect: [
       'server/services/order-attachments.ts#OrderAttachmentsService.add',
       'server/actions/order-attachments.ts#addOrderAttachmentAction',
@@ -1886,7 +1887,7 @@ const MUTATIONS: Mutation[] = [
   {
     file: 'server/services/order-attachments.ts',
     anchor: 'async remove(attachmentId: string)',
-    remove: SERVICE_GATE,
+    remove: "assertPermission(this.ctx, 'orders:approve');",
     expect: [
       'server/services/order-attachments.ts#OrderAttachmentsService.remove',
       'server/actions/order-attachments.ts#deleteOrderAttachmentAction',

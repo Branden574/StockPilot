@@ -1001,7 +1001,8 @@ select is(
   -- asks warehouse_in_org(warehouse_id, organization_id) (0423 E-section); every other term
   -- and policy is unchanged, and nothing proven here reads it.
   -- Re-pinned by 0547 (docket S3): schedule_events insert, update and delete also ask schedule:manage and the Schedule module, and insert and update the kit's organization.
-  'order_requests + schedule_events policies|867802bba1ff578e3796a61b32c251d5|8',
+  -- Re-pinned by 0576: schedule_events update and delete ask the warehouse write term in place of the creator-or-manager term.
+  'order_requests + schedule_events policies|d6e4cc733a93102fac9ba25a5500f750|8',
   'Z2: ledger.*, the 0380 report functions, the 0381 photo functions and policies, the 0382 book functions, and the order_requests and schedule_events policies are the ones F2-4 was proven against (schedule_events as 0384 left them)');
 select ok(
   (select bool_and(has_column_privilege('authenticated', 'public.schedule_events', c, 'UPDATE'))

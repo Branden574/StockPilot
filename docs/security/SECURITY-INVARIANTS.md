@@ -2355,6 +2355,32 @@ actually fire.
   controls); lock footprint in
   `scripts/db-concurrency/0572_migration_lock_footprint.sh`.
 
+### INV-C27 — an order's attachments and a calendar event are written by the members the app lets write them
+
+- **Invariant**: an `order_request_attachments` row is added or removed, and
+  a file of the `order-attachments` bucket is added, changed or removed, only
+  by a member who holds `orders:approve` while the Orders module is on and
+  who may write in the order's warehouse (`user_can_access_warehouse(...,
+  'write')`); a new row or file also needs the order out for delivery or
+  completed, and a file name is exactly `{organization}/{order}/{file}`. The
+  bucket asks it through `order_attachment_object_writable`, `SECURITY
+  DEFINER` with an empty search path and executable by neither `anon` nor
+  PUBLIC. A `schedule_events` update or delete asks `schedule:manage` and the
+  Schedule module, and, when the event names a warehouse, write access to it
+  (an update asks it of the new row as well). Reads, the other rules, every
+  table privilege and every trigger are unchanged.
+- **Why it matters**: the web and the phone write these through the member's
+  own token, so the database has to hold the same rule the app asks; a rank
+  name no longer stands in for the permission that was granted or taken away.
+- **Enforced by**: migration 0576 (the four table policies restated whole, the
+  three bucket policies and the helper), behind a preflight, a lock prelude
+  and a post-check.
+- **Tested at**:
+  [`0576_order_attachment_and_calendar_rules.test.sql`](../../supabase/tests/0576_order_attachment_and_calendar_rules.test.sql)
+  and `security_invariants.test.sql` INV-56 and INV-56b (with planted
+  controls); lock footprint in
+  `scripts/db-concurrency/0576_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
@@ -3209,9 +3235,9 @@ checked.
   reads code only, and `user_can_see_item_category` is no longer one of the
   functions it judges.
 - **A high-assurance baseline is implemented and covered by executable
-  invariants**: 64 class-wide assertions in
-  `supabase/tests/security_invariants.test.sql`, plus the 195 other pgTAP
-  files and the 510 vitest files on the manifests of
+  invariants**: 66 class-wide assertions in
+  `supabase/tests/security_invariants.test.sql`, plus the 196 other pgTAP
+  files and the 512 vitest files on the manifests of
   `scripts/security-test.sh`, gated together as `pnpm security:test` and
   wired into CI.
 - **Two risks are accepted and tracked**, not closed (section 7), each with a

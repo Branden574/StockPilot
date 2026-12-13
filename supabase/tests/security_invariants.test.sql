@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(91);
+select plan(93);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3971,6 +3971,54 @@ select is(
   'INV-55b control: a planted EXECUTE grant on a recorder and a recorder without its catch are each seen'
 );
 revoke execute on function public.tg_record_factor_change() from authenticated;
+
+-- INV-56. An order's attachment rows and stored files are written by members
+-- who hold orders:approve with the Orders module on and write access to the
+-- order's warehouse (the helper answers it for the bucket); a calendar event is
+-- changed or removed by members who hold schedule:manage with the Schedule
+-- module on, when it has no warehouse or one they may write in.
+select is(
+  (select string_agg(x, ',' order by x) from (
+     select 'att:' || policyname || ':' || (
+              (coalesce(qual, '') || coalesce(with_check, '')) like '%rls_orgs_with_permission(''orders:approve''::text)%'
+              and (coalesce(qual, '') || coalesce(with_check, '')) like '%rls_orgs_with_module(''orders''::text)%'
+              and (coalesce(qual, '') || coalesce(with_check, '')) like '%user_can_access_warehouse(( SELECT auth.uid() AS uid), o.warehouse_id, ''write''::text)%')::text as x
+       from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments' and cmd in ('INSERT', 'DELETE')
+     union all
+     select 'bucket:' || policyname || ':' || ((coalesce(qual, '') || coalesce(with_check, '')) like '%order_attachment_object_writable(name,%')::text
+       from pg_policies where schemaname = 'storage' and tablename = 'objects'
+        and policyname in ('order-attachments manager write', 'order-attachments manager update', 'order-attachments manager delete')
+     union all
+     select 'ev:' || policyname || ':' || (
+              (coalesce(qual, '') like '%user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)%')
+              and (coalesce(qual, '') like '%has_permission(schedule_events.organization_id, ''schedule:manage''::text)%')
+              and (coalesce(qual, '') not like '%has_org_role%'))::text
+       from pg_policies where schemaname = 'public' and tablename = 'schedule_events' and cmd in ('UPDATE', 'DELETE')
+     union all
+     select 'fn:' || p.proname || ':' || p.prosecdef::text || ':' || coalesce(array_to_string(p.proconfig, ','), '-') || ':'
+            || has_function_privilege('anon', p.oid, 'execute')::text || ':'
+            || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
+       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'order_attachment_object_writable'
+   ) q),
+  'att:order_request_attachments manager delete:true,att:order_request_attachments manager insert:true,'
+  'bucket:order-attachments manager delete:true,bucket:order-attachments manager update:true,bucket:order-attachments manager write:true,'
+  'ev:schedule_events_delete:true,ev:schedule_events_update:true,'
+  'fn:order_attachment_object_writable:true:search_path="":false:false',
+  'INV-56: the attachment insert and delete policies, the bucket write, update and delete policies and the event update and delete policies carry the orders:approve, module, warehouse-write and schedule:manage terms; the file helper is SECURITY DEFINER, search_path empty, executable by neither anon nor PUBLIC'
+);
+
+-- INV-56b. VACUITY + MUTATION CONTROL for INV-56: a bucket rule without the
+-- helper and an event rule with the role term back are each seen by the same reads.
+alter policy "order_request_attachments manager insert" on public.order_request_attachments with check (true);
+alter policy schedule_events_delete on public.schedule_events using (public.has_org_role(organization_id, 'manager'));
+select is(
+  (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments'
+     and policyname = 'order_request_attachments manager insert' and coalesce(with_check, '') like '%rls_orgs_with_permission(''orders:approve''::text)%')
+  || '|' || (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'schedule_events'
+     and policyname = 'schedule_events_delete' and coalesce(qual, '') like '%user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)%'),
+  '0|0',
+  'INV-56b control: an attachment insert rule without the permission term and an event delete rule without the warehouse term are each seen'
+);
 
 select * from finish();
 rollback;

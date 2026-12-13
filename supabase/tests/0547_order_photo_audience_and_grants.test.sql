@@ -235,6 +235,111 @@ create function pg_temp.ev_phone() returns text language sql as $$
                       false, 'Dock 2', 'e5547000-0000-4000-8000-0000000000d1', 'Sample School') returning 1) select count(*)::text from i$q$
 $$;
 
+create function pg_temp.mig(p_tag text) returns text language sql stable as $$
+  select coalesce(string_agg(st, E';\n'), '')
+    from supabase_migrations.schema_migrations m, unnest(m.statements) st
+   where m.version = '0547' and position(p_tag in st) > 0
+$$;
+-- The table locks this backend holds above ROW EXCLUSIVE in the public,
+-- auth, storage and realtime schemas after p_sql, ALWAYS undone.
+create function pg_temp.locks_after(p_sql text) returns text language plpgsql as $$
+declare v text;
+begin
+  begin
+    if p_sql is not null then
+      execute p_sql;
+    end if;
+    select coalesce(string_agg(n.nspname || '.' || c.relname || '=' || l.mode, ', ' order by n.nspname, c.relname, l.mode), 'none') into v
+      from pg_locks l join pg_class c on c.oid = l.relation join pg_namespace n on n.oid = c.relnamespace
+     where l.pid = pg_backend_pid() and l.locktype = 'relation' and l.granted
+       and c.relkind in ('r', 'p')
+       and n.nspname in ('public', 'auth', 'storage', 'realtime')
+       and l.mode in ('ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock', 'ShareLock', 'ShareUpdateExclusiveLock');
+    raise exception using errcode = 'XX547', message = 'undo';
+  exception when sqlstate 'XX547' then
+    null;
+  end;
+  return v;
+end $$;
+select is(
+  pg_temp.locks_after(null) || ' / ' || pg_temp.locks_after(pg_temp.mig('$lock547$')),
+  'none / auth.audit_log_entries=AccessExclusiveLock, auth.flow_state=AccessExclusiveLock, auth.identities=AccessExclusiveLock, '
+  'auth.instances=AccessExclusiveLock, auth.mfa_amr_claims=AccessExclusiveLock, auth.mfa_challenges=AccessExclusiveLock, '
+  'auth.mfa_factors=AccessExclusiveLock, auth.oauth_clients=AccessExclusiveLock, auth.one_time_tokens=AccessExclusiveLock, '
+  'auth.refresh_tokens=AccessExclusiveLock, auth.saml_providers=AccessExclusiveLock, auth.saml_relay_states=AccessExclusiveLock, '
+  'auth.sessions=AccessExclusiveLock, auth.sso_domains=AccessExclusiveLock, auth.sso_providers=AccessExclusiveLock, '
+  'auth.users=AccessExclusiveLock, public.order_request_attachments=AccessExclusiveLock, public.schedule_events=AccessExclusiveLock, '
+  'realtime.messages=AccessExclusiveLock, realtime.subscription=AccessExclusiveLock, storage.buckets=AccessExclusiveLock, '
+  'storage.buckets_analytics=AccessExclusiveLock, storage.objects=AccessExclusiveLock, '
+  'storage.s3_multipart_uploads=AccessExclusiveLock, storage.s3_multipart_uploads_parts=AccessExclusiveLock',
+  'R8: the lock prelude takes ACCESS EXCLUSIVE on the two public tables, storage.objects and the tables supautils.policy_grants lists for the role (the policy statements take them), and no other table lock above ACCESS SHARE');
+-- Re-pinned by 0576: this file proves the rules 0547 left, so they are put back here (the later rules are proven in 0576's file).
+alter policy "order_request_attachments manager insert" on public.order_request_attachments
+  with check (
+    public.has_org_role(organization_id, 'manager')
+    and exists (select 1 from public.order_requests o
+      where o.id = order_request_attachments.order_request_id and o.organization_id = order_request_attachments.organization_id
+        and o.status in ('staged_for_pickup', 'staged_for_delivery', 'in_transit', 'signature_requested', 'completed'))
+    and split_part(storage_path, '/', 1) = organization_id::text
+    and storage_path = organization_id::text || '/' || order_request_id::text || '/' || split_part(storage_path, '/', 3)
+    and split_part(storage_path, '/', 3) ~ '^[A-Za-z0-9_-]{1,120}(\.[A-Za-z0-9]{1,10}){1,3}$'
+    and exists (select 1 from storage.objects so
+       where so.bucket_id = 'order-attachments' and so.name = order_request_attachments.storage_path
+         and public.order_attachment_object_readable(so.name, coalesce(so.owner_id, so.owner::text)))
+    and (uploaded_by is null or uploaded_by = (select auth.uid())));
+alter policy "order_request_attachments manager delete" on public.order_request_attachments
+  using (public.has_org_role(organization_id, 'manager')
+    and (kind <> 'signature' or uploaded_by = (select auth.uid()) or public.order_signature_photo_reader(order_request_id)));
+alter policy schedule_events_update on public.schedule_events
+  using ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member)
+      AND ((created_by = auth.uid()) OR ( SELECT public.has_org_role(schedule_events.organization_id, 'manager'::text) AS has_org_role)))
+    AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission)
+    AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled))
+  with check ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member)
+      AND ((created_by = auth.uid()) OR ( SELECT public.has_org_role(schedule_events.organization_id, 'manager'::text) AS has_org_role))
+      AND ( SELECT public.warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id) AS warehouse_in_org)
+      AND ( SELECT public.warehouse_in_org(schedule_events.bundle_warehouse_id, schedule_events.organization_id) AS warehouse_in_org)
+      AND ( SELECT public.order_request_in_org(schedule_events.order_request_id, schedule_events.organization_id) AS order_request_in_org))
+    AND ( SELECT public.bundle_in_org(schedule_events.bundle_id, schedule_events.organization_id) AS bundle_in_org)
+    AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission)
+    AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled));
+alter policy schedule_events_delete on public.schedule_events
+  using ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member)
+      AND ((created_by = auth.uid()) OR ( SELECT public.has_org_role(schedule_events.organization_id, 'manager'::text) AS has_org_role)))
+    AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission)
+    AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled));
+comment on policy "order_request_attachments manager insert" on public.order_request_attachments is
+  'A manager adds an attachment to an order of the same organization in a delivery or completed status; '
+  'its path is exactly {organization}/{order}/{file} with the web''s file-name rule, the stored '
+  'file is in the bucket and readable to the caller under order_attachment_object_readable, and uploaded_by is the '
+  'caller or empty (S3).';
+comment on policy "order_request_attachments manager delete" on public.order_request_attachments is
+  'A manager removes an attachment of their organization; a Wet signature photo only '
+  'when they added it or order_signature_photo_reader says yes (S3).';
+comment on policy schedule_events_update on public.schedule_events is
+  'The creator or a manager, holding schedule:manage with the Schedule module on, updates an event; '
+  'the new row keeps both warehouses, its linked order and its kit in the organization (S3).';
+comment on policy schedule_events_delete on public.schedule_events is
+  'The creator or a manager, holding schedule:manage with the Schedule module on, deletes an event (S3).';
+
+drop policy if exists "order-attachments manager write" on storage.objects;
+drop policy if exists "order-attachments manager update" on storage.objects;
+drop policy if exists "order-attachments manager delete" on storage.objects;
+create policy "order-attachments manager write" on storage.objects for insert to authenticated
+  with check (bucket_id = 'order-attachments' and public.has_org_role((storage.foldername(name))[1]::uuid, 'manager'));
+create policy "order-attachments manager update" on storage.objects for update to authenticated
+  using (bucket_id = 'order-attachments' and public.has_org_role((storage.foldername(name))[1]::uuid, 'manager')
+         and public.order_attachment_object_readable(name, coalesce(owner_id, owner::text)))
+  with check (bucket_id = 'order-attachments' and public.has_org_role((storage.foldername(name))[1]::uuid, 'manager')
+         and public.order_attachment_object_readable(name, coalesce(owner_id, owner::text)));
+create policy "order-attachments manager delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'order-attachments' and public.has_org_role((storage.foldername(name))[1]::uuid, 'manager')
+         and public.order_attachment_object_readable(name, coalesce(owner_id, owner::text)));
+comment on policy "order-attachments manager write" on storage.objects is null;
+comment on policy "order-attachments manager update" on storage.objects is null;
+comment on policy "order-attachments manager delete" on storage.objects is null;
+drop function if exists public.order_attachment_object_writable(text, boolean);
+
 -- ══ A. Wet signature photos ════════════════════════════════════════════════
 insert into storage.objects (bucket_id, name, owner, owner_id) values ('order-attachments', :P4, :mgrN, :mgrN);
 select is(
@@ -848,11 +953,6 @@ select is(
 -- ══ R. The preflight, the lock prelude and the post-check, run again ═══════
 -- The statements the CLI recorded for the migration whose version holds the
 -- tag.
-create function pg_temp.mig(p_tag text) returns text language sql stable as $$
-  select coalesce(string_agg(st, E';\n'), '')
-    from supabase_migrations.schema_migrations m, unnest(m.statements) st
-   where m.version = '0547' and position(p_tag in st) > 0
-$$;
 create function pg_temp.mig_count(p_tag text) returns bigint language sql stable as $$
   select count(*)
     from supabase_migrations.schema_migrations m, unnest(m.statements) st
@@ -877,27 +977,6 @@ begin
   end if;
   return v_state || ':' || coalesce(nullif(v_hint, ''), '-') || ':'
          || regexp_replace(regexp_replace(v_msg, '\([0-9a-f]{32}\)', '(md5)', 'g'), '^S3 post-check refused: |^s3_preflight: ?', '');
-end $$;
--- The table locks this backend holds above ROW EXCLUSIVE in the public,
--- auth, storage and realtime schemas after p_sql, ALWAYS undone.
-create function pg_temp.locks_after(p_sql text) returns text language plpgsql as $$
-declare v text;
-begin
-  begin
-    if p_sql is not null then
-      execute p_sql;
-    end if;
-    select coalesce(string_agg(n.nspname || '.' || c.relname || '=' || l.mode, ', ' order by n.nspname, c.relname, l.mode), 'none') into v
-      from pg_locks l join pg_class c on c.oid = l.relation join pg_namespace n on n.oid = c.relnamespace
-     where l.pid = pg_backend_pid() and l.locktype = 'relation' and l.granted
-       and c.relkind in ('r', 'p')
-       and n.nspname in ('public', 'auth', 'storage', 'realtime')
-       and l.mode in ('ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock', 'ShareLock', 'ShareUpdateExclusiveLock');
-    raise exception using errcode = 'XX547', message = 'undo';
-  exception when sqlstate 'XX547' then
-    null;
-  end;
-  return v;
 end $$;
 -- The state the file expects to find, rebuilt in an undone subtransaction:
 -- the eleven policies with the text the preflight pins, none of the file's
@@ -1042,18 +1121,6 @@ insert into public.order_request_attachments (organization_id, order_request_id,
 values (%L, %L, %L, 'other')$x$, :orgA, :oDone2, :P1)),
   '55000:s3_preflight:1 stored file path(s) are named by more than one attachment row; resolve them before this migration',
   'R7: two rows naming one stored file stop the file, with the count only');
-select is(
-  pg_temp.locks_after(null) || ' / ' || pg_temp.locks_after(pg_temp.mig('$lock547$')),
-  'none / auth.audit_log_entries=AccessExclusiveLock, auth.flow_state=AccessExclusiveLock, auth.identities=AccessExclusiveLock, '
-  'auth.instances=AccessExclusiveLock, auth.mfa_amr_claims=AccessExclusiveLock, auth.mfa_challenges=AccessExclusiveLock, '
-  'auth.mfa_factors=AccessExclusiveLock, auth.oauth_clients=AccessExclusiveLock, auth.one_time_tokens=AccessExclusiveLock, '
-  'auth.refresh_tokens=AccessExclusiveLock, auth.saml_providers=AccessExclusiveLock, auth.saml_relay_states=AccessExclusiveLock, '
-  'auth.sessions=AccessExclusiveLock, auth.sso_domains=AccessExclusiveLock, auth.sso_providers=AccessExclusiveLock, '
-  'auth.users=AccessExclusiveLock, public.order_request_attachments=AccessExclusiveLock, public.schedule_events=AccessExclusiveLock, '
-  'realtime.messages=AccessExclusiveLock, realtime.subscription=AccessExclusiveLock, storage.buckets=AccessExclusiveLock, '
-  'storage.buckets_analytics=AccessExclusiveLock, storage.objects=AccessExclusiveLock, '
-  'storage.s3_multipart_uploads=AccessExclusiveLock, storage.s3_multipart_uploads_parts=AccessExclusiveLock',
-  'R8: the lock prelude takes ACCESS EXCLUSIVE on the two public tables, storage.objects and the tables supautils.policy_grants lists for the role (the policy statements take them), and no other table lock above ACCESS SHARE');
 select is(
   pg_temp.try_block('$post547$', null),
   'ok',

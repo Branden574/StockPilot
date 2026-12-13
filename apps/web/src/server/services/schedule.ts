@@ -130,7 +130,7 @@ const SCHEDULE_KIT_WAREHOUSE_REFUSED =
 /** Completing hands out the kit from its warehouse, so that is checked before the status is saved. */
 const SCHEDULE_COMPLETE_KIT_WAREHOUSE_REFUSED =
   "You can't complete this event because you don't have write access to the warehouse its kit comes from. Ask a manager to complete it, or to give you access to that warehouse.";
-/** The row policy lets the event's creator or a manager change it; for anyone else the update matches no row. */
+/** The row policy lets a member who holds schedule:manage change an event that has no warehouse or one they may write in; for anyone else the update matches no row. */
 const SCHEDULE_EVENT_UPDATE_REFUSED = "You can't change this event. Ask a manager.";
 /** A kit warehouse that changed between the check and the save, refused after the save (the hand-out's own failure words). */
 const KIT_WAREHOUSE_REFUSED_AFTER_SAVE =

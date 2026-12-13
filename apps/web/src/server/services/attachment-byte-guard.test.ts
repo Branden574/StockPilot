@@ -47,6 +47,11 @@ vi.mock('./context', async (importOriginal) => {
   return { ...actual, assertPermission: vi.fn(), assertModuleEnabled: vi.fn() };
 });
 vi.mock('./audit', () => ({ audit: vi.fn(async () => {}) }));
+// Re-pinned by 0576: an attachment is added or removed by a member who may write in the order's warehouse, so the check is stubbed.
+vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/warehouse')>()),
+  assertWarehouseAccess: vi.fn(async () => undefined),
+}));
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
   revalidateTag: vi.fn(),

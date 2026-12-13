@@ -1996,6 +1996,15 @@ PGTAP_TESTS=(
   # and a recorder that never fails the auth server's own write. The lock
   # footprint is scripts/db-concurrency/0572_migration_lock_footprint.sh.
   supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql
+
+  # Write rules follow the app's checks, part F (0576, docket S11, slice
+  # S11-F): an order's attachment rows and stored files are added, changed and
+  # removed by members who hold orders:approve with the Orders module on and
+  # write access to the order's warehouse; a calendar event is changed or
+  # removed by members who hold schedule:manage with the Schedule module on,
+  # when the event has no warehouse or one they may write in. The lock
+  # footprint is scripts/db-concurrency/0576_migration_lock_footprint.sh.
+  supabase/tests/0576_order_attachment_and_calendar_rules.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3912,6 +3921,14 @@ WEB_TESTS=(
   # functions, opening stock by open_item_stock. The guard carries the
   # "Security invariant" marker.
   src/server/services/stock-movements-writers.guard.test.ts
+
+  # An order's attachment is added or removed by a member who holds
+  # orders:approve with the Orders module on and write access to the order's
+  # warehouse, and a removal answers only a row that was deleted (0576, docket
+  # S11, slice S11-F); a calendar event write answers only a row the database
+  # changed or removed.
+  src/server/services/order-attachments.write-rules.test.ts
+  src/server/services/schedule.write-refusals.test.ts
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
