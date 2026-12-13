@@ -1,4 +1,4 @@
-import { isAdminRole } from '@stockpilot/core';
+import { isAdminRole, type Permission } from '@stockpilot/core';
 
 import { reportError } from '@/lib/error-reporter';
 
@@ -47,6 +47,30 @@ export function assertCanEditOrganizationSetup(ctx: ServiceContext, refusal: str
   if (ctx.mfaRequired && !ctx.mfaSatisfied) throw mfaGateError(ctx);
   if (!isAdminRole(ctx.role)) throw new ServiceError('forbidden', refusal);
   assertPermission(ctx, 'organization:update');
+}
+
+/**
+ * Said to an owner-or-admin-only write by a member below admin who holds the
+ * permission: the procedure category rules ask the admin role beside
+ * organization:update.
+ */
+export const PROCEDURE_CATEGORIES_OWNER_ADMIN_ONLY_COPY =
+  'Only owners and admins can change procedure categories. Nothing was saved.';
+
+/**
+ * A write whose row rule asks the admin role and a permission (the Team
+ * member and invite rules, the procedure category rules). The permission is
+ * asked first, as assertPermission does with the MFA step-up before it, so a
+ * member without it keeps "Missing permission: ..."; a member who holds it
+ * below admin is refused with `refusal`, before any read or write.
+ */
+export function assertOwnerOrAdminHolding(
+  ctx: ServiceContext,
+  permission: Permission,
+  refusal: string,
+): void {
+  assertPermission(ctx, permission);
+  if (!isAdminRole(ctx.role)) throw new ServiceError('forbidden', refusal);
 }
 
 /** W3 as the error a service throws. */

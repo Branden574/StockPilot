@@ -9,7 +9,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * shows the failed-read state and no panel.
  */
 
-const ctxHolder = vi.hoisted(() => ({ role: 'owner' as 'owner' | 'manager' }));
+const ctxHolder = vi.hoisted(() => ({
+  role: 'owner' as 'owner' | 'admin' | 'manager' | 'staff',
+}));
 
 const modResult = vi.hoisted(() => ({
   current: {
@@ -171,10 +173,23 @@ describe('inventory cleanup settings read', () => {
     expect(countEligible).toHaveBeenCalledWith(expect.anything(), 30);
   });
 
-  it('a manager (no delete permission) sees only the auto-archive panel', async () => {
+  // Re-pinned by S11-H: both settings save to the module row, which only an owner or admin writes.
+  it('a manager is sent back to Settings before any read: both panels save to a row only an owner or admin writes', async () => {
     ctxHolder.role = 'manager';
+    await expect(InventoryCleanupSettingsPage()).rejects.toThrow('redirect:/dashboard/settings');
+    expect(tablesRead).toEqual([]);
+    expect(countEligible).not.toHaveBeenCalled();
+  });
+
+  it('staff are sent back to Settings', async () => {
+    ctxHolder.role = 'staff';
+    await expect(InventoryCleanupSettingsPage()).rejects.toThrow('redirect:/dashboard/settings');
+  });
+
+  it('an admin sees both panels', async () => {
+    ctxHolder.role = 'admin';
     render(await InventoryCleanupSettingsPage());
     expect(screen.getByTestId('auto-archive-panel')).toBeInTheDocument();
-    expect(screen.queryByTestId('archive-cleanup-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('archive-cleanup-panel')).toBeInTheDocument();
   });
 });

@@ -175,3 +175,18 @@ describe('a stored tag colour that is not #rrggbb (docket T14)', () => {
     );
   });
 });
+
+describe('TagsManager without categories:manage', () => {
+  it('lists the tags and offers no New tag, Edit or Delete; the empty state does not point at New tag', () => {
+    const { rerender } = render(<TagsManager initial={ROWS} canManage={false} />);
+    expect(screen.getByText('Fragile')).toBeInTheDocument();
+    expect(screen.getByText('3 items')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /New tag/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fragile' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument();
+
+    rerender(<TagsManager initial={[]} canManage={false} />);
+    expect(screen.queryByText(/New tag button/)).not.toBeInTheDocument();
+  });
+});
