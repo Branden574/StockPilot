@@ -6,7 +6,11 @@ import type {
 } from '@stockpilot/core';
 
 import { audit } from './audit';
-import { assertModuleEnabled, assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { assertModuleEnabled, ServiceError, withContext, type ServiceContext } from './context';
+import {
+  assertOwnerOrAdminHolding,
+  PROCEDURE_CATEGORIES_OWNER_ADMIN_ONLY_COPY,
+} from './lib/organization-setup-gate';
 import { assertStoredColor } from './lib/stored-color';
 
 export interface ProcedureCategoryRow {
@@ -22,9 +26,9 @@ export interface ProcedureCategoryRow {
 /**
  * ProcedureCategoriesService — per-org picklist of SOP categories
  * (Plumbing / Lighting / HVAC / …). Reads are open to org members; writes
- * gate on `organization:update` so only admins+ can rearrange the
- * taxonomy. RLS already enforces admin-only writes — this is the
- * application-layer mirror so we throw a friendly forbidden instead of
+ * gate on `organization:update` AND the admin role, the pair the table's
+ * write rules ask (procedure_categories_insert, _update and _delete). This
+ * is the application-layer mirror so we throw a friendly forbidden instead of
  * a raw RLS denial.
  */
 export class ProcedureCategoriesService {
@@ -50,7 +54,11 @@ export class ProcedureCategoriesService {
 
   async create(input: CreateProcedureCategoryInput): Promise<ProcedureCategoryRow> {
     assertModuleEnabled(this.ctx, 'procedures');
-    assertPermission(this.ctx, 'organization:update');
+    assertOwnerOrAdminHolding(
+      this.ctx,
+      'organization:update',
+      PROCEDURE_CATEGORIES_OWNER_ADMIN_ONLY_COPY,
+    );
     assertStoredColor(input.color);
     const { data, error } = await this.ctx.supabase
       .from('procedure_categories')
@@ -73,7 +81,11 @@ export class ProcedureCategoriesService {
 
   async update(id: string, patch: UpdateProcedureCategoryInput): Promise<ProcedureCategoryRow> {
     assertModuleEnabled(this.ctx, 'procedures');
-    assertPermission(this.ctx, 'organization:update');
+    assertOwnerOrAdminHolding(
+      this.ctx,
+      'organization:update',
+      PROCEDURE_CATEGORIES_OWNER_ADMIN_ONLY_COPY,
+    );
     assertStoredColor(patch.color);
     const updates: Record<string, unknown> = {};
     if (patch.name !== undefined) updates.name = patch.name;
@@ -114,7 +126,11 @@ export class ProcedureCategoriesService {
    */
   async archive(id: string): Promise<void> {
     assertModuleEnabled(this.ctx, 'procedures');
-    assertPermission(this.ctx, 'organization:update');
+    assertOwnerOrAdminHolding(
+      this.ctx,
+      'organization:update',
+      PROCEDURE_CATEGORIES_OWNER_ADMIN_ONLY_COPY,
+    );
     // Only archive a live row. Re-archiving an already-archived category
     // would otherwise silently succeed but not represent a real state
     // change, so we treat it as not_found (the caller's id refers to a

@@ -210,6 +210,9 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         title: 'Email routing',
         description:
           'Where delivery and maintenance request emails are addressed for your organization.',
+        // The page and its action ask the owner or admin role beside the
+        // permission (organizations_update).
+        adminRole: true,
         permission: 'organization:update',
       },
       {
@@ -246,6 +249,9 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         title: 'Archived item cleanup',
         description:
           'Automatically delete items that have stayed archived past a set time. Recoverable.',
+        // The page and its actions ask the owner or admin role beside the
+        // permission (both settings save to the module row's settings).
+        adminRole: true,
         permission: 'items:delete',
       },
     ],

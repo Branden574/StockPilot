@@ -110,6 +110,29 @@ describe('settings gate table', () => {
       }
     });
 
+    it('Archived item cleanup and Email routing show to an owner or an admin who holds their permission, and to nobody below', () => {
+      const titles = (role: 'owner' | 'admin' | 'manager' | 'staff' | 'viewer') =>
+        visibleSettingsGroups({ role, permissions: [...PERMISSIONS], modules: [] }).flatMap((g) =>
+          g.entries.map((e) => e.title),
+        );
+      for (const role of ['owner', 'admin'] as const) {
+        expect(titles(role)).toEqual(
+          expect.arrayContaining(['Archived item cleanup', 'Email routing']),
+        );
+      }
+      for (const role of ['manager', 'staff', 'viewer'] as const) {
+        expect(titles(role)).not.toContain('Archived item cleanup');
+        expect(titles(role)).not.toContain('Email routing');
+      }
+      const adminWithout = visibleSettingsGroups({
+        role: 'admin',
+        permissions: [],
+        modules: [],
+      }).flatMap((g) => g.entries.map((e) => e.title));
+      expect(adminWithout).not.toContain('Archived item cleanup');
+      expect(adminWithout).not.toContain('Email routing');
+    });
+
     it('Public requests shows only while its module is on, and says so when the module could not be checked (B11 part d)', () => {
       const base = { role: 'owner' as const, permissions: ['public_links:manage'] };
       const find = (access: Parameters<typeof visibleSettingsGroups>[0]) =>

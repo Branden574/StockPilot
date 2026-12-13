@@ -387,6 +387,30 @@ export function canEditOrganizationSetup(ctx: {
   return isAdminRole(ctx.role) && can(ctx, 'organization:update');
 }
 
+/**
+ * Whether to OFFER a setting that is stored on a row only an owner or admin
+ * may write: the automatic archiving, deletion and reordering settings (the
+ * module row's settings; the module rules ask the admin role) and the email
+ * routing and procedure category rules (admin and organization:update). The
+ * permission alone is not enough: items:update, items:delete and
+ * purchase_orders:manage can be held by a manager, but the row rule asks the
+ * admin role, so such a member's save changed no row. The controls and the
+ * actions follow both: owner or admin AND the permission.
+ */
+export function canEditAdminOnlySetting(
+  ctx: {
+    readonly role: Role;
+    readonly permissions?: ReadonlySet<Permission>;
+  },
+  permission: Permission,
+): boolean {
+  return isAdminRole(ctx.role) && can(ctx, permission);
+}
+
+/** Said to a member below admin who holds the permission of an admin-only setting. */
+export const ADMIN_ONLY_SETTING_COPY =
+  'Only owners and admins can change this setting. Nothing was saved.';
+
 export function assertPermission(role: Role, permission: Permission): void {
   if (!hasPermission(role, permission)) {
     throw new Error(`Permission denied: ${role} cannot ${permission}`);
@@ -514,6 +538,15 @@ export function effectivePermissions(
  * has_permission() without a role floor beside it: a has_org_role() OR term
  * admits that role whatever its overrides say. The matrix UI uses this set to
  * warn admins which grants are "rolling out".
+ *
+ * Exceptions inside this set, stated here so a grant is not read as wider than
+ * it is: the settings screens of automatic archiving (items:update), automatic
+ * deletion of archived items (items:delete) and automatic reordering
+ * (purchase_orders:manage) save to the module row's settings, which the
+ * database lets only an owner or admin write, so the screens and their
+ * actions ask the admin role as well (canEditAdminOnlySetting). The same holds
+ * for organization:update, which is not in this set: email routing, procedure
+ * categories and the organization's setup need the admin role beside it.
  */
 export const FULLY_GRANTABLE_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
   // Reads — RLS allows any active org member; app gate is the only restriction.
