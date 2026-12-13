@@ -1754,6 +1754,34 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0545_migration_lock_footprint.sh.
   supabase/tests/0545_integration_records_follow_their_permission.test.sql
 
+  # Replacement order rules (0546, docket S7, INV-C7): a replacement order's
+  # lines are fixed for every role: only the workflow columns change, within
+  # their value rules (what was handed over and what came back never go
+  # down, and stay within what was asked and handed over; what was picked
+  # stays within what was asked and what was packed within what was picked,
+  # neither lowered outside picking but by the hand-over), unless an RMA
+  # function holds the transaction-bound flag. The guard reads the line's
+  # order as its owner, only in the line's own organization (and for an API
+  # writer only in one it is a member of), and refuses when it is not there.
+  # The flag, in the lines guard and the header guard (both SECURITY
+  # INVOKER), counts only for postgres and supabase_admin, an allowlist, and
+  # the header guard also asks it of a replacement's move into cancelled or
+  # denied (the status gate is SECURITY DEFINER and cannot ask the role). The
+  # login and API roles are pinned. Release early, Cancel replacement,
+  # Change replacement, Close the rest and the RMA cancel ask write access to
+  # the replacement's own warehouse (through the definer-only twin of the
+  # access check) before their first row lock, and again under the
+  # replacement's lock. The 13 writers of order lines are pinned, picking by
+  # racks included. Each restated body is the one before with its added lines
+  # removed, taking each addition out lets the refused write or call
+  # through, the returns and replacement flow is pinned for the owner, admin,
+  # manager, staff and viewer, and the migration's preflight, lock prelude and
+  # post-check are replayed from the recorded statements. The two-session
+  # proof is scripts/db-concurrency/0546_replacement_warehouse_gate_race.sh;
+  # the lock footprint is
+  # scripts/db-concurrency/0546_migration_lock_footprint.sh.
+  supabase/tests/0546_replacement_guards.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
