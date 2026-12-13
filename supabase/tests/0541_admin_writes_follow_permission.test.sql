@@ -640,6 +640,32 @@ select is(
   'true 2',
   'T12: the function and both triggers carry their comments');
 
+-- Re-pinned by 0543: the replays below pin the plan check as 0529 left it (md5 9894689a4db8b2d29c5465bcf53b8a76); this file only keeps the two rules that call it, so the check is put back to that body for them (rolled back with the file).
+create or replace function public.org_can_enable_module(org_id uuid, p_module text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    coalesce((select all_modules_comp from public.organizations where id = org_id), false)
+    or (
+      case public.org_effective_tier(org_id)
+        when 'pro' then 1 when 'business' then 2 when 'enterprise' then 3 else 0
+      end
+    ) >= (
+      case p_module
+        when 'lot_serial' then 2
+        when 'reports_advanced' then 2
+        when 'ai_shelf_scan' then 2
+        when 'sports' then 2
+        when 'b2b_portal' then 2
+        when 'api_access' then 3
+        else 0
+      end
+    );
+$$;
 -- ═══ PART P: the preflight, replayed ═══════════════════════════════════════
 select is(
   pg_temp.mig_count('$pre_s61$')::text || '/' || pg_temp.mig_count('$lock_s61$')::text || '/' || pg_temp.mig_count('$post_s61$')::text,
