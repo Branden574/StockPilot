@@ -169,13 +169,22 @@ function authErrorTag(error: AuthErrorShape): string {
 }
 
 /**
+ * How many of an account's mappings the resolver reads and tries (it counts
+ * mappings, not workspaces). The read is ordered so the earliest acceptance is
+ * always inside this many.
+ */
+export const PORTAL_MAPPINGS_TRIED_MAX = 10;
+
+/**
  * Resolve the signed-in user's portal context, or null when they are not a
  * portal user. A read that FAILS (the sign-in check, the customer mapping,
  * the organization row, the account status, the module state) throws instead:
  * an error is not an answer, so it is never "no access" (N87). Every
  * caller lets that throw reach its own error handling; nothing is opened on
- * it. First successful resolution stamps accepted_at. A user invited
- * to several customers gets the most recently invited one (switcher = later).
+ * it. A user with several customers gets the accepted one with the earliest
+ * acceptance (one whose portal is off is passed over for the next accepted
+ * one); a mapping only invited opens when there is no accepted one, the
+ * newest invite alone, and that first resolution stamps its accepted_at.
  *
  * An account that has a verified authenticator, on a session that has not
  * entered its code, is sent to the code page before anything is resolved: the
@@ -233,12 +242,23 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
   if (await stepUpIsOwedByUser(supabase, user)) redirect(PORTAL_CODE_PAGE);
 
   const admin = createAdminClient();
+  // THE ORDER (do not reorder): the earliest acceptance first, mappings not
+  // yet accepted after them (nulls last), then the newest invite, then the
+  // customer id so equal times always come out the same way. The bound keeps
+  // the earliest acceptance inside the set tried. Only active customers are
+  // read: the filter is on the joined customer, so a disabled or archived
+  // customer is not a mapping at all.
   const { data: mappings, error: mappingsError } = await admin
     .from('customer_users')
     .select(
-      'customer_id, email, accepted_at, invited_at, customer:customers(id, name, status, organization_id, price_list_id)',
+      'customer_id, email, accepted_at, invited_at, customer:customers!inner(id, name, status, organization_id, price_list_id)',
     )
-    .eq('user_id', user.id);
+    .eq('user_id', user.id)
+    .eq('customer.status', 'active')
+    .order('accepted_at', { ascending: true, nullsFirst: false })
+    .order('invited_at', { ascending: false })
+    .order('customer_id', { ascending: true })
+    .limit(PORTAL_MAPPINGS_TRIED_MAX);
   // A failed mapping read is `{ data: null, error }`, the shape of "no
   // mapping". It is not "not a portal user" (N87): the same try-again error
   // as an unreadable module state. An empty result with no error stays null
@@ -271,23 +291,34 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
     .filter((x): x is NonNullable<typeof x> => x !== null);
   if (candidates.length === 0) return null;
 
-  // SECURITY (cross-org hijack, caught in review): an ACCEPTED mapping always
-  // wins over a merely-invited one, so a fresh, unconsented invite from another
-  // org can NEVER shadow the customer's existing portal. Among equal
-  // accept-status, newest invite wins (lets a legitimate re-assignment take
-  // effect once the user actually returns).
-  candidates.sort((a, b) => {
-    const aAcc = a.accepted_at ? 1 : 0;
-    const bAcc = b.accepted_at ? 1 : 0;
-    if (aAcc !== bAcc) return bAcc - aAcc;
-    return String(b.invited_at).localeCompare(String(a.invited_at));
-  });
-  const chosen = candidates[0]!;
-  const customer = chosen.customer;
+  // Which mapping opens (S64). An ACCEPTED mapping always wins over a merely
+  // invited one, so an unconsented invite from another workspace can never
+  // shadow the customer's existing portal. Among accepted mappings the
+  // EARLIEST acceptance wins, compared as times (never as text), so a later
+  // acceptance cannot displace an earlier one; equal times go to the lower
+  // customer id. A mapping that is not accepted opens only when the account
+  // has no accepted mapping at all, and then only the newest invite.
+  const acceptedAt = (c: { accepted_at: string | null }) => Date.parse(c.accepted_at ?? '');
+  const accepted = candidates
+    .filter((c) => c.accepted_at && Number.isFinite(acceptedAt(c)))
+    .sort(
+      (a, b) =>
+        acceptedAt(a) - acceptedAt(b) || a.customer.id.localeCompare(b.customer.id),
+    );
+  const invited = candidates
+    .filter((c) => !c.accepted_at)
+    .sort(
+      (a, b) =>
+        (Date.parse(b.invited_at) || 0) - (Date.parse(a.invited_at) || 0) ||
+        a.customer.id.localeCompare(b.customer.id),
+    );
+  const tried = accepted.length > 0 ? accepted : invited.slice(0, 1);
+  if (tried.length === 0) return null;
 
   // Module + plan gate: disabling b2b_portal OR downgrading below Business
   // shuts the customer portal off, mirroring the org-side gate. On the admin
-  // client (portal users have no RLS grants), scoped to the customer's org.
+  // client (portal users have no RLS grants). One read of each for every
+  // workspace tried, however many mappings the account has.
   //
   // A module state that could not be read is not "off". supabase-js resolves
   // a failed read as `{ data: null, error }`, the shape of "no enabled row",
@@ -297,22 +328,23 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
   // Try again; a portal action answers the try-again sentence as its result
   // (server/actions/portal.ts portalContextFor). It opens nothing: no context
   // is built on a read that failed.
-  const [{ data: moduleRow, error: moduleError }, { data: org, error: orgError }] =
+  const orgIds = [...new Set(tried.map((c) => c.customer.organization_id))];
+  const [{ data: moduleRows, error: moduleError }, { data: orgRows, error: orgError }] =
     await Promise.all([
       admin
         .from('organization_modules')
-        .select('module_id, settings')
-        .eq('organization_id', customer.organization_id)
+        .select('organization_id, module_id, settings')
+        // in-list-bound: at most PORTAL_MAPPINGS_TRIED_MAX (10) workspaces, one per mapping tried
+        .in('organization_id', orgIds)
         .eq('module_id', 'b2b_portal')
-        .eq('enabled', true)
-        .maybeSingle(),
+        .eq('enabled', true),
       admin
         .from('organizations')
         .select(
-          'name, logo_url, plan, access_tier, billing_arrangement, stripe_subscription_id, trial_ends_at, trial_tier',
+          'id, name, logo_url, plan, access_tier, billing_arrangement, stripe_subscription_id, trial_ends_at, trial_tier',
         )
-        .eq('id', customer.organization_id)
-        .maybeSingle(),
+        // in-list-bound: at most PORTAL_MAPPINGS_TRIED_MAX (10) workspaces, one per mapping tried
+        .in('id', orgIds),
     ]);
   if (moduleError) {
     // The code only: a message can quote request details.
@@ -327,12 +359,25 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
     console.error('[portal] organization unreadable:', orgError.code || 'unknown');
     throw new ModulesUnavailableError();
   }
-  if (!moduleRow) return null;
-  if (
-    !planAllowsB2bPortal(((org as OrgBillingState | null) ?? { plan: null }) as OrgBillingState)
-  ) {
-    return null;
-  }
+  const moduleByOrg = new Map(
+    ((moduleRows ?? []) as Array<{ organization_id: string }>).map((r) => [r.organization_id, r]),
+  );
+  const orgById = new Map(((orgRows ?? []) as Array<{ id: string }>).map((r) => [r.id, r]));
+
+  // The first of the tried mappings whose portal is on and whose plan allows
+  // it. An accepted mapping whose portal is off is passed over for the next
+  // accepted one; an invited mapping has no next one.
+  const chosen = tried.find((c) => {
+    const org = orgById.get(c.customer.organization_id) ?? null;
+    return (
+      moduleByOrg.has(c.customer.organization_id) &&
+      planAllowsB2bPortal(((org as OrgBillingState | null) ?? { plan: null }) as OrgBillingState)
+    );
+  });
+  if (!chosen) return null;
+  const customer = chosen.customer;
+  const moduleRow = moduleByOrg.get(customer.organization_id);
+  const org = orgById.get(customer.organization_id) ?? null;
 
   if (!chosen.accepted_at) {
     await admin

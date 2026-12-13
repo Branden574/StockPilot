@@ -17,6 +17,8 @@ export interface StubbedCookieSession {
   sub: string;
   /** The verified token's `aal` claim; null leaves the claim out. */
   aal: 'aal1' | 'aal2' | null;
+  /** The token's `session_id` claim; left out when not given. */
+  sessionId?: string;
   /** How the session load goes: answered (default), an error answer, or a throw. */
   read?: 'answer' | 'error' | 'throw';
 }
@@ -27,6 +29,7 @@ function unsignedToken(session: StubbedCookieSession): string {
   return `${seg({ alg: 'none', typ: 'JWT' })}.${seg({
     sub: session.sub,
     ...(session.aal ? { aal: session.aal } : {}),
+    ...(session.sessionId ? { session_id: session.sessionId } : {}),
   })}.`;
 }
 

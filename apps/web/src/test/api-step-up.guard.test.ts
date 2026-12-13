@@ -99,6 +99,12 @@ const BEFORE_REFUSAL = {
     orgMayUseModule: 'lib/modules/org-may-use-module',
     reportError: 'lib/error-reporter',
     redirectWithError: 'local',
+    // Re-pinned by S35: the connect state's reads (a pure shape and age check, a digest, the session's own id, the pending row read as the member) and its warning.
+    oauthStateAge: 'server/connectors/oauth-state',
+    oauthStateDigest: 'server/connectors/oauth-state',
+    currentSessionBinding: 'server/connectors/oauth-state',
+    findStartedConnection: 'server/connectors/oauth-state',
+    noteStateRefused: 'server/connectors/oauth-state',
   } as Readonly<Record<string, string>>,
   /**
    * Methods by name, with the receiver each may be called on: any (the table
@@ -117,7 +123,7 @@ const BEFORE_REFUSAL = {
     redirect: 'NextResponse',
   } as Readonly<Record<string, 'any' | 'auth' | 'searchParams' | 'NextResponse'>>,
   /** Constructors by name. */
-  constructors: new Set(['URL']) as ReadonlySet<string>,
+  constructors: new Set(['URL', 'Date']) as ReadonlySet<string>,
 };
 
 /** The context fields that carry the policy answer. */
