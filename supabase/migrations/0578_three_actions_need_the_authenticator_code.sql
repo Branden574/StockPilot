@@ -116,9 +116,8 @@ begin
        <> '85bf4ab1b6a710b1bb8a5595bb0ffff7|true|search_path=""|postgres|{postgres=X/postgres,authenticated=X/postgres}' then
       v_bad := v_bad || ' gate.session_meets_mfa() is not the 0571 helper;';
     end if;
-    if not has_function_privilege('postgres', to_regprocedure('gate.session_meets_mfa()'), 'EXECUTE')
-       or not has_schema_privilege('postgres', 'gate', 'USAGE') then
-      v_bad := v_bad || ' postgres may not call gate.session_meets_mfa();';
+    if not has_schema_privilege('postgres', 'gate', 'USAGE') then
+      v_bad := v_bad || ' postgres may not use schema gate;';
     end if;
   end if;
 
