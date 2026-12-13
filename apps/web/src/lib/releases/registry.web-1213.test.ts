@@ -20,6 +20,7 @@ const source = (p: string) => readFileSync(join(root, p), 'utf8');
 
 // Re-pinned by docs/whats-new-audit-wording (2026-12-13; was: nine entries): the Audit log wording entry (#1140) is the tenth, added to this release. Nothing is loosened.
 // Re-pinned by docs/whats-new-settings-and-team-controls (2026-12-13; was: ten entries): the Settings and Team controls entry (#1143) is the eleventh, added to this release. Nothing is loosened.
+// Re-pinned by docs/whats-new-order-attachment-and-calendar-permissions (2026-12-13; was: eleven entries): the order proof files and Schedule events entry (#1148) is the twelfth, added to this release. Nothing is loosened.
 describe('the web release of 2026-12-12 and 2026-12-13', () => {
   it('is published once, at revision 1, as the second release, directly below the Liquid Glass placeholder, at the same minute', () => {
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
@@ -32,7 +33,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
   });
 
-  it('holds the eleven entries, each with the audience its page or rule asks', () => {
+  it('holds the twelve entries, each with the audience its page or rule asks', () => {
     expect(rel().entries.map((e) => e.id)).toEqual([
       'return-links-open-for-90-days',
       'wet-signature-photo-audience',
@@ -45,6 +46,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
       'portal-invite-opens-the-workspace-that-sent-it',
       'audit-log-plain-words-for-recorded-events',
       'settings-and-team-controls-for-owners-and-admins',
+      'order-proof-files-and-schedule-events-need-permissions',
     ]);
     expect(entry('return-links-open-for-90-days').audience).toEqual({ anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] });
     expect(entry('quickbooks-connect-same-person').audience).toEqual({ anyPermission: ['integrations:manage'], modules: ['integrations'] });
@@ -129,6 +131,21 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(perms).toContain("'Only owners and admins can change this setting. Nothing was saved.'");
     expect(e.howItAffectsYou).toContain('"Only owners and admins can change this setting. Nothing was saved."');
     expect(e.whatChanged).toContain('Manage categories');
+    expect(JSON.stringify(e)).not.toMatch(/\bbook/i);
+  });
+
+  it('words the order proof files and Schedule events entry from the code that shows each thing', () => {
+    const e = entry('order-proof-files-and-schedule-events-need-permissions');
+    expect(e.audience).toEqual({ roles: ['manager'] });
+    expect(e.link).toBeUndefined();
+    for (const text of ['Approve / fulfill orders', 'Orders module', 'Manage schedule']) expect(e.whatChanged).toContain(text);
+    expect(source('app/(dashboard)/dashboard/orders/[id]/page.tsx')).toContain('const canManageAttachments = approverWritesHere;');
+    const svc = source('server/services/order-attachments.ts');
+    expect(svc).toContain("assertPermission(this.ctx, 'orders:approve');");
+    expect(svc).toContain("assertModuleEnabled(this.ctx, 'orders');");
+    expect(svc).toContain("'write', this.ctx);");
+    expect(e.howItAffectsYou).toContain('"You can\'t change this event. Ask a manager."');
+    expect(source('server/services/schedule.ts')).toContain('"You can\'t change this event. Ask a manager."');
     expect(JSON.stringify(e)).not.toMatch(/\bbook/i);
   });
 
