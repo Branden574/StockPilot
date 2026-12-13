@@ -2524,7 +2524,7 @@ actually fire.
   replayed from the recorded statements); lock footprint in
   `scripts/db-concurrency/0585_migration_lock_footprint.sh`.
 
-### INV-C31 — a session that owes its authenticator code reads and writes no row of the live stock, order, notification and purchasing tables
+### INV-C33 — a session that owes its authenticator code reads and writes no row of the live stock, order, notification and purchasing tables
 
 - **Invariant**: each of `public.inventory_items`, `public.stock_movements`,
   `public.notifications`, `public.order_requests`, `public.purchase_orders`,
