@@ -29,11 +29,28 @@ import {
   withContext,
   type ServiceContext,
 } from './context';
+import { assertOwnerOrAdminHolding } from './lib/organization-setup-gate';
 
 /** setMemberCharterAssignments for a caller below admin: the database lets
  *  only owners and admins write a member's charter rows. */
 export const MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY =
   "Only owners and admins can change a member's charters.";
+
+/** An invite, a revoke or a resend by a member below admin who holds
+ *  members:invite: the invite rules ask the admin role beside the permission. */
+export const TEAM_INVITES_OWNER_ADMIN_ONLY_COPY = 'Only owners and admins can manage invitations.';
+
+/** A role or delivery driver change by a member below admin who holds
+ *  members:update_role: the member update rule asks the admin role. */
+export const TEAM_ROLE_OWNER_ADMIN_ONLY_COPY =
+  "Only owners and admins can change a member's role or delivery driver setting.";
+
+/** A removal by a member below admin who holds members:remove. */
+export const TEAM_REMOVE_OWNER_ADMIN_ONLY_COPY = 'Only an owner or admin can remove a member.';
+
+/** A warehouse access change by a member below admin who holds members:invite. */
+export const TEAM_WAREHOUSE_ACCESS_OWNER_ADMIN_ONLY_COPY =
+  "Only owners and admins can change a member's warehouse access.";
 
 /** setMemberCharterAssignments when its delete removed none of the rows it
  *  was asked to remove: they were already gone. Nothing is audited. */
@@ -278,7 +295,7 @@ export class TeamService {
     allWarehouses?: boolean;
     message?: string;
   }) {
-    assertPermission(this.ctx, 'members:invite');
+    assertOwnerOrAdminHolding(this.ctx, 'members:invite', TEAM_INVITES_OWNER_ADMIN_ONLY_COPY);
 
     const normalizedEmail = params.email.toLowerCase().trim();
     const allWarehouses = params.allWarehouses === true;
@@ -453,7 +470,7 @@ export class TeamService {
   }
 
   async revokeInvite(inviteId: string) {
-    assertPermission(this.ctx, 'members:invite');
+    assertOwnerOrAdminHolding(this.ctx, 'members:invite', TEAM_INVITES_OWNER_ADMIN_ONLY_COPY);
     // The deleted row is asked back (S41): a filtered delete that matches no
     // row is not an error, so only the returned row proves an invite of this
     // organization was revoked. Its address and role go into the audit row,
@@ -490,7 +507,7 @@ export class TeamService {
    * onboarding.
    */
   async resendInvite(inviteId: string): Promise<{ acceptUrl: string }> {
-    assertPermission(this.ctx, 'members:invite');
+    assertOwnerOrAdminHolding(this.ctx, 'members:invite', TEAM_INVITES_OWNER_ADMIN_ONLY_COPY);
 
     const { data: invite, error: fetchErr } = await this.ctx.supabase
       .from('organization_invites')
@@ -636,7 +653,7 @@ export class TeamService {
   }
 
   async updateMemberRole(memberId: string, role: Role) {
-    assertPermission(this.ctx, 'members:update_role');
+    assertOwnerOrAdminHolding(this.ctx, 'members:update_role', TEAM_ROLE_OWNER_ADMIN_ONLY_COPY);
     await assertRoleUnchanged(this.ctx);
     if (role === 'owner') {
       throw new ServiceError('forbidden', 'Use transferOwnership to assign owner');
@@ -706,7 +723,7 @@ export class TeamService {
    * marking yourself a driver is harmless and common for small teams.
    */
   async setDeliveryDriver(memberId: string, isDriver: boolean) {
-    assertPermission(this.ctx, 'members:update_role');
+    assertOwnerOrAdminHolding(this.ctx, 'members:update_role', TEAM_ROLE_OWNER_ADMIN_ONLY_COPY);
     const { data: row, error } = await this.ctx.supabase
       .from('organization_members')
       .update({ is_delivery_driver: isDriver })
@@ -731,7 +748,7 @@ export class TeamService {
   }
 
   async removeMember(memberId: string) {
-    assertPermission(this.ctx, 'members:remove');
+    assertOwnerOrAdminHolding(this.ctx, 'members:remove', TEAM_REMOVE_OWNER_ADMIN_ONLY_COPY);
     await assertRoleUnchanged(this.ctx);
     const { data: target } = await this.ctx.supabase
       .from('organization_members')
@@ -785,7 +802,7 @@ export class TeamService {
       }
       // The Remove dialog says the same when its read is refused
       // (REMOVE_MEMBER_COPY.forbidden).
-      throw new ServiceError('forbidden', 'Only an owner or admin can remove a member.');
+      throw new ServiceError('forbidden', TEAM_REMOVE_OWNER_ADMIN_ONLY_COPY);
     }
 
     // Belt-and-braces cleanup of per-warehouse access grants for the
@@ -1224,7 +1241,11 @@ export class TeamService {
     allWarehouses: boolean;
     warehouseId?: string | null;
   }): Promise<void> {
-    assertPermission(this.ctx, 'members:invite');
+    assertOwnerOrAdminHolding(
+      this.ctx,
+      'members:invite',
+      TEAM_WAREHOUSE_ACCESS_OWNER_ADMIN_ONLY_COPY,
+    );
 
     if (!params.allWarehouses && !params.warehouseId) {
       throw new ServiceError(

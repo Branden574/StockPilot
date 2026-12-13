@@ -7,7 +7,7 @@ import { SettingsPage } from '@/components/settings/settings-nav';
 import { getOrgEmailRouting } from '@/lib/dashboard/cached-org';
 import { withContext } from '@/server/services/context';
 
-import { can } from '@stockpilot/core';
+import { canEditOrganizationSetup } from '@stockpilot/core';
 
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
@@ -21,10 +21,10 @@ export const metadata: Metadata = { title: 'Email routing' };
  * 0337): where the delivery-request and maintenance-request email actions
  * address their drafts, configured per organization.
  *
- * Gate: `organization:update` — it matches the RLS floor exactly
- * (organizations_update = admin role), so this page can never show a form
- * its viewer's role could not save. The server action re-gates on the same
- * permission plus the org MFA policy; this redirect is the discoverability
+ * Gate: the owner or admin role AND `organization:update` — the pair the RLS
+ * floor asks (organizations_update = admin role), so this page can never show
+ * a form its viewer's role could not save. The server action re-gates on the
+ * same pair plus the org MFA policy; this redirect is the discoverability
  * gate, not the security boundary.
  *
  * The two features resolve independently (an org may configure one, both,
@@ -36,7 +36,7 @@ export const metadata: Metadata = { title: 'Email routing' };
  */
 export default async function EmailRoutingSettingsPage() {
   const ctx = await withContext();
-  if (!can(ctx, 'organization:update')) redirect('/dashboard/settings');
+  if (!canEditOrganizationSetup(ctx)) redirect('/dashboard/settings');
 
   const [deliveryRouting, maintenanceRouting] = await Promise.all([
     getOrgEmailRouting(ctx.organizationId, 'delivery_request'),
