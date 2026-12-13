@@ -61,6 +61,8 @@ vi.mock('expo-notifications', () => ({
   }),
   AndroidImportance: { DEFAULT: 3 },
 }));
+// Re-pinned by feat/private-realtime-channels-phone: the listener imports the join reporter, which imports the native Sentry module.
+vi.mock('./sentry', () => ({ Sentry: {} }));
 vi.mock('./web-path-rewrite', () => ({ rewriteWebPath: (p: string) => p }));
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: {

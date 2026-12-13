@@ -1,5 +1,7 @@
 import * as React from 'react';
 
+import { noteJoinStatus } from './private-channel-join';
+import { startRealtimeAuthSync } from './realtime-auth';
 import { supabase } from './supabase';
 import { fetchEffectivePermissions } from './use-effective-permissions';
 
@@ -43,18 +45,46 @@ function pacedRefresh(run: () => void, windowMs: number) {
 }
 
 /**
- * Subscribes to the permission-override tables (web mig 0207, published for
- * realtime by 0209) so the drawer updates the instant an admin changes this
- * user's access — no app restart or manual sync. Mirrors the web
- * PermissionsRealtime component.
+ * What a permission message says. The server sends `organizationId` with every
+ * message on the private channel; `permission` and `granted` name the change
+ * (the web names them in a toast; the phone has no toast, so it only refetches).
+ */
+interface PermissionsMessage {
+  role?: string;
+  userId?: string;
+  organizationId?: string;
+}
+
+/**
+ * Whether a message is about this person's access in this workspace: it names
+ * this person or this person's role, and not another organization (a person in
+ * several of them receives the messages of all of them on one channel).
+ */
+function isForMe(
+  payload: unknown,
+  me: { organizationId: string; userId: string; role: string | null },
+): boolean {
+  const p = (payload ?? {}) as PermissionsMessage;
+  if (p.organizationId && p.organizationId !== me.organizationId) return false;
+  return p.userId === me.userId || (!!p.role && p.role === me.role);
+}
+
+/**
+ * Listens on this person's own PRIVATE channel `user:{id}:perms` so the drawer
+ * updates the instant an admin changes this user's access (the server sends on
+ * that channel for every override write that concerns them; mirrors the web
+ * PermissionsRealtime component).
  *
- * On a relevant change (a role_permission_overrides row for THIS user's role,
- * or a user_permission_overrides row for THIS user) it does a light
- * fetchEffectivePermissions() → persists the new set → notifies
- * useEffectivePermissions() subscribers → the drawer re-renders with links
- * added/removed. (No visible toast: mobile has no toast lib; the live nav
- * update is the feedback. RLS already scopes which events this client receives,
- * so the org/user filters are just to avoid refreshing on an unrelated change.)
+ * The channel is joined only after the person's token is on the socket, which
+ * is kept in step when it refreshes, and only that person can receive on it:
+ * there is no fallback to a channel anyone can join. A join that fails is said
+ * once per launch (private-channel-join.ts).
+ *
+ * On a relevant message (it names THIS user or THIS user's role, and this
+ * organization) it does a light fetchEffectivePermissions() -> persists the
+ * new set -> notifies useEffectivePermissions() subscribers -> the drawer
+ * re-renders with links added/removed. (No visible toast: mobile has no toast
+ * lib; the live nav update is the feedback.)
  *
  * Pacing: the refresh is paced to one request per
  * PERMISSIONS_REFRESH_WINDOW_MS. The first matching message of a quiet period
@@ -62,7 +92,8 @@ function pacedRefresh(run: () => void, windowMs: number) {
  * more refresh when the window ends, so a change is on the screen at once or
  * within one window, and a run of messages is never more than two requests
  * per window. Cleanup (sign-out, workspace or role change) clears the window
- * timer and drops any pending refresh.
+ * timer, drops any pending refresh, leaves the channel and stops following the
+ * token.
  *
  * Fail-silent: if the socket can't open, the user falls back to the next
  * snapshot sync (60s/foreground). Never throws.
@@ -77,25 +108,37 @@ export function usePermissionsRealtime(params: {
   React.useEffect(() => {
     if (!organizationId || !userId) return;
     let channel: ReturnType<typeof supabase.channel> | null = null;
+    let cancelled = false;
+    let stopAuthSync: () => void = () => undefined;
     const paced = pacedRefresh(
       () => void fetchEffectivePermissions().catch(() => undefined),
       PERMISSIONS_REFRESH_WINDOW_MS,
     );
-    try {
-      // Broadcast (not postgres_changes): the server pings `perms:{org}` on every
-      // override write — reliable pub/sub, no RLS/replica-identity/token issues.
-      channel = supabase.channel(`perms:${organizationId}`);
+    const me = { organizationId, userId, role };
+
+    async function start() {
+      // Broadcast (not postgres_changes): the server pings this person's own
+      // private channel on every override write that concerns them. Joined with
+      // the token already on the socket; only the server can send on it.
+      const stop = await startRealtimeAuthSync();
+      if (cancelled) {
+        stop();
+        return;
+      }
+      stopAuthSync = stop;
+      channel = supabase.channel(`user:${userId}:perms`, { config: { private: true } });
       channel.on('broadcast', { event: 'changed' }, ({ payload }) => {
-        const p = (payload ?? {}) as { role?: string; userId?: string };
-        if (p.userId === userId || (!!p.role && p.role === role)) paced.request();
+        if (isForMe(payload, me)) paced.request();
       });
-      channel.subscribe();
-    } catch {
-      /* realtime unavailable — snapshot sync still refreshes permissions */
+      channel.subscribe((status) => noteJoinStatus('perms', status));
     }
+    // Fail-silent: realtime unavailable, the snapshot sync still refreshes.
+    void start().catch(() => undefined);
 
     return () => {
+      cancelled = true;
       paced.cancel();
+      stopAuthSync();
       if (channel) {
         try {
           void supabase.removeChannel(channel);

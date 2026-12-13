@@ -56,6 +56,8 @@ vi.mock('react', () => ({
     fn();
   },
 }));
+// Re-pinned by feat/private-realtime-channels-phone: the listener imports the join reporter, which imports the native Sentry module.
+vi.mock('./sentry', () => ({ Sentry: {} }));
 vi.mock('react-native', () => ({ Alert: { alert: (...a: unknown[]) => h.alert(...a) } }));
 vi.mock('./supabase', () => ({
   supabase: {

@@ -372,15 +372,13 @@ export async function probeAndSettle(
  * The verdict for a TARGETED revocation broadcast, and the only place the
  * broadcast's reason is allowed to matter.
  *
- * `user:{id}:sessions` is a PUBLIC realtime channel — broadcast.ts posts with
- * `private: false` — so anyone holding the shipped anon key and a user's uuid
- * can forge a payload on it. Since S5 a forged message about a live session
- * changes nothing at all: the listener asks the Auth server first and goes on
- * only when the session is gone (use-session-revocation.ts, session-check.ts),
- * so this gate is the second line. Letting a forged `reason` alone raise the
- * disabled gate would hand them the eviction, and the eviction TERMINALLY
- * REJECTS the device's offline outbox: real, unsent warehouse work, destroyed
- * by an unauthenticated message.
+ * `user:{id}:sessions` is a PRIVATE realtime channel: only this person
+ * receives on it and only the server sends on it (broadcast.ts). The message is
+ * still checked: the listener asks the Auth server first and goes on only when
+ * the session is gone (use-session-revocation.ts, session-check.ts), so this
+ * gate is the second line. The eviction TERMINALLY REJECTS the device's
+ * offline outbox (real, unsent warehouse work), so a `reason` alone never
+ * raises the disabled gate: the probe has to agree.
  *
  * So the two halves are split by what each can be trusted for. The BROADCAST
  * says what happened; the PROBE corroborates that it happened. A forged disable
@@ -396,7 +394,7 @@ export function gateForRevocation(
   claimsDisable: boolean,
   probe: AuthProbeResult,
 ): 'disabled' | null {
-  // GoTrue said so outright. That outranks anything on a public channel.
+  // GoTrue said so outright. That outranks any message.
   if (probe === 'disabled') return 'disabled';
   if (claimsDisable && probe === 'signed-out') return 'disabled';
   return null;

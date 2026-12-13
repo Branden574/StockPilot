@@ -8,6 +8,8 @@ import {
 } from './push-unbind';
 import { probedSessionStands, subjectOfSession } from './account-disabled-sign-out';
 import { decodeJwtPayload } from './mfa-level';
+import { noteJoinStatus } from './private-channel-join';
+import { startRealtimeAuthSync } from './realtime-auth';
 import { checkThisSession } from './session-check';
 import { readDeviceSessionTokens, supabase } from './supabase';
 
@@ -17,15 +19,18 @@ import { readDeviceSessionTokens, supabase } from './supabase';
  * SessionRevocationListener. Fail-silent (the refresh-token revocation still
  * logs the device out within the access-token TTL).
  *
- * A MESSAGE IS A CLAIM, NOT A FACT (S5, integrator decision 2026-11-02). The
- * channel is public: anyone holding the app's public key and the person's user
- * id can send `{ keepId: 'x' }` to it, and the phone used to sign out on that
- * alone. Every real sender ends the session before it sends, so the phone now
- * asks the Auth server about its own session first (session-check.ts), and
- * only an answer that the session is gone lets anything below happen. A
- * session the server still accepts means the message is forged or stale, and
- * no answer proves nothing: in both cases nothing happens at all, as on the
- * web. The question goes out on its own, never through auth-js's getUser(),
+ * THE CHANNEL IS PRIVATE. It is joined with this person's token already on the
+ * socket (realtime-auth.ts keeps it in step when the token refreshes), only
+ * this person can receive on it, and only the server sends on it. A join that
+ * fails is said once per launch (private-channel-join.ts) and the phone never
+ * joins a channel anyone can join.
+ *
+ * A MESSAGE IS STILL CHECKED, NOT TAKEN AS FACT (S5, integrator decision
+ * 2026-11-02). Every real sender ends the session before it sends, so the
+ * phone asks the Auth server about its own session first (session-check.ts),
+ * and only an answer that the session is gone lets anything below happen. A
+ * session the server still accepts means the message is stale, and no answer
+ * proves nothing: in both cases nothing happens at all, as on the web. The question goes out on its own, never through auth-js's getUser(),
  * which would remove the session from the device and leave the push token
  * delete below with no token to send.
  *
@@ -82,6 +87,7 @@ export function useSessionRevocation(
     if (!userId) return;
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let cancelled = false;
+    let stopAuthSync: () => void = () => undefined;
     let mySessionId: string | null = null;
 
     async function start() {
@@ -93,7 +99,17 @@ export function useSessionRevocation(
       const sessionId = decodeJwtPayload(session?.access_token)?.session_id;
       mySessionId = typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : null;
       if (cancelled) return;
-      channel = supabase.channel(`user:${userId}:sessions`);
+      // The channel is private: it is joined with this person's token already
+      // on the socket (kept in step when it refreshes), only this person can
+      // receive on it, and only the server sends on it. It never falls back to
+      // a channel anyone can join.
+      const stop = await startRealtimeAuthSync();
+      if (cancelled) {
+        stop();
+        return;
+      }
+      stopAuthSync = stop;
+      channel = supabase.channel(`user:${userId}:sessions`, { config: { private: true } });
       channel.on('broadcast', { event: 'revoked' }, ({ payload }) => {
         const p = (payload ?? {}) as { sessionIds?: string[]; keepId?: string | null };
         const targeted =
@@ -174,12 +190,13 @@ export function useSessionRevocation(
           onSignedOut();
         })();
       });
-      channel.subscribe();
+      channel.subscribe((status) => noteJoinStatus('sessions', status));
     }
     void start();
 
     return () => {
       cancelled = true;
+      stopAuthSync();
       if (channel) {
         try {
           void supabase.removeChannel(channel);
