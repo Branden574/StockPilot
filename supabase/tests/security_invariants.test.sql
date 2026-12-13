@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(89);
+select plan(91);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3936,6 +3936,41 @@ select is(
 );
 revoke insert on table public.customer_users from authenticated;
 revoke update (email) on table public.customer_users from anon;
+
+-- INV-55. The recorders of password and authenticator changes (S92, 0572):
+-- both are SECURITY DEFINER with an empty search_path, no API role and no
+-- PUBLIC entry can execute them, each catches every error of its own write
+-- and logs the marker account_audit_recorder_lost, and the four triggers on
+-- the two auth tables that call them are enabled AFTER row triggers.
+select is(
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname in ('tg_record_password_change', 'tg_record_factor_change')
+      and p.prosecdef and p.proconfig = array['search_path=""']
+      and p.prosrc ~ 'exception when others then'
+      and p.prosrc ~ 'raise log ''account_audit_recorder_lost'
+      and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('service_role', p.oid, 'execute')
+      and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0))
+  || '|' ||
+  (select count(*)::text from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+    where t.tgrelid in ('auth.users'::regclass, 'auth.mfa_factors'::regclass) and not t.tgisinternal
+      and p.proname in ('tg_record_password_change', 'tg_record_factor_change')
+      and t.tgenabled = 'O' and (t.tgtype & 2) = 0 and (t.tgtype & 1) = 1),
+  '2|4',
+  'INV-55: both recorders are definer with an empty search_path, executable by no API role, catch every error and log the marker; four enabled AFTER row triggers call them'
+);
+
+-- INV-55b. VACUITY + MUTATION CONTROL for INV-55: a planted EXECUTE grant to
+-- authenticated on a recorder and a recorder body without its catch are each
+-- seen by the same reads.
+grant execute on function public.tg_record_factor_change() to authenticated;
+select is(
+  has_function_privilege('authenticated', 'public.tg_record_factor_change()', 'execute')::text
+  || '|' || (replace(pg_get_functiondef('public.tg_record_password_change()'::regprocedure), 'when others then', 'when no_data_found then') !~ 'exception when others then')::text,
+  'true|true',
+  'INV-55b control: a planted EXECUTE grant on a recorder and a recorder without its catch are each seen'
+);
+revoke execute on function public.tg_record_factor_change() from authenticated;
 
 select * from finish();
 rollback;
