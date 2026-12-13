@@ -136,7 +136,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
 
   it('words the order proof files and Schedule events entry from the code that shows each thing', () => {
     const e = entry('order-proof-files-and-schedule-events-need-permissions');
-    expect(e.audience).toEqual({ roles: ['manager'] });
+    expect(e.audience).toEqual({ anyPermission: ['orders:approve', 'schedule:manage'] });
     expect(e.link).toBeUndefined();
     for (const text of ['Approve / fulfill orders', 'Orders module', 'Manage schedule']) expect(e.whatChanged).toContain(text);
     expect(source('app/(dashboard)/dashboard/orders/[id]/page.tsx')).toContain('const canManageAttachments = approverWritesHere;');
@@ -145,7 +145,10 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(svc).toContain("assertModuleEnabled(this.ctx, 'orders');");
     expect(svc).toContain("'write', this.ctx);");
     expect(e.howItAffectsYou).toContain('"You can\'t change this event. Ask a manager."');
-    expect(source('server/services/schedule.ts')).toContain('"You can\'t change this event. Ask a manager."');
+    const sch = source('server/services/schedule.ts');
+    expect(sch).toContain('"You can\'t change this event. Ask a manager."');
+    expect(e.howItAffectsYou).toContain('"Event not found"');
+    expect(sch.slice(sch.indexOf('async delete(id: string)'))).toContain("'Event not found'");
     expect(JSON.stringify(e)).not.toMatch(/\bbook/i);
   });
 

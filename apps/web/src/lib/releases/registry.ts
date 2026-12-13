@@ -577,15 +577,15 @@ export const RELEASES: Release[] = [
         id: 'order-proof-files-and-schedule-events-need-permissions',
         category: 'improved',
         area: 'Orders and Schedule',
-        title: 'Order proof files need Approve / fulfill orders, and changing Schedule events needs Manage schedule',
+        title: 'Order proof files follow Approve / fulfill orders, and Schedule events follow warehouse access',
         whatChanged:
-          'On the web, adding or removing an order\'s proof of delivery file now needs Approve / fulfill orders, the Orders module and permission to make changes in the order\'s warehouse. Changing or removing a Schedule event now needs Manage schedule and, when the event belongs to a warehouse, permission to make changes in that warehouse; an event with no warehouse needs only Manage schedule. Before, managers could do both.',
-        whyItMatters: 'Proof of delivery and the Schedule are changed by the people who work on them, in the warehouses they work in.',
+          'On the web, adding or removing an order\'s proof of delivery file now needs Approve / fulfill orders, the Orders module and permission to make changes in the order\'s warehouse, not the manager role. A Schedule event that belongs to a warehouse can be changed or removed only by someone who may make changes there, including its creator. Anyone with Manage schedule can change or remove an event, not only its creator or a manager. An event with no warehouse needs only Manage schedule.',
+        whyItMatters: 'Proof of delivery and Schedule events are changed by the people who work in that warehouse and hold the permission for it.',
         howItAffectsYou:
-          'Without these, an order shows its proof of delivery files but no Add or remove controls, and a Schedule event change does not go through: the page says "You can\'t change this event. Ask a manager." Admins and owners are not affected, and viewing orders and the Schedule is not changed.',
+          'Without Approve / fulfill orders, or without permission to make changes in the order\'s warehouse, an order shows its proof files but no Add or remove controls. A manager or admin without that permission loses them; staff who have it gain them. If you may not make changes in an event\'s warehouse, a change is refused with "You can\'t change this event. Ask a manager." and a removal with "Event not found".',
         whatToDo:
           'To get a control back, ask a workspace admin to give you Approve / fulfill orders or Manage schedule, or access to the warehouse.',
-        audience: { roles: ['manager'] },
+        audience: { anyPermission: ['orders:approve', 'schedule:manage'] },
       },
     ],
   },
