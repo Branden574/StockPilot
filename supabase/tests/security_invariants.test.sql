@@ -80,7 +80,8 @@
 begin;
 
 -- Re-pinned by 0578: the plan counts INV-58 and INV-58b.
-select plan(97);
+-- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
+select plan(100);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -4111,6 +4112,41 @@ $b$, '') as src
   'false',
   'INV-58b control: a create_rental body without the check is seen as not starting with it'
 );
+
+-- INV-59. The two functions that end the caller's sessions (0579) begin with
+-- the check that the session has met its account's sign-in factors: the first
+-- statement of each body is the refusal (42501, hint aal2_required), both stay
+-- SECURITY DEFINER with search_path auth, public and are executable by
+-- authenticated and service_role and by no anon or PUBLIC entry.
+select is(
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname in ('revoke_my_other_sessions', 'revoke_my_session')
+      and p.prosecdef and p.proconfig = array['search_path=auth, public']
+      and btrim(substring(p.prosrc from '(?s)begin(.*?)delete from'), E' \n\t')
+          = 'if not gate.session_meets_mfa() then raise exception ''Enter your authenticator code to continue.'' using errcode = ''42501'', hint = ''aal2_required''; end if;'
+      and has_function_privilege('authenticated', p.oid, 'execute') and has_function_privilege('service_role', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+      and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)),
+  '2',
+  'INV-59: both session-ending functions start with the sign-in factor check and keep their posture and grants'
+);
+
+-- INV-59b. VACUITY + MUTATION CONTROL for INV-59: a body with the check made
+-- inert and a planted EXECUTE grant to anon are each seen by the same reads.
+select is(
+  (btrim(substring(replace(pg_get_functiondef('public.revoke_my_session(uuid)'::regprocedure), 'if not gate.session_meets_mfa() then', 'if false then')
+          from '(?s)begin(.*?)delete from'), E' \n\t')
+     = 'if not gate.session_meets_mfa() then raise exception ''Enter your authenticator code to continue.'' using errcode = ''42501'', hint = ''aal2_required''; end if;')::text,
+  'false',
+  'INV-59b control: a body whose check is inert is not read as having it'
+);
+grant execute on function public.revoke_my_session(uuid) to anon;
+select is(
+  has_function_privilege('anon', 'public.revoke_my_session(uuid)', 'execute')::text,
+  'true',
+  'INV-59b control: a planted EXECUTE grant to anon on a session function is seen'
+);
+revoke execute on function public.revoke_my_session(uuid) from anon;
 
 select * from finish();
 rollback;
