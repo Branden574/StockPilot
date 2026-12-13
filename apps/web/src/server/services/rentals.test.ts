@@ -885,3 +885,38 @@ describe('RentalsService.list', () => {
     expect(rentals).toHaveLength(2);
   });
 });
+
+describe('RentalsService.create: the authenticator-code refusal', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('maps a 42501 with the hint aal2_required to the step-up refusal', async () => {
+    const { ctx } = makeCtx({
+      rpcResults: {
+        create_rental: {
+          data: null,
+          error: {
+            code: '42501',
+            hint: 'aal2_required',
+            message: 'Enter your authenticator code to continue.',
+          },
+        },
+      },
+    });
+    await expect(new RentalsService(ctx).create(validCreateInput)).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'Re-authenticate with MFA before performing this action.',
+    });
+  });
+
+  it('keeps today\'s answer for a 42501 without the hint', async () => {
+    const { ctx } = makeCtx({
+      rpcResults: {
+        create_rental: { data: null, error: { code: '42501', message: 'forbidden' } },
+      },
+    });
+    await expect(new RentalsService(ctx).create(validCreateInput)).rejects.toMatchObject({
+      code: 'forbidden',
+      message: "You don't have write access to this rental's warehouse.",
+    });
+  });
+});
