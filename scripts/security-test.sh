@@ -1875,6 +1875,15 @@ PGTAP_TESTS=(
   # footprint is scripts/db-concurrency/0559_migration_lock_footprint.sh.
   supabase/tests/0559_item_saves_need_the_charter_the_member_works_in.test.sql
 
+  # A portal user row (customer_users) is created and changed only by the
+  # server (0568, docket S84): INSERT and UPDATE are revoked from anon and
+  # authenticated, SELECT and DELETE stay, service_role keeps every privilege;
+  # the invite and re-invite (server client), the acceptance stamp, the
+  # removal and the cascades keep working, and the migration's preflight and
+  # post-check are replayed from the recorded statements. The lock footprint
+  # is scripts/db-concurrency/0568_migration_lock_footprint.sh.
+  supabase/tests/0568_portal_user_rows_are_written_by_the_server.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
