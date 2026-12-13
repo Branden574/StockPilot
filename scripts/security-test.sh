@@ -1996,6 +1996,13 @@ PGTAP_TESTS=(
   # and a recorder that never fails the auth server's own write. The lock
   # footprint is scripts/db-concurrency/0572_migration_lock_footprint.sh.
   supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql
+  # Write rules follow the app's checks, part D (0573, docket S11, slice D):
+  # bins and the default bin ask locations:manage and write access to the
+  # warehouse; tags, procedures, procedure videos, procedure comments and the
+  # procedure-videos bucket ask categories:manage (and the procedures module
+  # where the app does). Lock footprint:
+  # scripts/db-concurrency/0573_migration_lock_footprint.sh.
+  supabase/tests/0573_setup_write_rules.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
