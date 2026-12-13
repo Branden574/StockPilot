@@ -150,16 +150,20 @@ function adminClient() {
           },
         ]);
       }
+      // Re-pinned by fix/portal-opens-the-first-accepted-customer: the module and organization reads are batched lists.
       if (name === 'organization_modules') {
-        return table({ module_id: 'b2b_portal', settings: { pricingMode: 'priced' } });
+        return table({ module_id: 'b2b_portal', settings: { pricingMode: 'priced' } }, [
+          { organization_id: ORG_ID, module_id: 'b2b_portal', settings: { pricingMode: 'priced' } },
+        ]);
       }
       if (name === 'organizations') {
-        return table({
+        const row = {
           name: 'ACE North Region',
           logo_url: null,
           plan: null,
           access_tier: 'business',
-        });
+        };
+        return table(row, [{ id: ORG_ID, ...row }]);
       }
       return table(null);
     },
