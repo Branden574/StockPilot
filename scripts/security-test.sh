@@ -1821,6 +1821,14 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0550_migration_lock_footprint.sh.
   supabase/tests/0550_default_organization_must_be_a_membership.test.sql
 
+  # The logo bucket's read rule (0551, docket S76): the bucket's object list is
+  # read only by an admin of the folder's organization, from the first folder of
+  # the object name; the three write rules are unchanged; the migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0551_migration_lock_footprint.sh.
+  supabase/tests/0551_logo_bucket_read_rule.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
