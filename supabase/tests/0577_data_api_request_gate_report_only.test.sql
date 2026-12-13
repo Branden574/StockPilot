@@ -38,6 +38,7 @@
 -- subtransaction. Synthetic ids and example.test addresses only. Namespace
 -- 9b7e0000. begin/rollback: nothing leaks.
 
+-- Re-pinned by 0582 (schema gate gains gate.request_context_org(uuid), a SECURITY DEFINER function: S7, D8 and the preflight replays A3 to A9 account for it).
 begin;
 select plan(62);
 
@@ -201,7 +202,7 @@ select is(
   (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'gate') || '|'
   || (select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = to_regnamespace('gate')),
-  '0|aal2_pre_request,factor_read_state,session_meets_mfa',
+  '0|aal2_pre_request,factor_read_state,request_context_org,session_meets_mfa',
   'S7: schema gate holds exactly the three functions and no relation');
 
 -- ══ H. Header values ═══════════════════════════════════════════════════════
@@ -441,7 +442,7 @@ select is(
   '1', 'D7: the body holds no RAISE EXCEPTION (this stage refuses nothing)');
 select is(
   (select ((select count(*) from pg_proc p where p.pronamespace = to_regnamespace('gate') and p.prosecdef)::text)),
-  '2', 'D8: of schema gate''s functions only the two earlier ones are SECURITY DEFINER');
+  '3', 'D8: of schema gate''s functions only the two earlier ones are SECURITY DEFINER');
 
 -- ══ A. The migration''s own statements ═════════════════════════════════════
 create function pg_temp.mig(p_tag text) returns text language sql stable as $$
@@ -484,24 +485,24 @@ select is(pg_temp.mig_count('$prereq_pre$') || '/' || pg_temp.mig_count('$prereq
 select is(pg_temp.try_block('$prereq_pre$', null) like '55000:prereq_preflight:%gate.aal2_pre_request() already exists;%'
           and pg_temp.try_block('$prereq_pre$', null) like '%role authenticator already carries 1 pgrst.* setting(s);%',
   true, 'A2: run again after the migration, the preflight stops before changing anything (55000) naming the function and the setting');
-select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request()'), 'ok',
+select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); drop function gate.request_context_org(uuid)'), 'ok',
   'A3: on the state before the migration the preflight passes');
-select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); alter role authenticator set pgrst.max_rows = ''5'''),
+select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); drop function gate.request_context_org(uuid); alter role authenticator set pgrst.max_rows = ''5'''),
   '55000:prereq_preflight:prereq_preflight: role authenticator already carries 1 pgrst.* setting(s);',
   'A4: any other pgrst.* setting already on the role stops it');
-select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); alter role authenticator in database postgres set pgrst.max_rows = ''5'''),
+select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); drop function gate.request_context_org(uuid); alter role authenticator in database postgres set pgrst.max_rows = ''5'''),
   '55000:prereq_preflight:prereq_preflight: role authenticator already carries 1 pgrst.* setting(s);',
   'A5: the same for a setting made for one database');
-select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); create or replace function gate.session_meets_mfa() returns boolean language plpgsql security definer set search_path = '''' as $f$ begin return false; end $f$'),
+select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); drop function gate.request_context_org(uuid); create or replace function gate.session_meets_mfa() returns boolean language plpgsql security definer set search_path = '''' as $f$ begin return false; end $f$'),
   '55000:prereq_preflight:prereq_preflight: gate.session_meets_mfa() body is ' || md5(' begin return false; end ') || ', not the pinned one;',
   'A6: a changed helper body stops it, naming the helper');
-select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); grant execute on function gate.factor_read_state() to authenticated'),
+select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); drop function gate.request_context_org(uuid); grant execute on function gate.factor_read_state() to authenticated'),
   '55000:prereq_preflight:prereq_preflight: gate.factor_read_state() ACL is {postgres=X/postgres,anon=X/postgres,authenticated=X/postgres};',
   'A7: a changed ACL on the premise check stops it');
-select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); create function gate.zz_extra() returns int language sql as ''select 1'''),
+select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); drop function gate.request_context_org(uuid); create function gate.zz_extra() returns int language sql as ''select 1'''),
   '55000:prereq_preflight:prereq_preflight: schema gate holds 3 functions, not exactly 2;',
   'A8: an extra function in schema gate stops it');
-select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); set local role authenticated'),
+select is(pg_temp.try_block('$prereq_pre$', 'alter role authenticator reset pgrst.db_pre_request; drop function gate.aal2_pre_request(); drop function gate.request_context_org(uuid); set local role authenticated'),
   '55000:prereq_preflight:prereq_preflight: gate.session_meets_mfa() is owned by postgres, not the migration role (authenticated); gate.factor_read_state() is owned by postgres, not the migration role (authenticated); the migration role (authenticated) is not a member of supabase_privileged_role;',
   'A9: run by a role that owns neither function and is no member of supabase_privileged_role, it stops naming all three');
 select is(pg_temp.try_block('$prereq_post$', null), 'ok',
