@@ -1719,6 +1719,13 @@ PGTAP_TESTS=(
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
+  # Write rules follow the app's checks, part B (0542, docket S11, slice
+  # S11-B): vendor_item_mappings, po_imports, po_import_lines and the
+  # po-imports bucket are written by the people who hold purchase_orders:manage
+  # (and, for imports and lines, an organization with the po_imports module
+  # on). The lock footprint is
+  # scripts/db-concurrency/0542_migration_lock_footprint.sh.
+  supabase/tests/0542_purchasing_write_rules.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
