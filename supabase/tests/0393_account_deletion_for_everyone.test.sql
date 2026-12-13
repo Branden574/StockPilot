@@ -555,10 +555,11 @@ select is(
               where c.conrelid = 'public.order_requests'::regclass and c.conname = 'order_requests_delivery_target_chk'),
   '|true/true',
   'K18: F12: no NOT VALID constraint is left in public or auth (a NOT VALID CHECK refused the FK''s SET NULL on 5 legacy orders), and order_requests_delivery_target_chk is 0393''s text (the two arms plus the five legacy ids in their legacy shape) and validated');
+-- Re-pinned by 0572: the list gains trg_zz_record_password_change.
 select is(
   (select string_agg(t.tgname, ',' order by t.tgname collate "C") from pg_trigger t
     where t.tgrelid = 'auth.users'::regclass and not t.tgisinternal),
-  'on_auth_user_before_delete,on_auth_user_created,on_auth_user_email_updated',
+  'on_auth_user_before_delete,on_auth_user_created,on_auth_user_email_updated,trg_zz_record_password_change',
   'K19: auth.users carries exactly the two earlier triggers and 0393''s');
 select is(
   (select bool_and(coalesce(obj_description(p.oid, 'pg_proc') ~ '0393', false))::text

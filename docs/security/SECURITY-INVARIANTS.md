@@ -2244,6 +2244,35 @@ actually fire.
   recorded statements) and the lock footprint in
   `scripts/db-concurrency/0566_migration_lock_footprint.sh`.
 
+### INV-C24 — password changes and verified authenticators are recorded by the database
+
+- **Invariant**: a change of an account's stored password value
+  (`auth.users.encrypted_password`) writes one `audit_logs` row
+  `auth_user.password.changed`; a factor that becomes verified (inserted
+  verified, or its status moved to verified) writes `auth_factor.enrolled`; a
+  verified factor that is deleted or whose status leaves verified writes
+  `auth_factor.unenrolled`. The row is written in the transaction of the
+  change, by a `SECURITY DEFINER` trigger function with an empty search path
+  that no API role can execute; it holds the account, its audit organization
+  (`_account_audit_organization`), `source` `database`, `made_as`, and for a
+  factor its id and type, never a password value, secret or credential. A
+  factor that was never verified, and a factor removed with its account, write
+  nothing. The recorders never fail the write that fired them: an error is
+  caught and logged as one server log line starting
+  `account_audit_recorder_lost` (event and sqlstate only). The web's own rows
+  for the same changes keep their names and are not folded.
+- **Why it matters**: these changes happen inside the auth server, so a
+  record kept only by the web is absent for any change that did not pass the
+  web. The record is kept where the change is committed, without ever making
+  sign-up, a password change or an authenticator set-up depend on it.
+- **Enforced by**: migration 0572 (two functions, four `CREATE OR REPLACE
+  TRIGGER` statements), behind a preflight, a lock prelude and a post-check.
+- **Tested at**:
+  [`0572_sign_in_changes_recorded_by_the_database.test.sql`](../../supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql)
+  and `security_invariants.test.sql` INV-54 and INV-54b (with planted
+  controls); lock footprint in
+  `scripts/db-concurrency/0572_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
