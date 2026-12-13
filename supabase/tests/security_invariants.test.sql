@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(78);
+select plan(81);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3722,6 +3722,47 @@ create or replace trigger organizations_mfa_policy_guard
   before update of mfa_policy on public.organizations
   for each row when (old.mfa_policy is distinct from new.mfa_policy)
   execute function public.tg_organizations_mfa_policy_guard();
+
+-- INV-49. A portal user's invitation and acceptance times, and the customer
+-- and account a customer_users row joins, are recorded by the server (S64,
+-- INV-C15): trg_customer_users_server_stamps is enabled, fires before every
+-- insert and update for each row (tgtype 23, no WHEN clause, no column list),
+-- calls tg_customer_users_server_stamps, which is SECURITY INVOKER (a DEFINER
+-- trigger always sees the owner and never enforces), is owned by postgres, has
+-- a pinned search_path and is executable by no API role and not by PUBLIC; and
+-- it is the table's only trigger.
+create function pg_temp.cu_stamps() returns text language sql stable as $f$
+  select coalesce((select t.tgenabled::text || '|' || t.tgtype::text || '|' || (t.tgqual is null)::text
+                          || '|' || coalesce(nullif(t.tgattr::text, ''), '-') || '|' || p.proname || '|' || p.prosecdef::text
+                          || '|' || array_to_string(p.proconfig, ',') || '|' || pg_get_userbyid(p.proowner)
+                          || '|' || has_function_privilege('anon', p.oid, 'execute')::text
+                          || '|' || has_function_privilege('authenticated', p.oid, 'execute')::text
+                          || '|' || has_function_privilege('service_role', p.oid, 'execute')::text
+                          || '|' || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
+                          || '|' || (select count(*) from pg_trigger o where o.tgrelid = t.tgrelid and not o.tgisinternal)::text
+                     from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                    where t.tgrelid = 'public.customer_users'::regclass
+                      and t.tgname = 'trg_customer_users_server_stamps'), 'missing')
+$f$;
+select is(
+  pg_temp.cu_stamps(),
+  'O|23|true|-|tg_customer_users_server_stamps|false|search_path=public, pg_temp|postgres|false|false|false|false|1',
+  'INV-49: the customer_users stamp trigger is enabled, before insert and update, for each row, with no WHEN clause or column list, runs a SECURITY INVOKER function owned by postgres with a pinned search path that no API role or PUBLIC can execute, and is the table''s only trigger'
+);
+
+-- INV-49b. VACUITY + MUTATION CONTROL for INV-49: a disabled trigger and a
+-- trigger narrowed by a WHEN clause are each seen by the same reading. Each
+-- is undone at once.
+alter table public.customer_users disable trigger trg_customer_users_server_stamps;
+select is(substr(pg_temp.cu_stamps(), 1, 1), 'D', 'INV-49b control: a disabled customer_users stamp trigger is seen');
+alter table public.customer_users enable trigger trg_customer_users_server_stamps;
+create or replace trigger trg_customer_users_server_stamps
+  before insert or update on public.customer_users
+  for each row when (false) execute function public.tg_customer_users_server_stamps();
+select is(substr(pg_temp.cu_stamps(), 6, 5), 'false', 'INV-49b control: a customer_users stamp trigger narrowed by a WHEN clause is seen');
+create or replace trigger trg_customer_users_server_stamps
+  before insert or update on public.customer_users
+  for each row execute function public.tg_customer_users_server_stamps();
 
 select * from finish();
 rollback;

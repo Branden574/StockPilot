@@ -1729,6 +1729,20 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0543_migration_lock_footprint.sh.
   supabase/tests/0543_module_plan_check_names_every_module.test.sql
 
+  # A portal user's invitation and acceptance times, and the customer and
+  # account a customer_users row joins, are recorded by the server (0544,
+  # docket S64): for every writer except service_role, postgres and
+  # supabase_admin an insert leaves accepted_at null and invited_at now(),
+  # and an update that changes accepted_at, invited_at, user_id or
+  # customer_id is refused (42501, customer_users_server_managed). The app's
+  # invite and re-invite, an email change and a removal keep working for
+  # every role the table's rules admit, the service role's acceptance stamp
+  # and the foreign key actions of an account deletion pass, and the
+  # migration's preflight, lock prelude and post-check are replayed from the
+  # recorded statements. The lock footprint is
+  # scripts/db-concurrency/customer_users_server_stamps_migration_lock_footprint.sh.
+  supabase/tests/0544_customer_users_server_stamps.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
