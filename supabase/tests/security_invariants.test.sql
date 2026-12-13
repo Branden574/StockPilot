@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(91);
+select plan(93);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3971,6 +3971,50 @@ select is(
   'INV-55b control: a planted EXECUTE grant on a recorder and a recorder without its catch are each seen'
 );
 revoke execute on function public.tg_record_factor_change() from authenticated;
+
+-- INV-56. Tables and a bucket that no app writes (S11-G, 0575): import_jobs,
+-- inventory_stock, putaway_moves, size_count_adjustments and
+-- tolerance_profiles keep row level security with their SELECT policy as the
+-- only policy and give neither anon nor authenticated INSERT, UPDATE or
+-- DELETE; shipments, shipment_lines and outbox_events give them none either;
+-- storage.objects has no INSERT, UPDATE or DELETE rule for the
+-- size-count-training or cycle-count-scans bucket.
+select is(
+  (select count(*)::text from pg_class c
+    where c.oid = any (array['public.import_jobs'::regclass, 'public.inventory_stock'::regclass, 'public.putaway_moves'::regclass,
+                             'public.size_count_adjustments'::regclass, 'public.tolerance_profiles'::regclass])
+      and c.relrowsecurity
+      and (select array_agg(p.polcmd::text) from pg_policy p where p.polrelid = c.oid) = array['r'])
+  || '|' ||
+  (select count(*)::text from unnest(array['import_jobs', 'inventory_stock', 'putaway_moves', 'size_count_adjustments', 'tolerance_profiles',
+                                           'shipments', 'shipment_lines', 'outbox_events']) t(t),
+          unnest(array['anon', 'authenticated']) r(r), unnest(array['INSERT', 'UPDATE', 'DELETE']) pr(pr)
+    where has_table_privilege(r.r, format('public.%I', t.t), pr.pr))
+  || '|' ||
+  (select count(*)::text from pg_policy p
+    where p.polrelid = 'storage.objects'::regclass and p.polcmd in ('a', 'w', 'd', '*')
+      and (p.polname ~ '^(size-count-training|cycle-count-scans)'
+           or coalesce(pg_get_expr(p.polqual, p.polrelid), '') || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') ~ '(size-count-training|cycle-count-scans)')),
+  '5|0|0',
+  'INV-56: the five unused tables have only their SELECT policy and no API write privilege (nor shipments, shipment_lines, outbox_events); no write rule names the size-count-training or cycle-count-scans bucket'
+);
+
+-- INV-56b. VACUITY + MUTATION CONTROL for INV-56: a planted INSERT grant to
+-- authenticated and a planted bucket write rule are each seen by the same
+-- reads.
+grant insert on table public.tolerance_profiles to authenticated;
+create policy "size-count-training plant" on storage.objects for insert to authenticated
+  with check (bucket_id = 'size-count-training');
+select is(
+  has_table_privilege('authenticated', 'public.tolerance_profiles', 'INSERT')::text
+  || '|' || (select count(*)::text from pg_policy p
+              where p.polrelid = 'storage.objects'::regclass and p.polcmd in ('a', 'w', 'd', '*')
+                and p.polname ~ '^(size-count-training|cycle-count-scans)'),
+  'true|1',
+  'INV-56b control: a planted INSERT grant on an unused table and a planted bucket write rule are each seen'
+);
+revoke insert on table public.tolerance_profiles from authenticated;
+drop policy "size-count-training plant" on storage.objects;
 
 select * from finish();
 rollback;

@@ -98,11 +98,13 @@ select is(
   1, 'the L tally is 1');
 
 -- 9. Staff A records a manual adjustment (audit row).
-select lives_ok(
+-- Re-pinned by 0575 (docket S11-G): the API roles hold no INSERT on size_count_adjustments (no app writes it), so a staff member's insert is refused.
+select throws_ok(
   $$ insert into public.size_count_adjustments
        (session_id, organization_id, size, previous_quantity, new_quantity, delta, reason, operator_id)
      values ('5c028300-0000-0000-0000-0000000000e0','5c028300-0000-0000-0000-000000000001','M',2,3,1,'miscount','5c028300-0000-0000-0000-000000000003') $$,
-  'staff can record a size-tally adjustment');
+  '42501', 'permission denied for table size_count_adjustments',
+  'staff cannot record a size-tally adjustment directly');
 
 -- 10. Staff A can read their own org's session.
 select is(
