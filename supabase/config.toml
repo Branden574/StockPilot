@@ -52,11 +52,6 @@ buckets.item-images.public = false
 buckets.item-images.file_size_limit = "10MiB"
 buckets.item-images.allowed_mime_types = ["image/png", "image/jpeg", "image/webp", "image/avif", "image/heic"]
 
-buckets.item-attachments.public = false
-buckets.item-attachments.file_size_limit = "20MiB"
-# Dormant bucket (no app writer yet) — pinned conservatively; 0325 mirrors this in prod.
-buckets.item-attachments.allowed_mime_types = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"]
-
 buckets.org-logos.public = true
 buckets.org-logos.file_size_limit = "5MiB"
 buckets.org-logos.allowed_mime_types = ["image/png", "image/jpeg", "image/webp", "image/avif"]

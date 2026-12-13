@@ -1913,6 +1913,26 @@ PGTAP_TESTS=(
   # is scripts/db-concurrency/0566_migration_lock_footprint.sh.
   supabase/tests/0566_member_writes_follow_permission.test.sql
 
+  # A portal user row (customer_users) is created and changed only by the
+  # server (0568, docket S84): INSERT and UPDATE are revoked from anon and
+  # authenticated, SELECT and DELETE stay, service_role keeps every privilege;
+  # the invite and re-invite (server client), the acceptance stamp, the
+  # removal and the cascades keep working, and the migration's preflight and
+  # post-check are replayed from the recorded statements. The lock footprint
+  # is scripts/db-concurrency/0568_migration_lock_footprint.sh.
+  supabase/tests/0568_portal_user_rows_are_written_by_the_server.test.sql
+
+  # Private Realtime channels (0570, docket S55 and S59): the per-person
+  # channels user:<id>:sessions and user:<id>:perms are read by their own
+  # member only (two SELECT rules on realtime.messages, no write rule for any
+  # role); another member, a suffix or prefix, a differently cased id, any
+  # other topic, no user id and anon read nothing; a disabled account still
+  # reads its own two topics; the service role is not held. The migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0570_migration_lock_footprint.sh.
+  supabase/tests/0570_private_realtime_channels.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
@@ -1938,6 +1958,44 @@ PGTAP_TESTS=(
   # and no INSERT on the maintenance photo table. The lock footprint is
   # scripts/db-concurrency/0564_migration_lock_footprint.sh.
   supabase/tests/0564_privileges_no_caller_uses.test.sql
+
+  # Grants and rules nobody uses, part two (0569, docket S9): the unused
+  # attachment policies and the empty bucket are gone, and a maintenance photo
+  # row names its own request's folder. The lock footprint is
+  # scripts/db-concurrency/0569_migration_lock_footprint.sh.
+  supabase/tests/0569_unused_attachment_rules_and_photo_path_check.test.sql
+
+  # Write rules follow the app's checks, part C (0567, docket S11, slice
+  # S11-C): item_tags, uom_conversions, lot_pick_events and
+  # item_price_observations are written by the people who hold items:update
+  # (a tag may also be added by the member who created the item and holds
+  # items:create), with the lot_serial and price_tracking modules where the
+  # app asks them. The lock footprint is
+  # scripts/db-concurrency/0567_migration_lock_footprint.sh.
+  supabase/tests/0567_item_detail_write_rules.test.sql
+
+  # Session factor helper (0571): schema gate, not served by the Data API,
+  # holds gate.session_meets_mfa() and gate.factor_read_state(). The helper
+  # answers true with no account on the request, at aal2, or for an account
+  # with no verified factor, and false otherwise (a planted verified factor at
+  # aal1 answers false, so a helper that could not see factor rows fails the
+  # file); a catalog error reading the factor table answers true, sets
+  # sp_gate.catalog_error and logs once, any other error is raised (on a twin
+  # of the helper's own text); the premise check reads both columns the helper
+  # filters on. Both functions are SECURITY DEFINER owned by postgres with
+  # search_path empty; EXECUTE for authenticated only (the helper) and anon
+  # only (the premise check); the migration's own preflight is replayed from
+  # the recorded statements. The lock footprint is
+  # scripts/db-concurrency/0571_migration_lock_footprint.sh; the catalog error
+  # cases on the real factor table, as a local superuser, are
+  # scripts/db-concurrency/0571_gate_catalog_errors.sh.
+  supabase/tests/0571_gate_schema_and_helper.test.sql
+  # Password changes and verified authenticators added or removed are
+  # recorded by the database (0572, docket S92): one audit row per change in
+  # the transaction of the change, whichever client made it, with no secret,
+  # and a recorder that never fails the auth server's own write. The lock
+  # footprint is scripts/db-concurrency/0572_migration_lock_footprint.sh.
+  supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2431,6 +2489,18 @@ WEB_TESTS=(
   src/app/auth/confirm/press-gate.test.ts
   src/app/auth/confirm/route.recipient-session.test.ts
   src/app/auth/confirm/route.email-change-replaced.test.ts
+  # A portal invitation opens the customer workspace it was sent for: the
+  # press leaves a short-lived pass for the link's own account and customer
+  # (HttpOnly, sent to the portal only, never in the address), the signed
+  # reference and its recipient check cover a customer invitation, and the
+  # portal takes the pass only for the signed-in account it names and falls
+  # back to the member's own choice of workspace without one.
+  src/app/auth/confirm/route.portal-pass.test.ts
+  src/lib/auth/confirm-link.customer.test.ts
+  src/lib/auth/confirm-recipient.customer.test.ts
+  src/lib/auth/portal-invite-pass.test.ts
+  src/server/services/portal-invite-choice.test.ts
+  src/server/services/portal.invite-pass.test.ts
   src/lib/auth/platform-admin.test.ts
   src/lib/auth/platform-passphrase.test.ts
   src/lib/auth/api-key.test.ts

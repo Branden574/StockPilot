@@ -212,18 +212,11 @@ describe('resolvePortalContext: the customer chosen among several mappings', () 
     expect(state.updates).toEqual([]);
   });
 
-  it('one invited mapping: that customer opens and its acceptance is stamped once', async () => {
+  // Re-pinned by fix/portal-invite-opens-its-workspace-web: an invited mapping opens only as the account's single mapping or through its own invitation pass, and a visit stores no acceptance.
+  it('one invited mapping: that customer opens for the visit and nothing is stored', async () => {
     seed({ mappings: [mapping(CUST_A1, null, '2026-09-01T00:00:00Z')] });
     expect(await resolvePortalContext()).toMatchObject({ customerId: CUST_A1 });
-    expect(state.updates).toHaveLength(1);
-    expect(state.updates[0]).toMatchObject({
-      table: 'customer_users',
-      eqs: [
-        ['customer_id', CUST_A1],
-        ['user_id', USER],
-      ],
-      isNull: ['accepted_at'],
-    });
+    expect(state.updates).toEqual([]);
   });
 
   it('two accepted mappings in one workspace: the earliest acceptance opens, whichever was invited last', async () => {
@@ -279,16 +272,15 @@ describe('resolvePortalContext: the customer chosen among several mappings', () 
     expect(state.updates).toEqual([]);
   });
 
-  it('only invited mappings: the newest invite alone opens and only it is stamped', async () => {
+  it('only invited mappings: none opens without its invitation pass, and nothing is stored', async () => {
     seed({
       mappings: [
         mapping(CUST_A1, null, '2026-09-01T00:00:00Z'),
         mapping(CUST_B1, null, '2026-11-01T00:00:00Z'),
       ],
     });
-    expect(await resolvePortalContext()).toMatchObject({ customerId: CUST_B1 });
-    expect(state.updates).toHaveLength(1);
-    expect(state.updates[0]!.eqs).toContainEqual(['customer_id', CUST_B1]);
+    expect(await resolvePortalContext()).toBeNull();
+    expect(state.updates).toEqual([]);
   });
 
   it('only invited mappings and the newest one has its portal off: null, and the older invite is not opened or stamped', async () => {
@@ -351,7 +343,7 @@ describe('resolvePortalContext: the customer chosen among several mappings', () 
     expect(await resolvePortalContext()).toMatchObject({ customerId: CUST_B1 });
   });
 
-  it('an archived customer is no mapping at all: its acceptance does not keep an invited mapping from opening', async () => {
+  it('an archived customer still counts as a mapping: an invited mapping beside it does not open without its pass', async () => {
     seed({
       mappings: [
         mapping(CUST_A1, '2026-10-01T00:00:00Z', '2026-09-01T00:00:00Z'),
@@ -359,7 +351,7 @@ describe('resolvePortalContext: the customer chosen among several mappings', () 
       ],
       customers: [customer(CUST_A1, ORG_A, 'archived'), customer(CUST_B1, ORG_B)],
     });
-    expect(await resolvePortalContext()).toMatchObject({ customerId: CUST_B1 });
+    expect(await resolvePortalContext()).toBeNull();
   });
 
   it('no mapping at all: null', async () => {

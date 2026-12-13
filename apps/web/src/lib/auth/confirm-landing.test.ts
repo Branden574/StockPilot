@@ -40,7 +40,10 @@ import { CONFIRM_FALLBACK_LANDING, CONFIRM_LANDINGS, confirmLanding } from './co
 // ─────────────────────────────────────────────────────────────────────────
 
 /** One confirmLinkUrl({...}) call: each property as written in the source. */
-type LinkCall = Record<'type' | 'tokenHash' | 'userId' | 'next', string | undefined>;
+type LinkCall = Record<
+  'type' | 'tokenHash' | 'userId' | 'next' | 'portalCustomerId',
+  string | undefined
+>;
 
 interface Reading {
   /** The confirmLinkUrl({...}) calls. */
@@ -82,6 +85,7 @@ function linkCall(node: ts.CallExpression, file: ts.SourceFile): LinkCall {
     tokenHash: undefined,
     userId: undefined,
     next: undefined,
+    portalCustomerId: undefined,
   };
   if (!arg || !ts.isObjectLiteralExpression(arg)) {
     call.type = `<not an object literal: ${arg?.getText(file) ?? 'none'}>`;
@@ -442,8 +446,14 @@ describe("the app's confirmation emails land where the route sends them", () => 
       'server/actions/platform-admin.ts': [
         { type: "'invite'", next: "'/reset/complete'", userId: 'newUserId' },
       ],
+      // Re-pinned by fix/portal-invitation-opens-its-own-workspace: the portal invite also names its customer, the one read in the organization.
       'server/services/customers.ts': [
-        { type: 'linkType', next: "'/portal'", userId: 'authUserId' },
+        {
+          type: 'linkType',
+          next: "'/portal'",
+          userId: 'authUserId',
+          portalCustomerId: '(customer as { id: string }).id',
+        },
       ],
       // The email change carries no next: the route fixes its destination.
       'server/services/email-change.ts': [
@@ -506,7 +516,7 @@ describe("the app's confirmation emails land where the route sends them", () => 
   it('the portal invite signs its link before it maps the person to the customer', () => {
     const src = readFileSync(path.join(WEB_SRC, 'server/services/customers.ts'), 'utf8');
     const signed = src.indexOf('confirmLinkUrl({');
-    const mapped = src.indexOf(".from('customer_users')\n      .upsert(");
+    const mapped = src.indexOf("admin.from('customer_users').upsert(");
     expect(signed).toBeGreaterThan(-1);
     expect(mapped).toBeGreaterThan(signed);
   });

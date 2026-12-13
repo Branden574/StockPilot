@@ -34,7 +34,11 @@ import {
   MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY,
   TeamService,
 } from './team';
-import { UOM_CONVERSION_DELETE_MANAGERS_ONLY_COPY, UomConversionsService } from './uom-conversions';
+import {
+  UOM_CONVERSION_DELETE_MANAGERS_ONLY_COPY,
+  UOM_CONVERSION_WRITE_MANAGERS_ONLY_COPY,
+  UomConversionsService,
+} from './uom-conversions';
 import {
   VENDOR_MAPPING_DELETE_MANAGERS_ONLY_COPY,
   VendorItemMappingsService,
@@ -409,6 +413,27 @@ describe('a unit conversion or vendor mapping delete the database refused says o
       code: 'not_found',
       message: 'Unit conversion not found.',
     });
+  });
+
+  it('a conversion save below the manager role is refused before any read or write, with the plain sentence', async () => {
+    const stub = makeSupabaseStub({} as Results);
+    await expect(
+      new UomConversionsService(ctx(stub, staffWithItems)).upsert({
+        itemId: ROW,
+        fromUom: 'case',
+        toUom: 'each',
+        numerator: 12,
+        denominator: 1,
+        roundingRule: 'round',
+      } as never),
+    ).rejects.toMatchObject({
+      code: 'forbidden',
+      message: UOM_CONVERSION_WRITE_MANAGERS_ONLY_COPY,
+    });
+    expect(UOM_CONVERSION_WRITE_MANAGERS_ONLY_COPY).toBe(
+      'Only managers and admins can change unit conversions.',
+    );
+    expect(audit).not.toHaveBeenCalled();
   });
 
   it('a mapping still there after a delete that removed nothing: only managers can', async () => {

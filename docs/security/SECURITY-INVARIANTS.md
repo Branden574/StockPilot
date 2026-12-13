@@ -155,7 +155,21 @@
      compares a code (allowlist A's reason for it says so; INV-2 still finds
      auth.uid() in its body). The two file counts in section 10 were counted
      again from the manifests in `scripts/security-test.sh`, which gain one
-     pgTAP file with this entry; the assertion count was not re-derived. -->
+     pgTAP file with this entry; the assertion count was not re-derived.
+
+     AMENDED 2026-12-12 (migration 0571): INV-B5 now reads `public`, `ledger`
+     and `gate`. 0571 adds schema `gate` with two SECURITY DEFINER functions
+     owned by postgres (gate.session_meets_mfa, gate.factor_read_state), so
+     INV-27 judges their search_path and INV-27b accepts first-party
+     functions there and reads their bodies; their posture and grants are
+     pinned by the 0571 test. INV-B6 and INV-B7 (INV-40b, INV-40c and
+     INV-40d) now read `gate` too, as does test 18 of
+     `0359_ledger_flag_carriers.test.sql`; nothing they accept in the other
+     schemas changed. No invariant was added, so no number was taken. The
+     pgTAP file count in section 10 was counted from the manifest in
+     `scripts/security-test.sh`, which gains the 0571 test with this entry
+     (it had read 168, behind the manifest); the other two figures beside it
+     were not re-derived. -->
 
 # Security invariants
 
@@ -735,13 +749,13 @@ select p.proname,
 
 ### INV-B5 — every first-party function pins `search_path`
 
-- **Invariant**: every non-extension function in `public` and `ledger` sets
-  `search_path` in its own definition, unless **allowlist J**
+- **Invariant**: every non-extension function in `public`, `ledger` and `gate`
+  sets `search_path` in its own definition, unless **allowlist J**
   (`_sec_inv_search_path_allow`) lists its exact signature with a reason and
   the function is `SECURITY INVOKER` with no `EXECUTE` for `anon`,
   `authenticated` or `service_role`. Every first-party function (non-extension,
-  owned by `postgres`) lives in `public` or `ledger`, and none there has an
-  SQL-standard body (`BEGIN ATOMIC`, or `RETURN` with no `AS` string) or a
+  owned by `postgres`) lives in `public`, `ledger` or `gate`, and none there
+  has an SQL-standard body (`BEGIN ATOMIC`, or `RETURN` with no `AS` string) or a
   body the invariant test's strip pass does not follow: a backslash-escaped
   quote inside an `E''` string, a dollar-quoted literal, a block comment
   inside a block comment, a quote left once the pass is done,
@@ -751,7 +765,11 @@ select p.proname,
   its caller's `search_path`. Under `SECURITY DEFINER` that is a
   privilege-escalation primitive; under `SECURITY INVOKER` it is a correctness
   hazard. `ledger` is first-party: `authenticated` holds `USAGE` and `EXECUTE`
-  there. A first-party function in a schema the sweep does not read would go
+  there. So is `gate` (0571): `anon`, `authenticated` and `service_role` hold
+  `USAGE` there, and each of its two functions is `SECURITY DEFINER` with
+  `EXECUTE` for one API role; their posture and grants are pinned in
+  [`0571_gate_schema_and_helper.test.sql`](../../supabase/tests/0571_gate_schema_and_helper.test.sql)
+  (H1 to H6). A first-party function in a schema the sweep does not read would go
   unjudged, and a trigger function fires for a role with no `USAGE` on its
   schema, so `USAGE` is not the test. An SQL-standard body stores an empty
   `prosrc`, which every text census in the invariant test reads. Those
@@ -772,9 +790,9 @@ select p.proname,
 - **Tested at**: INV-27 (the sweep, naming offenders, plus allowlist J's own
   audit: an entry whose function is gone or pinned now, or that is
   `SECURITY DEFINER` or executable by an API role, fails), INV-27b (the
-  first-party census: a function outside the two schemas, an SQL-standard
+  first-party census: a function outside the three schemas, an SQL-standard
   body, or a body the strip pass does not follow, each by name), INV-28 (the
-  population is not empty in either schema, and the unpinned detector still
+  population is not empty in `public` or in `ledger`, and the unpinned detector still
   fires on the excluded extension members) and INV-28b (plants an unpinned
   `ledger` function, an unpinned second overload of the allowlisted name,
   three bad allowlist-J rows, a function in a new schema, an SQL-standard
@@ -790,8 +808,8 @@ select p.proname,
 
 ### INV-B6 — only listed functions set an identity setting
 
-- **Invariant**: every non-extension function in `public`, `ledger`, `storage`
-  and `graphql_public` that sets `request.jwt.*`, `role` or
+- **Invariant**: every non-extension function in `public`, `ledger`, `storage`,
+  `graphql_public` and `gate` that sets `request.jwt.*`, `role` or
   `session_authorization`, in its body (through `set_config`, or a `SET` or
   `RESET` statement) or through its own `SET` clause, is on **allowlist L**
   (`_sec_inv_identity_setter_allow`), keyed on its full signature with a
@@ -842,8 +860,8 @@ select p.proname,
 
 ### INV-B7 — only listed functions raise a transaction flag
 
-- **Invariant**: every non-extension function in `public`, `ledger`, `storage`
-  and `graphql_public` that sets a `stockpilot.*` setting, in its body
+- **Invariant**: every non-extension function in `public`, `ledger`, `storage`,
+  `graphql_public` and `gate` that sets a `stockpilot.*` setting, in its body
   (through `set_config` with a literal name, or a `SET` statement) or through
   its own `SET` clause, is on **allowlist M** (`_sec_inv_flag_setter_allow`)
   for that flag, and every row of the list still matches a function body or
@@ -2189,7 +2207,7 @@ actually fire.
 - **Tested at**:
   [`0561_order_date_moves_only_events_the_member_may_write.test.sql`](../../supabase/tests/0561_order_date_moves_only_events_the_member_may_write.test.sql).
 
-### INV-C9 — API roles hold none of TRUNCATE, REFERENCES, TRIGGER and MAINTAIN; the report functions answer a signed-in caller only
+### INV-C9 — API roles hold none of TRUNCATE, REFERENCES, TRIGGER and MAINTAIN; the report functions and the attachment tables hold their rules
 
 - **Invariant**: no relation of `public` that the migration role owns gives
   `anon` or `authenticated` any of `TRUNCATE`, `REFERENCES`, `TRIGGER` or
@@ -2197,20 +2215,28 @@ actually fire.
   and database-wide) give neither role any of them, so a new table starts
   without them. The six `report_*` functions are executable by `authenticated`
   only (not `anon`, `PUBLIC` or `service_role`), and their bodies refuse a call
-  with no signed-in user whatever role makes it. `maintenance_request_attachments`
-  gives neither `anon` nor `authenticated` INSERT (its rows are written by the
-  server).
+  with no signed-in user whatever role makes it. `item_attachments` keeps row
+  level security with no policy and the `item-attachments` bucket is gone;
+  `maintenance_request_attachments` has no INSERT policy and gives neither
+  `anon` nor `authenticated` INSERT (its rows are written by the server), and
+  every row's `storage_path` is `{organization_id}/{maintenance_request_id}/
+  {uuid}.{jpg|jpeg|png|webp}` with a `thumbnail_path` that is empty or that
+  photo's own `{uuid}-thumb.webp` (a validated CHECK).
 - **Why it matters**: the four privileges are for table administration, not
   for any call the apps make; the server's own role keeps them. A rule that the
   report functions answer a signed-in user only keeps the reports on the
-  caller's own rows.
-- **Enforced by**: migration 0564 (privileges, default privileges, the report
-  function bodies), behind a preflight and a post-check.
+  caller's own rows. A photo row that names only its own request's folder
+  keeps every reader of the row on one path shape.
+- **Enforced by**: migrations 0564 (privileges, default privileges, the report
+  function bodies) and 0569 (policies, the empty bucket, the path rule), each
+  behind a preflight and a post-check; 0569 also behind a lock prelude.
 - **Tested at**:
-  [`0564_privileges_no_caller_uses.test.sql`](../../supabase/tests/0564_privileges_no_caller_uses.test.sql)
+  [`0564_privileges_no_caller_uses.test.sql`](../../supabase/tests/0564_privileges_no_caller_uses.test.sql),
+  [`0569_unused_attachment_rules_and_photo_path_check.test.sql`](../../supabase/tests/0569_unused_attachment_rules_and_photo_path_check.test.sql)
   and `security_invariants.test.sql` INV-52, INV-53 and INV-53b (with planted
-  grants as the mutation control); lock footprint in
-  `scripts/db-concurrency/0564_migration_lock_footprint.sh`.
+  grants as the mutation control); lock footprints in
+  `scripts/db-concurrency/0564_migration_lock_footprint.sh` and
+  `scripts/db-concurrency/0569_migration_lock_footprint.sh`.
 
 ### INV-C23 — membership writes ask the permission the app asks
 
@@ -2243,6 +2269,91 @@ actually fire.
   controls, the preflight, lock prelude and post-check replayed from the
   recorded statements) and the lock footprint in
   `scripts/db-concurrency/0566_migration_lock_footprint.sh`.
+
+### INV-C24 — a portal user row is written only by the server
+
+- **Invariant**: on `public.customer_users`, `anon` and `authenticated` hold
+  no `INSERT`, no `UPDATE` and no column-level privilege of either kind, and
+  PUBLIC holds nothing. `SELECT` and `DELETE` stay for them (the Customers
+  page reads and removes with the member's own client; row-level security
+  still decides which rows), and `service_role` holds every privilege. The
+  only writer of a row is the server: the invite writes it with the
+  service-role client, after the module, permission, plan and
+  customer-in-organization checks, for the account GoTrue returned for the
+  address it has just emailed, and only once the email provider accepted the
+  email. A member's token therefore cannot create a mapping for an account
+  the workspace did not invite, nor change a row's address or inviter. No
+  source writes the table with a member's client (a guard test reads the
+  repository).
+- **Why it matters**: the portal opens the workspace of the account's
+  mappings. A mapping that the invited account never received an email for
+  would let a workspace place itself in another workspace's customer's
+  portal; and the portal stores an acceptance only through the invitation the
+  person pressed (the pass the confirm route leaves, which names one account
+  and one customer), never by a visit.
+- **Enforced by**: migration 0568 (a revoke, behind a preflight and a
+  post-check; it takes no table lock), the stamp trigger of 0544 as depth, and
+  the invite's server-client write in `CustomersService.inviteUser`.
+- **Tested at**: INV-54 and INV-54b,
+  [`0568_portal_user_rows_are_written_by_the_server.test.sql`](../../supabase/tests/0568_portal_user_rows_are_written_by_the_server.test.sql)
+  (the grants, the refusals for every role, the kept reads, removals, stamps
+  and cascades, the preflight and post-check replayed from the recorded
+  statements), `src/test/customer-users-writes.guard.test.ts` and
+  `src/test/portal-invite-pass.guard.test.ts`.
+
+### INV-C25 — the per-person Realtime channels are private
+
+- **Invariant**: `realtime.messages` carries exactly two rules, both `FOR
+  SELECT TO authenticated`: `session_channel_read_own` and
+  `perms_channel_read_own`. Each asks the message's extension (`broadcast`)
+  and that the topic of the joined channel (`realtime.topic()`) equals
+  `'user:' || auth.uid() || ':sessions'` or `':perms'`, as one exact text
+  value. They call nothing in `public`, so a disabled account still receives
+  the messages addressed to it. No `INSERT`, `UPDATE`, `DELETE` or `ALL` rule
+  exists for any role: only the server (the service role) sends on these
+  channels. The migration makes no grant or revoke.
+- **Why it matters**: the messages say that a person's sessions ended and that
+  their access changed; only that person's own sign-in should receive them,
+  and only the server should be able to send them.
+- **Enforced by**: migration 0570, behind a preflight (the table carries no
+  rule yet), a lock prelude and a post-check. A rule added later on
+  `realtime.messages` is a permissive rule that widens these two: the whole
+  rule set is pinned by md5 in the test below.
+- **Tested at**:
+  [`0570_private_realtime_channels.test.sql`](../../supabase/tests/0570_private_realtime_channels.test.sql)
+  (the rule set and its pinned md5, reads for each kind of caller, writes,
+  mutation controls, the preflight, lock prelude and post-check replayed from
+  the recorded statements) and the lock footprint in
+  `scripts/db-concurrency/0570_migration_lock_footprint.sh`.
+
+### INV-C26 — password changes and verified authenticators are recorded by the database
+
+- **Invariant**: a change of an account's stored password value
+  (`auth.users.encrypted_password`) writes one `audit_logs` row
+  `auth_user.password.changed`; a factor that becomes verified (inserted
+  verified, or its status moved to verified) writes `auth_factor.enrolled`; a
+  verified factor that is deleted or whose status leaves verified writes
+  `auth_factor.unenrolled`. The row is written in the transaction of the
+  change, by a `SECURITY DEFINER` trigger function with an empty search path
+  that no API role can execute; it holds the account, its audit organization
+  (`_account_audit_organization`), `source` `database`, `made_as`, and for a
+  factor its id and type, never a password value, secret or credential. A
+  factor that was never verified, and a factor removed with its account, write
+  nothing. The recorders never fail the write that fired them: an error is
+  caught and logged as one server log line starting
+  `account_audit_recorder_lost` (event and sqlstate only). The web's own rows
+  for the same changes keep their names and are not folded.
+- **Why it matters**: these changes happen inside the auth server, so a
+  record kept only by the web is absent for any change that did not pass the
+  web. The record is kept where the change is committed, without ever making
+  sign-up, a password change or an authenticator set-up depend on it.
+- **Enforced by**: migration 0572 (two functions, four `CREATE OR REPLACE
+  TRIGGER` statements), behind a preflight, a lock prelude and a post-check.
+- **Tested at**:
+  [`0572_sign_in_changes_recorded_by_the_database.test.sql`](../../supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql)
+  and `security_invariants.test.sql` INV-55 and INV-55b (with planted
+  controls); lock footprint in
+  `scripts/db-concurrency/0572_migration_lock_footprint.sh`.
 
 ---
 
@@ -3099,7 +3210,7 @@ checked.
   functions it judges.
 - **A high-assurance baseline is implemented and covered by executable
   invariants**: 64 class-wide assertions in
-  `supabase/tests/security_invariants.test.sql`, plus the 168 other pgTAP
+  `supabase/tests/security_invariants.test.sql`, plus the 195 other pgTAP
   files and the 510 vitest files on the manifests of
   `scripts/security-test.sh`, gated together as `pnpm security:test` and
   wired into CI.

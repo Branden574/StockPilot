@@ -270,9 +270,10 @@ select is(
         'public.post_cycle_count', 'public.post_receipt_v2', 'public.process_return_disposition',
         'public.reverse_receipt', 'public.transfer_stock'],
   '17: exactly the eight ledger wrappers can raise stockpilot.ledger');
+-- Re-pinned by 0571 (schema gate is read as well).
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public', 'storage', 'graphql_public', 'ledger')
+    where n.nspname in ('public', 'storage', 'graphql_public', 'ledger', 'gate')
       and p.prosrc ~ 'set_config\s*\(\s*[^''\s]'),
   0, '18: no function passes a non-literal setting name to set_config (no caller-chosen flag)');
 
