@@ -1142,6 +1142,20 @@ function logPageOrganizationRefused(req: Request): void {
   });
 }
 
+/**
+ * The answer for a session that owes its authenticator code, on a route that
+ * answers before the code (allowStepUpPending), when get_request_context gave
+ * no usable answer: no context, marked as the same retryable 503
+ * `context_unavailable` an auth server that gave no verdict gets
+ * (lib/auth/api-refusal.ts). The tables the separate reads would ask are not
+ * on the database's list for such a session, so asking them could only fail
+ * in another way.
+ */
+function contextUnavailableBeforeCode(req: Request | undefined): null {
+  noteApiRefusal(req, 'auth_unavailable');
+  return null;
+}
+
 /** The context itself: withApiContext above, before the page organization is compared. */
 async function buildApiContext(
   req?: Request,
@@ -1228,6 +1242,13 @@ async function buildApiContext(
         ),
         policyNotReadFrom(fast.held.organization),
       );
+    }
+
+    // A route that answers before the code, and a session that owes it: the
+    // one call gave no usable answer, and the separate reads are not made for
+    // this session. The route answers its retryable 503 context_unavailable.
+    if (opts?.allowStepUpPending && stepUpOwed(userRes.user.factors, bearerAal)) {
+      return contextUnavailableBeforeCode(req);
     }
 
     // Status and membership in parallel (memberAndStatus). The status read is
@@ -1364,6 +1385,12 @@ async function buildApiContext(
       ),
       policyNotReadFrom(fast.held.organization),
     );
+  }
+
+  // The same hold as the bearer branch above: no separate reads for a session
+  // that owes its code on a route that answers before it.
+  if (opts?.allowStepUpPending && (await owesStepUp(user.factors, level))) {
+    return contextUnavailableBeforeCode(req);
   }
 
   // Same parallel reads and the same order of answers as the bearer branch
