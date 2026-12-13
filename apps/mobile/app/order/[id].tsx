@@ -703,11 +703,11 @@ export default function OrderDetail() {
   } | null>(null);
 
   // Role rank. Since slice D (0390) it decides only what the server still
-  // decides by role: attachments, the shortfall PO drafter, picking overrides
-  // and the paper signature. Approval-class actions follow the effective
-  // orders:approve (rpApprove, managerActions below).
+  // decides by role: the shortfall PO drafter, picking overrides and the paper
+  // signature. Approval-class actions follow the effective orders:approve
+  // (rpApprove, managerActions below), and so do the order's attachments
+  // (canChangeAttachments, below the warehouse access).
   const isManager = role !== null && ['owner', 'admin', 'manager'].includes(role);
-  const canAttach = isManager && order !== null && ATTACHABLE.includes(order.status);
 
   // Effective permission set (org role/user overrides applied), as saved on
   // the phone. Until the saved set is read this screen gates with nothing,
@@ -1009,6 +1009,11 @@ export default function OrderDetail() {
   // availableOrderActions below, and the compiler gave up memoizing `load`
   // (react-hooks/preserve-manual-memoization).
   const writesHere = orderAccess.writes === true;
+  // Proof of delivery is added and removed by a member who holds orders:approve
+  // and may write in the order's warehouse (0576); a new file also needs the
+  // order out for delivery or completed.
+  const canChangeAttachments = rpApprove === true && writesHere;
+  const canAttach = canChangeAttachments && order !== null && ATTACHABLE.includes(order.status);
   // The pick gate with the order's warehouse, as the web page decides it.
   const viewerCanPickHere = viewerCanPick && writesHere;
   // The line edits ask READ access to the order's warehouse of everyone, the
@@ -2865,12 +2870,25 @@ export default function OrderDetail() {
   }
 
   async function deleteAttachment(att: Attachment) {
-    await supabase.storage.from(BUCKET).remove([att.storagePath]);
-    await supabase
+    // The row goes first and is asked back: a delete that matches no row is
+    // not an error, so only a returned row proves it was removed.
+    const { data: gone, error: delErr } = await supabase
       .from('order_request_attachments')
       .delete()
       .eq('organization_id', orgId)
-      .eq('id', att.id);
+      .eq('id', att.id)
+      .select('id');
+    if (delErr || !gone || gone.length === 0) {
+      Alert.alert(
+        'Couldn’t remove file',
+        delErr?.code === '42501' || !delErr
+          ? 'Only people who can approve orders in this warehouse can remove proof of delivery.'
+          : 'The file could not be removed. Check your connection and try again.',
+      );
+      await loadAttachments();
+      return;
+    }
+    await supabase.storage.from(BUCKET).remove([att.storagePath]);
     await loadAttachments();
   }
 
@@ -4119,9 +4137,9 @@ export default function OrderDetail() {
               </View>
             ) : (
               <Body size={12.5} color={c.ink3}>
-                {isManager
+                {canChangeAttachments
                   ? 'Available once the order is out for delivery or completed.'
-                  : 'Managers can add proof of delivery here.'}
+                  : 'Proof of delivery is added by people who can approve orders in this warehouse.'}
               </Body>
             )}
 
@@ -4181,7 +4199,7 @@ export default function OrderDetail() {
                         <Body size={11.5} color={c.ink3} numberOfLines={1} style={{ flex: 1 }}>
                           {KIND_LABELS[a.kind] ?? 'Other'}
                         </Body>
-                        {isManager ? (
+                        {canChangeAttachments ? (
                           // A 44pt frame VoiceOver outlines where a finger
                           // can hit it (it was a 14pt icon with a hitSlop).
                           <Pressable

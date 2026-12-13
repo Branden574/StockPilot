@@ -606,11 +606,13 @@ export const FULLY_GRANTABLE_PERMISSIONS: ReadonlySet<Permission> = new Set<Perm
   //   partial_pick_line, release_picking; both apps still offer it by role),
   //   recording a paper signature (confirm_physical_signature: a manager or
   //   the assigned driver; neither app offers it to such a manager unless
-  //   they are the driver, follow-up 4), order attachments and the shortfall
-  //   PO drafter. Neither app offers a viewer an approval-class action even
-  //   with the grant: the app refuses every write for a viewer
-  //   (assertWarehouseAccess). Before adding a permission to this set, check
-  //   the RPCs the feature calls, not just its table RLS.
+  //   they are the driver, follow-up 4) and the shortfall PO drafter. Order
+  //   attachments follow orders:approve and write access to the order's
+  //   warehouse in the database (0576) and in both apps. Neither app offers a
+  //   viewer an approval-class action even with the grant: the app refuses
+  //   every write for a viewer (assertWarehouseAccess). Before adding a
+  //   permission to this set, check the RPCs the feature calls, not just its
+  //   table RLS.
   'purchase_orders:manage',
   'items:create',
   'items:update',

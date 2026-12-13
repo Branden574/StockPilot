@@ -331,9 +331,11 @@ export default async function OrderDetailPage({
   // up front costs nothing and lets every independent read be dispatched in
   // one Promise.all instead of one-at-a-time. ----
 
-  // Proof-of-delivery attachments. Managers+ can upload/delete once the order
-  // is out for delivery / completed; everyone with order access can view.
-  const canManageAttachments = isManagerOrAbove(ctx.role);
+  // Proof-of-delivery attachments. Whoever holds orders:approve and may write
+  // in this order's warehouse (approverWritesHere: the service's and the
+  // database's rule, 0576) can upload/delete once the order is out for
+  // delivery / completed; everyone with order access can view.
+  const canManageAttachments = approverWritesHere;
   const canAttach =
     canManageAttachments &&
     (ATTACHABLE_ORDER_STATUSES as readonly string[]).includes(request.status);

@@ -811,7 +811,8 @@ select is(
   'E4: the server''s writers (an order''s event, a reminder stamp, service role) still write');
 select is(
   md5(pg_temp.event_rules()),
-  'fdd21118a23b40e8' || 'd96f62209dec2647',
+  -- Re-pinned by 0576: the UPDATE rule asks the warehouse write term in place of the creator-or-manager term.
+  'f01dd8bc381d9478' || 'aba404c5a81b1e1d',
   'E5: the schedule_events INSERT, UPDATE and ALL rules are exactly the INSERT rule with the warehouse term and the UPDATE rule, each with the schedule:manage, module and kit terms');
 
 -- ══ Z. Nothing left changed ═══════════════════════════════════════════════

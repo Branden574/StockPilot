@@ -290,7 +290,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // (Classic is meant to change: the cancel confirm says delivered items are not restocked whenever
   // anything was delivered, and the open order is laid out again after a live text-size change;
   // owner's delegation 2026-12-08). Before this the pin was f7b16509...cb90.
-  'app/order/[id].tsx': '28d1c200cb475e19653a81ad4ce6990ee2fb4302e95ca910a7a92c501e566e10',
+  // Re-pinned by 0576
+  'app/order/[id].tsx': '3e4e52824c194f599d2815edbf83153200139b051f7d615ec93c332159efe9f3',
   // Re-pinned when receiving began to follow the database's receipt rule (Classic is meant to
   // change: Scan, the quantities and Post receipt follow showReceiveCta, manager or above with
   // stock:adjust, and the notice says who receives). Before this the pin was ae76a1de...6e74.
