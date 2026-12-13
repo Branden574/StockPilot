@@ -200,7 +200,7 @@ describe('POST /api/v1/auth/signed-out — the other devices', () => {
       'list_my_sessions',
       `revoke_my_other_sessions(${JSON.stringify({ p_keep_session_id: SESSION })})`,
     ]);
-    expect(h.broadcastToChannel).not.toHaveBeenCalled();
+    expect(h.broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(h.emitAuthAudit).toHaveBeenCalledTimes(1);
     expect(h.emitAuthAudit.mock.calls[0]![0]).toMatchObject({
       event: 'user.signed_out',
