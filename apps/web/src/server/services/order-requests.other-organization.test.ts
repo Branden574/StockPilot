@@ -1,3 +1,4 @@
+// Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: no order-change message is sent any more.
 // Security invariant (S39, listed in scripts/security-test.sh): a write named by
 // a row id never runs on a row of another organization.
 
@@ -20,7 +21,6 @@ vi.mock('@/lib/supabase/admin', () => ({
       'user_profiles.select': { data: [], error: null },
     }).client,
 }));
-vi.mock('@/lib/realtime/broadcast', () => ({ broadcastOrderChanged: vi.fn(async () => {}) }));
 vi.mock('@/server/lib/order-handover-notify', () => ({
   notifyRequesterBackordered: vi.fn(async () => undefined),
   notifyRequesterBackorderShipped: vi.fn(async () => undefined),
@@ -30,7 +30,6 @@ vi.mock('@/server/lib/order-handover-notify', () => ({
 vi.mock('@/server/email/return-prompt', () => ({ maybeSendReturnPrompt: vi.fn(async () => {}) }));
 vi.mock('./lib/defer', () => ({ defer: vi.fn() }));
 
-import { broadcastOrderChanged } from '@/lib/realtime/broadcast';
 import {
   notifyRequesterBackordered,
   notifyRequesterBackorderShipped,
@@ -210,7 +209,6 @@ describe('confirmPhysicalSignature: an order of another organization is not foun
     expect(createNotification).not.toHaveBeenCalled();
     expect(notifyRequesterBackordered).not.toHaveBeenCalled();
     expect(notifyRequesterBackorderShipped).not.toHaveBeenCalled();
-    expect(broadcastOrderChanged).not.toHaveBeenCalled();
   });
 
   it('the same manager working in B records it, and it is announced in B', async () => {
@@ -231,6 +229,5 @@ describe('confirmPhysicalSignature: an order of another organization is not foun
       'order.completed',
       expect.objectContaining({ id: ORDER_ID }),
     );
-    expect(broadcastOrderChanged).toHaveBeenCalledWith('org-B', ORDER_ID);
   });
 });

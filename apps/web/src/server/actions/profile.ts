@@ -58,7 +58,7 @@ import {
 } from '@/server/lib/account-deletion-credential';
 import { orgLogoBucketUrlPrefix, removePreviousOrgLogo } from '@/server/lib/org-logo-object';
 import { audit } from '@/server/services/audit';
-import { ServiceError, mfaGateError, withContext } from '@/server/services/context';
+import { assertPermission, ServiceError, mfaGateError, withContext } from '@/server/services/context';
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
 import { assertStepUpHeld, sessionChangedError } from '@/server/services/step-up-held';
 import { actionErrorResult } from '@/server/lib/action-error-result';
@@ -379,6 +379,7 @@ export async function setOrgLogoUrlAction(input: {
     if (ctx.role !== 'owner' && ctx.role !== 'admin') {
       return err('forbidden', 'Only owners and admins can change the logo.');
     }
+    assertPermission(ctx, 'organization:update');
     // SSRF guard: the logo_url is fetched server-side by the PDF/export
     // renderers (<Image src=…>), so it must point at THIS org's own logo in our
     // public storage bucket — not an arbitrary host (e.g. a metadata endpoint).

@@ -8,7 +8,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { ORG_TIMEZONE_OPTIONS } from '@/lib/timezone-options';
 import { audit, insertAuditRowReported } from '@/server/services/audit';
-import { ServiceError, withContext } from '@/server/services/context';
+import { assertPermission, ServiceError, withContext } from '@/server/services/context';
 import { recordPlatformAudit } from '@/server/services/platform/audit';
 import { slugify } from '@/lib/utils';
 import {
@@ -182,6 +182,7 @@ export async function updateTerminologyAction(
     if (ctx.role !== 'owner' && ctx.role !== 'admin') {
       return err('forbidden', 'Only admins can change terminology.');
     }
+    assertPermission(ctx, 'organization:update');
 
     const supabase = await createClient();
     const { data: prev } = await supabase
@@ -256,6 +257,7 @@ export async function updateOrgPoTermsAction(
     if (ctx.role !== 'owner' && ctx.role !== 'admin') {
       return err('forbidden', 'Only owners and admins can edit PO terms.');
     }
+    assertPermission(ctx, 'organization:update');
     const supabase = await createClient();
     const { data: prev } = await supabase
       .from('organizations')
@@ -334,6 +336,7 @@ export async function updateOrgTimezoneAction(
     if (ctx.role !== 'owner' && ctx.role !== 'admin') {
       return err('forbidden', 'Only owners and admins can change the timezone.');
     }
+    assertPermission(ctx, 'organization:update');
     const supabase = await createClient();
     const { data: prev } = await supabase
       .from('organizations')
@@ -402,6 +405,7 @@ export async function renameOrganizationAction(input: {
     if (ctx.role !== 'owner' && ctx.role !== 'admin') {
       return err('forbidden', 'Only owners and admins can rename the org.');
     }
+    assertPermission(ctx, 'organization:update');
     const supabase = await createClient();
     const { data: prev } = await supabase
       .from('organizations')

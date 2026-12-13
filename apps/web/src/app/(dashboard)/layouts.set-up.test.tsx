@@ -196,7 +196,7 @@ describe('the PO imports layout, for someone without Manage purchase orders', ()
       world.role = role;
       world.pathname = IMPORTS;
       const tree = await PoImportsLayout({ children: <PageBelow /> });
-      expect(findByTypeName(tree, 'StatePanel')).not.toBeNull();
+      expect(findByTypeName(tree, 'PoImportsAccessDenied')).not.toBeNull();
       expect(findByTypeName(tree, 'PageBelow')).toBeNull();
     },
   );

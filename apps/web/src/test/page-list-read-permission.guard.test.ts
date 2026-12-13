@@ -159,9 +159,10 @@ const RULES: Record<string, Rule> = {
     evidence: [own('purchase-orders/recurring', "if (!can(ctx, 'purchase_orders:read')) {")],
   },
   [page('purchase-orders/imports/[id]')]: {
-    because:
-      'A purchase order import under review: the module switch is its only check in the page and the service (see the question for the reviewer in the S136 route list).',
-    evidence: [{ file: 'server/services/po-imports.ts', has: "assertModuleEnabled(this.ctx, 'po_imports');" }],
+    because: 'A purchase order import under review: it asks purchase_orders:manage.',
+    evidence: [
+      own('purchase-orders/imports/[id]', "if (!can(ctx, 'purchase_orders:manage')) return <PoImportsAccessDenied />;"),
+    ],
   },
   [page('rentals')]: {
     because: 'The rentals list: it asks rentals:read or rentals:create.',

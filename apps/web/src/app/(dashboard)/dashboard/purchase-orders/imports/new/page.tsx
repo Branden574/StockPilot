@@ -2,7 +2,11 @@ import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { PoScanForm } from '@/components/po-imports/po-scan-form';
 import { PoUploadForm } from '@/components/po-imports/po-upload-form';
+import { PoImportsAccessDenied } from '@/components/po-imports/po-imports-access-denied';
+import { requireOrgContext } from '@/lib/auth/session';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
+
+import { can } from '@stockpilot/core';
 
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
@@ -29,6 +33,12 @@ export default async function NewPoImportPage() {
   if (!moduleAccess.enabled) {
     return <ModuleUnavailable moduleId="po_imports" access={moduleAccess} />;
   }
+
+  const ctx = await requireOrgContext();
+  // The permission the imports layout asks, asked here too so the page holds
+  // itself. requireOrgContext() sends a member who owes the authenticator
+  // step to set-up before this is judged.
+  if (!can(ctx, 'purchase_orders:manage')) return <PoImportsAccessDenied />;
 
   return (
     <div className={PAGE} data-glass-page="ops" data-glass-view="po-import-new">

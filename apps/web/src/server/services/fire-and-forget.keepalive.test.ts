@@ -1,3 +1,4 @@
+// Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: the held broadcast is the permission-change one.
 // @vitest-environment node
 // FIRST: Next builds its request storages from this global when they load.
 import '@/test/next-als';
@@ -61,7 +62,7 @@ vi.mock('@/lib/email/resend', () => ({
 
 import { reportError } from '@/lib/error-reporter';
 import { reportError as reportFromAnywhere } from '@/lib/error-reporter-core';
-import { broadcastOrderChanged } from '@/lib/realtime/broadcast';
+import { broadcastToChannel } from '@/lib/realtime/broadcast';
 import { SUPPORT_EMAIL } from '@/lib/site';
 
 import { dispatchEvent } from './integration-events';
@@ -188,14 +189,14 @@ describe('a `void dispatchEvent()` as a route answers', () => {
   });
 });
 
-describe('a `void broadcastOrderChanged()` as a route answers', () => {
+describe('a `void broadcastToChannel()` as a route answers', () => {
   // Mutation caught: the broadcast POST left in flight, so the other open
   // order screens never heard of the change.
   it('the realtime POST is held', async () => {
     await runRouteThroughNext(
       {
         GET: async () => {
-          void broadcastOrderChanged('org-1', 'order-1');
+          void broadcastToChannel('perms:org-1', 'changed', {});
           return Response.json({});
         },
       },

@@ -289,7 +289,9 @@ export const RELEASES: Release[] = [
     // Moved again by wn/whats-new-1211c-pub (2026-12-11; was: '2026-12-11T16:43:00Z'): the phone release (the Face ID or Touch ID offer, warehouse names on Locations
     // and easier reading at the largest text sizes) is published at 2026-12-12T00:10:00Z, directly below this one, above the video and delivery map release, so the
     // placeholder is that same minute.
-    publishedAt: '2026-12-12T00:10:00Z',
+    // Moved again by wn/permissions-and-charters-1212 (2026-12-12; was: '2026-12-12T00:10:00Z'): the View items permission and charter saves release is published at
+    // 2026-12-12T03:15:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
+    publishedAt: '2026-12-12T03:15:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -374,6 +376,51 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-12T03:15:00Z: the View items permission and charter saves (#1097, merged 1eb544f00; #1101, merged 67e19be93 at 2026-12-12T02:54Z). Web only; no phone release.
+  // publishedAt is the whole minute at which this was published, after both squashes were on main; the registry's newest-first rule holds because the Liquid Glass placeholder above moved to the same minute.
+  // - Entry 1 (#1097): pages and actions that show items, categories or locations ask the same View permission as their menu link (items:read; locations:read as well for the location page); the export sentence is EXPORT_READ_FORBIDDEN_COPY (lib/exports/export-refusal.ts:28), shown when a member may export but may not see items. Every default role holds these permissions, so no default role is affected.
+  // - Entry 2 (#1101): assertCanWorkInCharters (server/services/lib/charter-scope.ts) with canWorkInCharter (packages/core inventory/charter-scope.ts); owner, admin and manager are not asked anything; generic stock (no charter) is unchanged.
+  {
+    id: 'view-permission-and-charter-saves-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Item pages and exports follow the View items permission, and item saves follow your charters',
+    summary:
+      'On the web, pages and actions that show items, categories or locations now follow the same View permission as their menu link, and a member who may export but may not see items is told so. A member below manager can now save an item only under a charter they work in. Default roles are not affected by the first change, and managers, admins and owners are not affected by the second.',
+    publishedAt: '2026-12-12T03:15:00Z',
+    entries: [
+      {
+        id: 'item-category-and-location-pages-follow-the-view-permission',
+        category: 'improved',
+        area: 'Permissions',
+        title: 'Pages and exports that show items, categories or locations follow the same View permission as their menu link',
+        whatChanged:
+          'Pages and actions that show items, categories or locations now follow the same View permission as their menu link. This covers label printing, the item and book edit pages, the rental items list, the location page, the phone book scan lookup, barcode images and Items exports. A member who may export but may not see items is told: "You do not have permission to see items, so you cannot export them. Ask an admin for the View items permission."',
+        whyItMatters:
+          'A page or action now gives the same answer as the menu link that leads to it, so who can open an item, category or location view is set in one place: the View permission.',
+        howItAffectsYou:
+          'No default role is affected: every default role already holds these permissions. Only a member whose View items or View locations permission was taken away is affected, and a member who is not allowed to see a page is sent to the dashboard.',
+        whatToDo:
+          'No action needed. If a member reports the export message, give them the View items permission, or leave it off if they should not see items.',
+        audience: { anyPermission: ['items:read', 'items:export'] },
+      },
+      {
+        id: 'item-saves-need-a-charter-the-member-works-in',
+        category: 'improved',
+        area: 'Items',
+        title: 'A member below manager saves an item only under a charter they work in',
+        whatChanged:
+          'Saving an item under a charter now checks that the member works in that charter. A member below manager can save an item only under a charter they work in; otherwise they are told: "You can only save items under charters you work in. Pick one of your charters, or mark the item as Generic." Managers, admins and owners are not affected. An item marked Generic, with no charter, saves as before.',
+        whyItMatters:
+          'A member who is limited to certain charters can no longer put an item under a charter they do not work in. Before, such a save could fail with an unclear error; now it is refused with a plain sentence before anything is saved.',
+        howItAffectsYou:
+          'A member who works in the whole warehouse, or in the charter and warehouse chosen, saves as before. The check also applies when a member changes an item\'s charter or warehouse, to the one it moves to and the one it leaves, and when they create items one at a time, in a size run, in bulk, by duplicating, from a purchase order line, or by import.',
+        whatToDo:
+          'No action needed. If a member reports the message, check which charters and warehouses they are assigned to, or ask them to pick one of their charters or mark the item as Generic.',
+        audience: { anyPermission: ['items:create', 'items:update'] },
       },
     ],
   },

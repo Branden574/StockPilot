@@ -8,6 +8,7 @@ import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { effectiveNavLabel } from '@/lib/nav-labels';
 import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
 import { PoImportSearch } from '@/components/po-imports/po-import-search';
+import { PoImportsAccessDenied } from '@/components/po-imports/po-imports-access-denied';
 import { PoImportStatusBadge } from '@/components/po-imports/po-import-status-badge';
 import { FilterBar } from '@/components/patterns/filter-bar';
 import { PageHeader } from '@/components/patterns/page-header';
@@ -38,6 +39,7 @@ import {
 } from '@/lib/po-imports/tabs';
 
 import {
+  can,
   formatOrgDate,
   formatOrgDateTime,
   poImportUploaderLabel,
@@ -91,6 +93,10 @@ export default async function PoImportsPage({
   // default zone instead of taking the list down (getOrgRowForRequest throws
   // on a read error).
   const ctx = await requireOrgContext();
+  // The permission the imports layout asks, asked here too so the page holds
+  // itself. requireOrgContext() sends a member who owes the authenticator
+  // step to set-up before this is judged.
+  if (!can(ctx, 'purchase_orders:manage')) return <PoImportsAccessDenied />;
   // The heading follows a Settings > Navigation rename of this page's sidebar
   // entry, as the sidebar and the crumb do (PLAN rule 10). It reads the same
   // request-cached org row as the time zone below, so nothing new is read; a

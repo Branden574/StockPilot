@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { isUuid, variantLabel } from '@stockpilot/core';
+import { can, isUuid, variantLabel } from '@stockpilot/core';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -53,6 +53,12 @@ export async function GET(
   const { id } = await params;
   if (!isUuid(id)) {
     return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
+  }
+
+  // The permissions the count picker's page asks: the group lists follow View
+  // items, or Adjust stock (the page that hosts the picker).
+  if (!can(ctx, 'items:read') && !can(ctx, 'stock:adjust')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
 
   try {

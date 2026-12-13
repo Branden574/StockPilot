@@ -126,8 +126,10 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         href: '/dashboard/settings/organization',
         title: 'Organization',
         description: 'Name, labels for charters and warehouses.',
-        // The page and its actions ask the owner or admin role, not a permission.
+        // The page and its actions ask the owner or admin role and Edit
+        // organization details.
         adminRole: true,
+        permission: 'organization:update',
       },
       {
         href: '/dashboard/settings/industry',

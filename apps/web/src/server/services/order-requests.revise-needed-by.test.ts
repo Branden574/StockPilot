@@ -1,3 +1,4 @@
+// Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: no order-change message is sent any more.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -25,7 +26,6 @@ import {
 
 import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
-import { broadcastOrderChanged } from '@/lib/realtime/broadcast';
 import { makeServiceContext, makeSupabaseStub, type MockCall, type QueryResult } from '@/test/supabase-mock';
 
 import { audit } from './audit';
@@ -54,7 +54,6 @@ vi.mock('@/lib/auth/warehouse', async (importOriginal) => {
 });
 vi.mock('./audit', () => ({ audit: vi.fn(async () => {}) }));
 vi.mock('./notifications', () => ({ createNotification: vi.fn(async () => 'notif-1') }));
-vi.mock('@/lib/realtime/broadcast', () => ({ broadcastOrderChanged: vi.fn(async () => {}) }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('@/lib/email/order-requests', () => ({ sendOrderRequestEmail: vi.fn(async () => {}) }));
 vi.mock('./integration-events', () => ({ dispatchEvent: vi.fn(async () => {}) }));
@@ -179,7 +178,6 @@ async function refusal(p: Promise<unknown>): Promise<ServiceError> {
 
 beforeEach(() => {
   vi.mocked(audit).mockClear();
-  vi.mocked(broadcastOrderChanged).mockClear();
   vi.mocked(reportError).mockClear();
   vi.mocked(assertWarehouseAccess).mockReset();
   vi.mocked(assertWarehouseAccess).mockImplementation(async () => {});
@@ -498,7 +496,6 @@ describe('every refusal of the function, in core\'s words (pattern #28: each rai
     expect(e).toMatchObject(want);
     expect(e.details).toEqual(details);
     expect(audit).not.toHaveBeenCalled();
-    expect(broadcastOrderChanged).not.toHaveBeenCalled();
     expect(reportError).not.toHaveBeenCalled();
   });
 
@@ -729,7 +726,6 @@ describe('the Schedule entry', () => {
     expect(admin.chainArgs.get('schedule_events.insert')?.[0]?.[0]).toMatchObject({ starts_at: NEW, order_request_id: ORDER });
     // Nothing changed on the order: no audit, no broadcast.
     expect(audit).not.toHaveBeenCalled();
-    expect(broadcastOrderChanged).not.toHaveBeenCalled();
   });
 
   it('an unchanged save leaves an existing entry and a pending order alone', async () => {
@@ -767,7 +763,6 @@ describe('the audit entry and the broadcast', () => {
         event_id: 'ev-1',
       },
     });
-    expect(broadcastOrderChanged).toHaveBeenCalledWith('org-test', ORDER);
   });
 
   it('an equal value changed nothing: no audit, no broadcast', async () => {
@@ -775,7 +770,6 @@ describe('the audit entry and the broadcast', () => {
     const out = await svc.reviseNeededBy(input({ neededByLocal: '2026-10-01T14:00' }));
     expect(out.schedule).toBe('unchanged');
     expect(audit).not.toHaveBeenCalled();
-    expect(broadcastOrderChanged).not.toHaveBeenCalled();
   });
 
   it('nothing is emailed or notified by a revision (Outlook rule 1)', async () => {

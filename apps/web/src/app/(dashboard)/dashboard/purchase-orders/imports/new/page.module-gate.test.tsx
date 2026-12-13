@@ -35,6 +35,9 @@ vi.mock('next/link', async () => {
       React.createElement('a', { href }, children),
   };
 });
+vi.mock('@/lib/auth/session', () => ({
+  requireOrgContext: vi.fn(async () => ({ organizationId: 'org-1', role: 'manager' })),
+}));
 vi.mock('@/lib/modules/module-gate', () => ({
   checkModuleAccess: vi.fn(async () => access.current),
 }));
