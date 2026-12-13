@@ -10,7 +10,14 @@ import {
 import { ServiceError, withContext } from '@/server/services/context';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 
-import { can, err, ok, type ActionResult } from '@stockpilot/core';
+import {
+  ADMIN_ONLY_SETTING_COPY,
+  can,
+  canEditAdminOnlySetting,
+  err,
+  ok,
+  type ActionResult,
+} from '@stockpilot/core';
 
 // ---------------------------------------------------------------------------
 // Per-org "auto-delete archived items" settings, stored in the `inventory`
@@ -45,6 +52,10 @@ export async function setAutoDeleteArchivedSettingsAction(
     // privileged as deleting an item by hand.
     if (!can(ctx, 'items:delete')) {
       return err('forbidden', 'You do not have permission to configure item deletion.');
+    }
+    // The module row's settings are written by owners and admins only.
+    if (!canEditAdminOnlySetting(ctx, 'items:delete')) {
+      return err('forbidden', ADMIN_ONLY_SETTING_COPY);
     }
     if (!ctx.enabledModules.has('inventory')) {
       return err('forbidden', 'Inventory is not enabled for this organization.');

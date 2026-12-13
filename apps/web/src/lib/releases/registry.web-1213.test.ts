@@ -19,6 +19,7 @@ const root = join(__dirname, '..', '..');
 const source = (p: string) => readFileSync(join(root, p), 'utf8');
 
 // Re-pinned by docs/whats-new-audit-wording (2026-12-13; was: nine entries): the Audit log wording entry (#1140) is the tenth, added to this release. Nothing is loosened.
+// Re-pinned by docs/whats-new-settings-and-team-controls (2026-12-13; was: ten entries): the Settings and Team controls entry (#1143) is the eleventh, added to this release. Nothing is loosened.
 describe('the web release of 2026-12-12 and 2026-12-13', () => {
   it('is published once, at revision 1, as the second release, directly below the Liquid Glass placeholder, at the same minute', () => {
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
@@ -31,7 +32,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
   });
 
-  it('holds the ten entries, each with the audience its page or rule asks', () => {
+  it('holds the eleven entries, each with the audience its page or rule asks', () => {
     expect(rel().entries.map((e) => e.id)).toEqual([
       'return-links-open-for-90-days',
       'wet-signature-photo-audience',
@@ -43,6 +44,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
       'order-date-moves-only-schedule-entries-you-may-write',
       'portal-invite-opens-the-workspace-that-sent-it',
       'audit-log-plain-words-for-recorded-events',
+      'settings-and-team-controls-for-owners-and-admins',
     ]);
     expect(entry('return-links-open-for-90-days').audience).toEqual({ anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] });
     expect(entry('quickbooks-connect-same-person').audience).toEqual({ anyPermission: ['integrations:manage'], modules: ['integrations'] });
@@ -105,6 +107,28 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     const added = format.slice(format.indexOf('// Rows the database writes itself'));
     expect(added.slice(0, added.indexOf('};')).match(/^ {2}'[a-z_.]+': '/gm)).toHaveLength(24);
     expect(e.whatChanged).toContain('24 events');
+    expect(JSON.stringify(e)).not.toMatch(/\bbook/i);
+  });
+
+  it('words the Settings and Team controls entry from the code that shows each thing', () => {
+    const e = entry('settings-and-team-controls-for-owners-and-admins');
+    expect(e.audience).toEqual({ roles: ['manager', 'staff', 'viewer'], anyPermission: ['items:update', 'items:delete', 'organization:update'] });
+    expect(e.link).toBeUndefined();
+    const nav = source('components/settings/settings-nav.tsx');
+    for (const title of ['Archived item cleanup', 'Email routing']) {
+      expect(nav).toMatch(new RegExp(`title: '${title}',[^}]*?adminRole: true`, 's'));
+      expect(e.whatChanged).toContain(title);
+    }
+    expect(nav).toContain('if (entry.adminRole && !isAdminRole(access.role)) return [];');
+    const tags = source('components/tags/tags-manager.tsx');
+    expect(tags).toContain('New tag');
+    expect(tags).toContain('canManage ? (');
+    expect(source('app/(dashboard)/dashboard/tags/page.tsx')).toContain("canManage={can(ctx, 'categories:manage')}");
+    const perms = readFileSync(join(root, '..', '..', '..', 'packages/core/src/constants/permissions.ts'), 'utf8');
+    expect(perms).toContain("label: 'Manage categories'");
+    expect(perms).toContain("'Only owners and admins can change this setting. Nothing was saved.'");
+    expect(e.howItAffectsYou).toContain('"Only owners and admins can change this setting. Nothing was saved."');
+    expect(e.whatChanged).toContain('Manage categories');
     expect(JSON.stringify(e)).not.toMatch(/\bbook/i);
   });
 

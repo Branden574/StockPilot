@@ -82,6 +82,8 @@ vi.mock('@/server/services/context', async () => {
 
 import { audit } from '@/server/services/audit';
 
+import { ADMIN_ONLY_SETTING_COPY } from '@stockpilot/core';
+
 import { setAutoArchiveSettingsAction } from './auto-archive-settings';
 
 const VALID = { enabled: true, dwellDays: 7 };
@@ -107,15 +109,30 @@ describe('setAutoArchiveSettingsAction', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it('allows staff (has items:update, unlike items:delete)', async () => {
+  // Re-pinned by S11-H: the module row's settings are written by owners and admins only.
+  it('refuses staff who hold items:update — admin-only sentence, no write', async () => {
     sessionState.role = 'staff';
     const r = await setAutoArchiveSettingsAction(VALID);
-    expect(r.ok).toBe(true);
-    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden', message: ADMIN_ONLY_SETTING_COPY },
+    });
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
   });
 
-  it('allows manager (has items:update, unlike items:delete)', async () => {
+  it('refuses a manager who holds items:update — admin-only sentence, no read or write', async () => {
     sessionState.role = 'manager';
+    const r = await setAutoArchiveSettingsAction(VALID);
+    expect(r).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden', message: ADMIN_ONLY_SETTING_COPY },
+    });
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it('allows an admin who holds items:update', async () => {
+    sessionState.role = 'admin';
     const r = await setAutoArchiveSettingsAction(VALID);
     expect(r.ok).toBe(true);
     expect(updateSpy).toHaveBeenCalledTimes(1);
