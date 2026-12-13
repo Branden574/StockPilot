@@ -1668,6 +1668,23 @@ actually fire.
     travels in the request body and never in a PostgREST query string the
     API gateway logs; a token that is not a uuid asks nothing. No product
     file filters on `return_token` (`order-secrets.test.ts`).
+  - **Return links expire (docket S24, 0552).** A return code opens its order
+    only while it is live: issued on or after 2026-09-21 00:00 UTC, and
+    either less than 90 days ago or with a return on the order open
+    (requested, approved or received). A code with no stamp is judged by its
+    order's completion time, else its row's creation time. A code that is not
+    live opens nothing on the token page, the public submit or the sizes read
+    (`order_id_for_return_token`), and the places that hand a link out (the
+    requester's order page, the tracking read, the return and replacement
+    update emails) ask `order_return_token_fresh`, which never mints and
+    replaces a code that is not live. "Email me a new link"
+    (`POST /api/v1/public/returns/new-link`) takes only the code, in the body,
+    answers one way for every code (the lookup, the per-order count and the
+    email run after the answer), is limited by address, by sha256(code) and
+    by sha256(order id) (fail-closed), emails only the address the order
+    already holds, never to an order whose requester deleted the account or
+    whose returns module is off, replaces a code that is not live exactly
+    once, and writes one audit row with no code, address or name.
   - **The signature token lookup (docket S21, 0516).**
     `resolveSignatureToken` (the sign page, the sign route and the phone's
     scan lookup) calls the service-role SECURITY DEFINER function

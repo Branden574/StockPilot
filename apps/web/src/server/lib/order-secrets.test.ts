@@ -432,19 +432,24 @@ describe('resolveSignatureToken (how a presented token reaches its order)', () =
 });
 
 describe('return and track tokens: the side table only (0392 moved every column value there)', () => {
-  it('resolveReturnToken / resolveTrackToken read the side row, and nothing else', async () => {
-    const side = secretsStub({ return_token: 'side-r', public_track_token: 'side-t' });
-    expect(await resolveReturnToken(side.client, ORDER)).toBe('side-r');
+  it('resolveTrackToken reads the side row, and nothing else; resolveReturnToken asks the live-code function', async () => {
+    // Re-pinned by 0552 (S24): the return code is asked for through order_return_token_fresh.
+    const RET = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const side = secretsStub({ public_track_token: 'side-t' });
     expect(await resolveTrackToken(side.client, ORDER)).toBe('side-t');
     expect(side.fromCalls.every((t) => t === 'order_request_secrets')).toBe(true);
+    const live = makeSupabaseStub({ 'rpc:order_return_token_fresh': { data: RET, error: null } });
+    expect(await resolveReturnToken(live.client, ORDER)).toBe(RET);
+    expect(live.rpcCalls).toEqual([{ name: 'order_return_token_fresh', args: { p_order_id: ORDER } }]);
+    expect(live.fromCalls).toEqual([]);
     const none = secretsStub(null);
-    expect(await resolveReturnToken(none.client, ORDER)).toBeNull();
     expect(await resolveTrackToken(none.client, ORDER)).toBeNull();
+    expect(await resolveReturnToken(makeSupabaseStub({ 'rpc:order_return_token_fresh': { data: null, error: null } }).client, ORDER)).toBeNull();
   });
 
   it('a failed side read is no token (the link is left out), never a column value', async () => {
     const failed = secretsStub(null, { sideError: true });
-    expect(await resolveReturnToken(failed.client, ORDER)).toBeNull();
+    expect(await resolveReturnToken(makeSupabaseStub({ 'rpc:order_return_token_fresh': { data: null, error: { message: 'down' } } }).client, ORDER)).toBeNull();
     expect(await resolveTrackToken(failed.client, ORDER)).toBeNull();
     expect(failed.fromCalls).not.toContain('order_requests');
   });

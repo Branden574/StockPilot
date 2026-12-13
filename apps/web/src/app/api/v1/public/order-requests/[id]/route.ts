@@ -5,7 +5,7 @@ import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
-import { readOrderSecrets } from '@/server/lib/order-secrets';
+import { readOrderSecrets, resolveReturnToken } from '@/server/lib/order-secrets';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -276,7 +276,12 @@ export async function GET(
         extra: { code: returnsModError.code ?? null },
       });
     } else if (returnsMod) {
-      returnPath = `/returns/request/${returnToken}`;
+      // The link handed out is a live one (0552): the stored code while it
+      // opens, a new code when the stored one no longer does. Asked only
+      // here, for the order's own track token, module on, order handed over.
+      const live = await resolveReturnToken(admin, h.id);
+      if (live) returnPath = `/returns/request/${live}`;
+      else returnPathUnavailable = true;
     }
   }
 

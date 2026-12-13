@@ -428,12 +428,23 @@ export function hasCapturedSignature(row: {
 
 /**
  * The order's return token for a link (the requester's /returns/request
- * link): the side table's. Null when the order has none or the read failed
- * (the link is then left out). The order column is null since 0392.
+ * link): the live code, a new one when the code is no longer live (a link
+ * stops opening 90 days after it was issued, unless a return on the order is
+ * open; 0552), or null when the order has no code or the call failed (the
+ * link is then left out). Asked through order_return_token_fresh with .rpc(),
+ * a POST; it never mints a code for an order that has none. The order column
+ * is null since 0392.
  */
 export async function resolveReturnToken(admin: SecretsClient, orderId: string): Promise<string | null> {
-  const read = await readOrderSecrets(admin, orderId);
-  return read.ok ? (read.secrets?.returnToken ?? null) : null;
+  try {
+    const { data, error } = await (admin as unknown as RpcClient).rpc('order_return_token_fresh', {
+      p_order_id: orderId,
+    });
+    if (error || typeof data !== 'string' || !RETURN_TOKEN_RE.test(data)) return null;
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 /** The order's public track token: the side table's (the column is null since 0392). */
@@ -459,6 +470,46 @@ export async function orderIdForReturnToken(
   try {
     const { data, error } = await (admin as unknown as RpcClient).rpc('order_id_for_return_token', { p_token: token });
     if (error || typeof data !== 'string') return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The order a return code belongs to, whether or not the link still opens
+ * (0552): only the new-link request asks, so it can count that order's
+ * requests before anything is issued. Null for an unknown code, a value that
+ * is not a uuid (nothing is asked) or a failed call.
+ */
+export async function orderIdForAnyReturnToken(
+  admin: SecretsClient,
+  token: string,
+): Promise<string | null> {
+  if (!RETURN_TOKEN_RE.test(token)) return null;
+  try {
+    const { data, error } = await (admin as unknown as RpcClient).rpc('order_id_for_any_return_token', {
+      p_token: token,
+    });
+    if (error || typeof data !== 'string') return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The code to email for a new-link request made with this code (0552): the
+ * live code unchanged, or, for a code that is no longer live, a new one (the
+ * old one then opens nothing). Null for an unknown code or a failed call.
+ */
+export async function renewReturnLink(admin: SecretsClient, token: string): Promise<string | null> {
+  if (!RETURN_TOKEN_RE.test(token)) return null;
+  try {
+    const { data, error } = await (admin as unknown as RpcClient).rpc('order_return_link_renew', {
+      p_token: token,
+    });
+    if (error || typeof data !== 'string' || !RETURN_TOKEN_RE.test(data)) return null;
     return data;
   } catch {
     return null;

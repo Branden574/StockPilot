@@ -1,3 +1,4 @@
+// Re-pinned by 0552 (S24): the new-link route and service are listed.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -293,6 +294,12 @@ const NON_SESSION: Record<string, NonSession> = {
     auth: 'public token',
     reason:
       "The return link's exchange sizes: the order's return token opens that one order, nothing is written.",
+  },
+  'api/v1/public/returns/new-link/route.ts': {
+    methods: ['POST'],
+    auth: 'public token',
+    reason:
+      "The expired-link page's \"Email me a new link\": the return code in the body, one answer for every code; it renews that one order's link and emails the address the order holds.",
   },
   'api/v1/public/returns/route.ts': {
     methods: ['POST'],

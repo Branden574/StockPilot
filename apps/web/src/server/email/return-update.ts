@@ -6,6 +6,7 @@ import { assertEmailWeight } from '@/lib/email/es/components';
 import {
   FULFILLMENT_ORDERS_FROM,
   buildPrefEmailDelivery,
+  renderReturnLinkEmail,
   renderReturnUpdateEmail,
   type ReturnUpdateEvent,
 } from '@/lib/email/es/families/fulfillment';
@@ -81,6 +82,62 @@ export async function sendReturnUpdateEmail(
   } catch (e) {
     try {
       await reportError(e, { tag: 'returns.update_email.send', extra: { event: args.event } });
+    } catch {
+      /* reporting is itself best-effort */
+    }
+    return { sent: false, reason: 'send_failed' };
+  }
+}
+
+/**
+ * The new return link a requester asked for (docket S24): one email to the
+ * address the order holds, with the same suppression as every other return
+ * email (a recorded public opt-out gets nothing; an unreadable list counts as
+ * opted out). The link is built here from the code it is handed; nothing but
+ * the code's own page is in it. Never throws.
+ */
+export async function sendReturnLinkEmail(
+  admin: SupabaseClient,
+  args: {
+    to: string;
+    recipientName: string | null;
+    orderNumber: string | null;
+    isAccountHolder: boolean;
+    token: string;
+    appUrl: string;
+  },
+): Promise<ReturnUpdateEmailResult> {
+  try {
+    if (!args.isAccountHolder && (await isPublicAddressUnsubscribed(admin, args.to))) {
+      return { sent: false, reason: 'suppressed' };
+    }
+    const base = args.appUrl.replace(/\/+$/, '');
+    const delivery = buildPrefEmailDelivery({
+      appUrl: base,
+      recipientEmail: args.to,
+      isAccountHolder: args.isAccountHolder,
+    });
+    const rendered = renderReturnLinkEmail({
+      orderNumber: args.orderNumber,
+      recipientFirstName: args.recipientName,
+      recipientEmail: args.to,
+      linkUrl: `${base}/returns/request/${args.token}`,
+      urls: delivery.urls,
+    });
+    assertEmailWeight(rendered.html);
+    await sendEmail({
+      to: args.to,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      from: FULFILLMENT_ORDERS_FROM,
+      headers: delivery.headers,
+    });
+    return { sent: true };
+  } catch (e) {
+    try {
+      // The error only: the report carries no address and no code.
+      await reportError(e, { tag: 'returns.link_email.send' });
     } catch {
       /* reporting is itself best-effort */
     }

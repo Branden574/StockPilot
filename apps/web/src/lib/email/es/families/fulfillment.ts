@@ -1099,3 +1099,67 @@ export function renderReturnUpdateEmail(p: ReturnUpdateParams): RenderedEmail {
 
   return { subject, preheader, html, text };
 }
+
+// ── 5b · Return link, asked for again (`return-update` chrome, docket S24) ──
+
+export interface ReturnLinkParams {
+  /** "SO-000103", or null for a legacy order with no number. */
+  orderNumber: string | null;
+  recipientFirstName?: string | null;
+  recipientEmail: string;
+  /** The new link: `${appUrl}/returns/request/${token}`. */
+  linkUrl: string;
+  urls: PrefFooterUrls;
+}
+
+/**
+ * The email a requester gets after pressing "Email me a new link" on the
+ * page that says their return link is not active. One sentence, one button;
+ * it names no return, no item and no staff member. Rendered in the return
+ * update's frame (tag, footer), with its own subject.
+ */
+export function renderReturnLinkEmail(p: ReturnLinkParams): RenderedEmail {
+  const def = esEmailById('return-update');
+  const subject = p.orderNumber ? `Your new return link for order ${p.orderNumber}` : 'Your new return link';
+  const preheader = 'You asked for a new link to start a return. It opens your return page.';
+  const hi = greeting(p.recipientFirstName);
+  const against = p.orderNumber ? ` for order ${strong(escapeHtml(p.orderNumber))}` : '';
+  const body = `${hi} you asked for a new link to start a return${against}. The button below opens your return page. If you did not ask for it, you can ignore this email.`;
+
+  const rows = [
+    brandStrip({ tag: def.tag }),
+    section(
+      '36px 36px 24px',
+      `${statusPill({ variant: def.badge.variant, label: def.badge.label({ label: 'New link' }) })}
+      ${headline({ lead: 'Here is your new return link.' })}
+      ${bodyText(body)}`,
+    ),
+    section('0 36px 30px', ctaRow({ primary: { label: 'Start a return', href: p.linkUrl } })),
+    section('0 36px 24px', linkFallback(p.linkUrl)),
+    footer({
+      kind: def.footer,
+      reasonHtml: `A new return link, asked for on an order placed by ${escapeHtml(p.recipientEmail)}.`,
+      urls: p.urls,
+    }),
+  ].join('\n    ');
+
+  const html = emailShell({
+    title: escapeHtml(subject),
+    preheader: escapeHtml(preheader),
+    styles: { darkPills: ['info'] },
+    rows,
+  });
+
+  const text = [
+    greetingText(p.recipientFirstName),
+    '',
+    'Here is your new return link.',
+    `You asked for a new link to start a return${p.orderNumber ? ` for order ${p.orderNumber}` : ''}. If you did not ask for it, you can ignore this email.`,
+    '',
+    `Start a return: ${p.linkUrl}`,
+    '',
+    prefFooterText(`A new return link, asked for on an order placed by ${p.recipientEmail}.`, p.urls),
+  ].join('\n');
+
+  return { subject, preheader, html, text };
+}

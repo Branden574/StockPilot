@@ -23,6 +23,7 @@ import '@/styles/liquid-glass/pages/links.css';
 
 import { requesterEntryLabel, RETURNS_COPY } from '@stockpilot/core';
 
+import { NewLinkForm } from './new-link-form';
 import { RequesterReturnForm } from './requester-return-form';
 
 /**
@@ -44,7 +45,9 @@ import { RequesterReturnForm } from './requester-return-form';
  *
  * An unknown/expired token, a non-returnable order, or an org with the returns
  * module disabled all 404 silently (loadRequesterReturnSheet returns null) so
- * we never leak which tokens are live.
+ * we never leak which tokens are live. That one page offers "Email me a new
+ * link" (docket S24; POST /api/v1/public/returns/new-link): the same button
+ * and the same words for every one of those cases.
  *
  * Mirrors the public order-request landing page (`/r/[token]`): bare layout,
  * noindex, force-dynamic, service-role read, token-as-auth.
@@ -66,7 +69,7 @@ export default async function RequesterReturnPage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  if (!token) return <ReturnLinkInvalid />;
+  if (!token) return <ReturnLinkInvalid token={null} />;
 
   // Per-IP limit on the page itself (returns RX-1), fail-closed like the
   // submit: a token-guessing crawl stops here before any lookup.
@@ -87,7 +90,7 @@ export default async function RequesterReturnPage({
   // is too blunt for a page people reach from an email link). Deliberately
   // ONE message for every failure mode — no oracle about whether a token
   // ever existed. notFound() is not used so the copy can be return-specific.
-  if (!sheet) return <ReturnLinkInvalid />;
+  if (!sheet) return <ReturnLinkInvalid token={token} />;
 
   const exchanges = sheet.exchangesEnabled;
   return (
@@ -136,7 +139,7 @@ export default async function RequesterReturnPage({
  * them what to actually do next (contact whoever sent the order), which
  * the generic global 404 didn't.
  */
-function ReturnLinkInvalid() {
+function ReturnLinkInvalid({ token }: { token: string | null }) {
   return (
     <ExternalShell glassPage="links" width="xl" poweredBy>
       <ExternalStatusCard
@@ -144,11 +147,14 @@ function ReturnLinkInvalid() {
         title="This return link isn't active"
         body={
           <>
-            The link may have been mistyped, or it&apos;s no longer available. If you received it by
-            email and think this is a mistake, reply to that email or contact the team that
-            fulfilled your order — they can start the return for you.
+            The link may have been mistyped, or it&apos;s no longer available. A return link opens
+            for 90 days after it is sent. To get a new one, choose &ldquo;Email me a new link&rdquo;
+            and we&apos;ll send it to the email address on the order. You can also reply to the email
+            you received or contact the team that fulfilled your order — they can start the return
+            for you.
           </>
         }
+        action={token ? <NewLinkForm token={token} /> : undefined}
       />
     </ExternalShell>
   );

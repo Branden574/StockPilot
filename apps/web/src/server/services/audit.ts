@@ -562,6 +562,13 @@ export type AuditEvent =
   // Returns / RMA (Phase A). Each lifecycle transition is audited so the
   // restock/scrap disposition that moves inventory is fully traceable.
   | 'return.created'
+  /**
+   * A requester asked for a new return link on the page that says theirs is
+   * not active (server/services/return-link-renewal.ts). No user. metadata
+   * {entity_type 'order', entity_id, replaced, emailed}: never the code, the
+   * address or a name.
+   */
+  | 'return.link_renewed'
   | 'return.approved'
   | 'return.denied'
   | 'return.received'

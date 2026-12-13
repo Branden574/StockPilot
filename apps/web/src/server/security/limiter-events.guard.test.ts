@@ -59,6 +59,12 @@ const NON_LITERAL_CALL_SITES: Readonly<Record<string, readonly string[]>> = {
   ],
   'app/api/v1/public/returns/route.ts': ['public-return-request:token:'],
   'app/returns/request/[token]/page.tsx': ['public-return-page:'],
+  // Re-pinned by 0552 (S24): the new-link request's three keys (returnLink*BucketKey).
+  'server/services/return-link-renewal.ts': [
+    'public-return-link:ip:',
+    'public-return-link:token:',
+    'public-return-link:order:',
+  ],
   // linkKey, built in the same file.
   'app/unsubscribe/route.ts': ['unsubscribe:link:'],
   // allowRecoveryPress(key, limit), called with three literal keys.

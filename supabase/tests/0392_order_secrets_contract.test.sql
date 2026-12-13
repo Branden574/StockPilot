@@ -1,4 +1,5 @@
 -- supabase/tests/0392_order_secrets_contract.test.sql
+-- Re-pinned by 0552 (S24): the md5(prosrc) pin of order_return_token_ensure bb1b6bd6->6bd6af15 moved.
 -- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved.
 -- That body gained one block, after the update that rewinds the order, that leaves the order with no
 -- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
@@ -1099,7 +1100,7 @@ select is(
   'confirm_physical_signature(uuid,text)|2954db8b4084e9700afa224bfda85612\n'
   'generate_order_packing_slips(uuid)|76aa4e4375745a86180c5118e2be0300\n'
   'mark_order_in_transit(uuid)|c81e72528cb5899e9ed1f9ca2928f88f\n'
-  'order_return_token_ensure(uuid)|bb1b6bd6103c3e2289c93bc914c91aeb\n'
+  'order_return_token_ensure(uuid)|6bd6af159627ebcb7d85c8272dd87859\n'
   -- Re-pinned by 0395 (was 293ce0e76d195bb13105cfd1c067de82): its movements carry the order
   -- (0395 R2); the draw reversal and the holds it restores are unchanged.
   -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5): slice E refuses an approver

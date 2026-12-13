@@ -75,6 +75,8 @@ function world(opts: {
       ? [{ order_request_id: ORDER_ID, public_track_token: opts.sideTrack ?? null, return_token: opts.sideReturn ?? null }]
       : [];
   const stub = makeSupabaseStub({
+    // Re-pinned by 0552 (S24): the link handed out is asked for as a live code.
+    'rpc:order_return_token_fresh': { data: opts.sideReturn ?? null, error: null },
     'order_requests.select': servedLikePostgrest([order]),
     'order_request_secrets.select': opts.sideError
       ? { data: null, error: { message: 'down' } }

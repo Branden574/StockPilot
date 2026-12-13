@@ -52,6 +52,10 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'public-return-page:': { family: 'public_return', source: 'web' },
   'public-return-options:ip:': { family: 'public_return', source: 'web' },
   'public-return-options:token:': { family: 'public_return', source: 'web' },
+  // The new-link request on the page that says a return link is not active.
+  'public-return-link:ip:': { family: 'public_return', source: 'web' },
+  'public-return-link:token:': { family: 'public_return', source: 'web' },
+  'public-return-link:order:': { family: 'public_return', source: 'web' },
   // The public catalog's photos.
   'public-catalog-thumbnails:ip:': { family: 'public_catalog', source: 'web' },
   // Links that open one record with no account: maintenance share, order signature.

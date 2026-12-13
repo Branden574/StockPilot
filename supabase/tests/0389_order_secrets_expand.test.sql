@@ -1,4 +1,5 @@
 -- supabase/tests/0389_order_secrets_expand.test.sql
+-- Re-pinned by 0552 (S24): the S4a column list gained return_token_issued_at.
 -- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved.
 -- That body gained one block, after the update that rewinds the order, that leaves the order with no
 -- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
@@ -276,7 +277,7 @@ select is(
      from pg_attribute a where a.attrelid = 'public.order_request_secrets'::regclass and a.attnum > 0 and not a.attisdropped),
   'order_request_id:uuid:true,organization_id:uuid:true,signature_token:text:false,return_token:uuid:false,'
   'public_track_token:text:false,signature_data_url:text:false,created_at:timestamp with time zone:true,'
-  'updated_at:timestamp with time zone:true',
+  'updated_at:timestamp with time zone:true,return_token_issued_at:timestamp with time zone:false',
   'S4a: the columns, their types and NOT NULLs');
 select is(
   (select string_agg(x, E'\n' order by x collate "C") from (

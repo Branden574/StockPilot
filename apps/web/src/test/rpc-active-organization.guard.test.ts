@@ -373,6 +373,16 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/lib/order-secrets.ts::order_for_signature_token': RO('Token lookup.'),
   'server/lib/order-secrets.ts::order_id_for_return_token': RO('Token lookup.'),
+  // Re-pinned by 0552 (S24): the live-code reader, the any-code lookup and the new-link renewal.
+  'server/lib/order-secrets.ts::order_id_for_any_return_token': RO('Token lookup.'),
+  'server/lib/order-secrets.ts::order_return_link_renew': [
+    'not_org_data',
+    "Service-role token path with no active organization: replaces a return code that is no longer live, keyed by the code itself.",
+  ],
+  'server/lib/order-secrets.ts::order_return_token_fresh': [
+    'not_org_data',
+    "Service-role helper on the order's own row: the live return code, or a new one when it is no longer live.",
+  ],
   'server/loaders/inventory-list.ts::inventory_trend_buckets': RO(),
   'server/loaders/inventory-list.ts::inventory_value_on_hand': RO(),
   'server/loaders/orders-frequently-ordered.ts::order_request_top_skus_for_warehouse': RO(),
