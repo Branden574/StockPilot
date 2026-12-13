@@ -627,8 +627,9 @@ select is(
   || '/' || pg_temp.sh('authenticated', :u_m1, $q$insert into storage.objects (bucket_id, name) values ('procedure-videos', 'plain.mp4')$q$),
   'E/E/E',
   'C7: a name whose first folder is not a uuid is refused by the rule (42501) and raises nothing else, for the owner and a manager alike');
+-- Re-pinned by feat/stored-files-need-the-authenticator-code: the session rule on storage.objects is not one of the other buckets' rules.
 select is(
-  (select count(*)::text from pg_policy pol where pol.polrelid = 'storage.objects'::regclass
+  (select count(*)::text from pg_policy pol where pol.polrelid = 'storage.objects'::regclass and pol.polname <> 'aal2_gate'
       and not (pol.polname like 'procedure%' or pg_get_expr(pol.polqual, pol.polrelid) like '%procedure-videos%' or pg_get_expr(pol.polwithcheck, pol.polrelid) like '%procedure-videos%')),
   '6',
   'C8: the rules of every other bucket are untouched (the number of other rules on storage.objects is what the base had)');

@@ -2125,6 +2125,17 @@ PGTAP_TESTS=(
   # statements. The lock footprint is
   # scripts/db-concurrency/0586_migration_lock_footprint.sh.
   supabase/tests/0586_organization_rows_need_the_authenticator_code.test.sql
+
+  # One session rule on storage.objects (0587): RESTRICTIVE, for all commands,
+  # for authenticated, with no exception; a request is accepted by it only when
+  # its session has met its account's sign-in factors
+  # (gate.session_meets_mfa()). The table's 33 rules, grants, triggers, buckets
+  # and rows are as before. The matrix (kinds of session and the service role
+  # against select, insert, update and delete, on a planted bucket so the rule
+  # alone decides), the table's real rules for a member's own avatar folder,
+  # and the preflight and post-check replayed from the recorded statements.
+  # The lock footprint is scripts/db-concurrency/0587_migration_lock_footprint.sh.
+  supabase/tests/0587_stored_files_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
