@@ -2003,6 +2003,14 @@ PGTAP_TESTS=(
   # where the app does). Lock footprint:
   # scripts/db-concurrency/0573_migration_lock_footprint.sh.
   supabase/tests/0573_setup_write_rules.test.sql
+
+  # Write rules follow the app's checks, part E (0574, docket S11, slice
+  # S11-E): size counts, their events and training samples need stock:adjust
+  # and the instant_size_count module (a count or an event of a warehouse also
+  # needs write access to it); AI shelf scans need stock:adjust and the
+  # ai_shelf_scan module. The lock footprint is
+  # scripts/db-concurrency/0574_migration_lock_footprint.sh.
+  supabase/tests/0574_size_count_and_shelf_scan_rules.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

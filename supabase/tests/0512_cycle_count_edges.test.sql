@@ -261,6 +261,11 @@ begin
             from public.inventory_items i
            where i.id in (select id from s48e_items));
 end $$;
+-- Re-pinned by 0574: the rules ask the AI shelf scan module for the writes below.
+insert into public.organization_modules (organization_id, module_id, tier, enabled)
+select o, 'ai_shelf_scan', 'premium', true from unnest(array[:'org'::uuid, :'org2'::uuid]) o
+on conflict (organization_id, module_id) do update set enabled = true;
+
 
 set local "request.jwt.claim.sub" to :'stNoAdj';
 select is(public.has_permission(:'org', 'stock:adjust'), false,

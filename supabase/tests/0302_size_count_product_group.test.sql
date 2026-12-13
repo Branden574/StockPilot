@@ -89,6 +89,11 @@ select has_column('public', 'size_count_sessions', 'style_key',
   'style_key is KEPT, not dropped — existing rows carry it');
 select col_is_null('public', 'size_count_sessions', 'style_key',
   'style_key is still nullable — nothing became mandatory');
+-- Re-pinned by 0574: the rules ask the Instant size count module for the writes below.
+insert into public.organization_modules (organization_id, module_id, tier, enabled)
+select o, 'instant_size_count', 'premium', true from unnest(array[:orgA, :orgB]::uuid[]) o
+on conflict (organization_id, module_id) do update set enabled = true;
+
 
 -- ── As staff A (org A), under RLS ───────────────────────────────────────────
 set local "request.jwt.claim.sub" to '51301000-0000-0000-0000-000000000003';
