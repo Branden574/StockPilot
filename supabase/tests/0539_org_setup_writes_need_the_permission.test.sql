@@ -232,6 +232,8 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    -- Re-pinned by 0540: T6 lists the sign-in policy guard it adds; the replays run on the organizations triggers this file's preflight pinned, so try_block drops the guard first (inside its undone block).
+    execute 'drop trigger organizations_mfa_policy_guard on public.organizations';
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -435,7 +437,7 @@ select is(
      join pg_class c on c.oid = x.tgrelid
     where c.oid in ('public.warehouses'::regclass, 'public.charters'::regclass, 'public.warehouse_charters'::regclass, 'public.organizations'::regclass)),
   E'charters=charters_set_updated_at:O,trg_zz_charters_organization_fixed:O\n'
-  'organizations=organizations_billing_guard:O,organizations_logo_guard:O,organizations_set_updated_at:O,trg_seed_org_modules:O,trg_zz_record_mfa_policy_change:O\n'
+  'organizations=organizations_billing_guard:O,organizations_logo_guard:O,organizations_mfa_policy_guard:O,organizations_set_updated_at:O,trg_seed_org_modules:O,trg_zz_record_mfa_policy_change:O\n'
   'warehouses=trg_seed_warehouse_locations:O,trg_warehouses_all_warehouse_access:O,trg_zz_forget_draw_scope:O,trg_zz_warehouses_organization_fixed:O,warehouses_set_updated_at:O',
   'T6: the triggers of the four tables are unchanged (warehouse_charters has none)');
 select is(
