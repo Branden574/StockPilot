@@ -1794,6 +1794,24 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0547_migration_lock_footprint.sh.
   supabase/tests/0547_order_photo_audience_and_grants.test.sql
 
+  # The recovery-code check holds its own rule (0548; no check reads the
+  # number): consume_mfa_recovery_code() counts every call of a signed-in
+  # account with a non-empty code, before it compares any code, in
+  # rate_limit_buckets through increment_rate_limit (key 'mfa-recovery-fn:'
+  # and the account id, nothing of the code; 10 per 15 minutes), and past
+  # that raises P0001 with hint rate_limited even for a right code, marking
+  # nothing. Another account's count is its own; a counter that errors or
+  # answers nothing fails the call (closed); a read-only transaction counts
+  # nothing and answers nothing; a refused call does not move the window; the
+  # count is committed with the call (no pgrst.db_tx_end setting). The body is
+  # 0103's plus the eight lines tagged "-- attempts", the header and the ACL
+  # are as before, anon cannot execute it, service_role without an account id
+  # is refused as before, and the migration's own preflight (which pins the
+  # counter's body too) and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0548_migration_lock_footprint.sh.
+  supabase/tests/0548_recovery_code_check_holds_its_rule.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice

@@ -148,7 +148,14 @@
      AMENDED 2026-12-06 (docket S67, migration 0501): INV-C10 added, carried
      from the closed PR #517 (its migration shipped as 0501). Its facts were
      checked against 0501 and its two pgTAP files as they are on main. The
-     counts in section 10 were not re-derived. -->
+     counts in section 10 were not re-derived.
+
+     AMENDED 2026-12-12 (migration 0548): consume_mfa_recovery_code() counts
+     each call of the signed-in account in rate_limit_buckets before it
+     compares a code (allowlist A's reason for it says so; INV-2 still finds
+     auth.uid() in its body). The two file counts in section 10 were counted
+     again from the manifests in `scripts/security-test.sh`, which gain one
+     pgTAP file with this entry; the assertion count was not re-derived. -->
 
 # Security invariants
 
@@ -2895,8 +2902,8 @@ checked.
   functions it judges.
 - **A high-assurance baseline is implemented and covered by executable
   invariants**: 64 class-wide assertions in
-  `supabase/tests/security_invariants.test.sql`, plus the 107 other pgTAP
-  files and the 390 vitest files on the manifests of
+  `supabase/tests/security_invariants.test.sql`, plus the 168 other pgTAP
+  files and the 510 vitest files on the manifests of
   `scripts/security-test.sh`, gated together as `pnpm security:test` and
   wired into CI.
 - **Two risks are accepted and tracked**, not closed (section 7), each with a
