@@ -1782,6 +1782,14 @@ const TRIPWIRE_ALLOWED: TripwireAllowed[] = [
       'One-time correction of deleted items: switches trg_inventory_items_low_stock off and on again inside its own transaction so no out-of-stock notice is sent, and a post-check refuses to commit unless it reads O again. Names nothing of automatic response.',
     review: 'REVIEW-0490',
   },
+  {
+    // Re-pinned by 0571: the sha256 changes with the file's bytes (a renumber changes the name too).
+    file: 'supabase/migrations/0571_gate_schema_and_helper.sql',
+    sha256: 'fe6991a86bca140d6ca0a94394925d52c99a17cad6f91c60a83e6789d2caa415',
+    reason:
+      'Reads rolbypassrls and rolsuper of the migration role in its preflight and in one function (a read of pg_roles that decides an answer, nothing is altered). Names nothing of automatic response.',
+    review: 'REVIEW-0571',
+  },
 ];
 const REVIEW = /^REVIEW-[0-9]{4}(-[0-9]{1,3})?$/;
 
