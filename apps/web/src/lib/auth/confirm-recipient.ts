@@ -39,6 +39,16 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  * lookup. Only a value whose tag checks out is ever called stale, so only a
  * link we signed can be told apart from a forged one.
  *
+ * A PORTAL INVITE'S VALUE NAMES ITS CUSTOMER (docket S84). The invitation a
+ * workspace sends to a customer's person is `v2.<user id>.<issued>.<customer
+ * id>.<tag>`, about 131 characters: the same HMAC under the same key over
+ * `auth-confirm:recipient:v2:<type>:<token hash>:<user id>:<issued>:<customer
+ * id>`. The version is part of the signed text, so a `v1` tag can never be
+ * given a customer, and a `v2` value cannot have its customer cut off or
+ * swapped. Only an `invite` or `magiclink` link may carry one. Every other
+ * link (reset, owner invite, email change, the harnesses) is `v1` exactly as
+ * before.
+ *
  * Fail closed: with no key nothing is signed and nothing verifies. Nothing
  * here throws, whatever it is handed.
  */
@@ -55,9 +65,13 @@ export const CONFIRM_RECIPIENT_FUTURE_SKEW_S = 300;
 const KEY_LABEL = 'stockpilot:auth-confirm-recipient-key:v1';
 const SIGNED_PREFIX = 'auth-confirm:recipient:v1';
 const VERSION = 'v1';
+const CUSTOMER_SIGNED_PREFIX = 'auth-confirm:recipient:v2';
+const CUSTOMER_VERSION = 'v2';
+/** The only link types that may name a portal customer. */
+const CUSTOMER_TYPES: readonly string[] = ['invite', 'magiclink'];
 
-/** The longest value checked at all: about 94 characters today, never past 128. */
-const MAX_LENGTH = 128;
+/** The longest value checked at all: about 94 characters for v1, 131 for v2, never past 160. */
+const MAX_LENGTH = 160;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** GoTrue's hashed token is a sha224 in hex; our email-change hash is too. */
 const TOKEN_HASH_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -71,6 +85,11 @@ export interface ConfirmRecipientClaim {
   userId: string;
   /** Whole UTC seconds since 1970. */
   issued: number;
+  /**
+   * The B2B customer a portal invite is for (a lowercase UUID). Only an
+   * `invite` or `magiclink` claim may carry one; it makes the value a `v2`.
+   */
+  customerId?: string;
 }
 
 /**
@@ -80,7 +99,9 @@ export interface ConfirmRecipientClaim {
  *   invalid  anything else.
  */
 export type ConfirmRecipientVerdict =
-  { status: 'valid'; userId: string; issued: number } | { status: 'stale' } | { status: 'invalid' };
+  | { status: 'valid'; userId: string; issued: number; customerId?: string }
+  | { status: 'stale' }
+  | { status: 'invalid' };
 
 const INVALID: ConfirmRecipientVerdict = Object.freeze({ status: 'invalid' as const });
 const STALE: ConfirmRecipientVerdict = Object.freeze({ status: 'stale' as const });
@@ -101,10 +122,13 @@ function tagFor(
   tokenHash: string,
   userId: string,
   issued: string,
+  customerId: string | null = null,
 ): Buffer {
-  return createHmac('sha256', key)
-    .update(`${SIGNED_PREFIX}:${type}:${tokenHash}:${userId}:${issued}`)
-    .digest();
+  const text =
+    customerId === null
+      ? `${SIGNED_PREFIX}:${type}:${tokenHash}:${userId}:${issued}`
+      : `${CUSTOMER_SIGNED_PREFIX}:${type}:${tokenHash}:${userId}:${issued}:${customerId}`;
+  return createHmac('sha256', key).update(text).digest();
 }
 
 /**
@@ -134,8 +158,16 @@ export function signConfirmRecipient(
     ) {
       return null;
     }
-    const tag = tagFor(key, type, tokenHash, userId, String(issued)).toString('base64url');
-    return `${VERSION}.${userId}.${issued}.${tag}`;
+    if (claim.customerId === undefined) {
+      const tag = tagFor(key, type, tokenHash, userId, String(issued)).toString('base64url');
+      return `${VERSION}.${userId}.${issued}.${tag}`;
+    }
+    const customerId = typeof claim.customerId === 'string' ? claim.customerId.toLowerCase() : '';
+    if (!UUID_RE.test(customerId) || !CUSTOMER_TYPES.includes(type)) return null;
+    const tag = tagFor(key, type, tokenHash, userId, String(issued), customerId).toString(
+      'base64url',
+    );
+    return `${CUSTOMER_VERSION}.${userId}.${issued}.${customerId}.${tag}`;
   } catch {
     return null;
   }
@@ -143,8 +175,8 @@ export function signConfirmRecipient(
 
 /**
  * Checks `r` for one link (its type and token hash) at `now`. In order, all
- * pure computation: the shape (length, four parts, the version, a UUID,
- * digits, 43 base64url characters), the type, the token hash, the key, the
+ * pure computation: the shape (length, four parts for v1 or five for v2, the
+ * version, UUIDs, digits, 43 base64url characters), the type, the token hash, the key, the
  * tag in constant time, then the age. Never throws.
  */
 export function checkConfirmRecipient(
@@ -155,21 +187,29 @@ export function checkConfirmRecipient(
     const { type, tokenHash, r, now } = args ?? ({} as typeof args);
     if (typeof r !== 'string' || r.length === 0 || r.length > MAX_LENGTH) return INVALID;
     const parts = r.split('.');
-    if (parts.length !== 4) return INVALID;
-    const [version, userId, issued, tag] = parts as [string, string, string, string];
-    if (
-      version !== VERSION ||
-      !UUID_RE.test(userId) ||
-      !ISSUED_RE.test(issued) ||
-      !TAG_RE.test(tag)
-    ) {
+    // The version decides the shape: four parts for v1, five (with the
+    // customer before the tag) for v2.
+    const version = parts[0];
+    let customerId: string | null = null;
+    if (version === VERSION && parts.length === 4) {
+      // v1: nothing more to read.
+    } else if (version === CUSTOMER_VERSION && parts.length === 5) {
+      customerId = parts[3]!;
+      if (!UUID_RE.test(customerId) || !CUSTOMER_TYPES.includes(type)) return INVALID;
+    } else {
+      return INVALID;
+    }
+    const userId = parts[1]!;
+    const issued = parts[2]!;
+    const tag = parts[parts.length - 1]!;
+    if (!UUID_RE.test(userId) || !ISSUED_RE.test(issued) || !TAG_RE.test(tag)) {
       return INVALID;
     }
     if (!isRecipientType(type)) return INVALID;
     if (typeof tokenHash !== 'string' || !TOKEN_HASH_RE.test(tokenHash)) return INVALID;
     const key = recipientKey(serviceRoleKey);
     if (!key) return INVALID;
-    const expected = tagFor(key, type, tokenHash, userId, issued);
+    const expected = tagFor(key, type, tokenHash, userId, issued, customerId);
     const provided = Buffer.from(tag, 'base64url');
     // TAG_RE admits 43 characters whose last one carries 2 spare bits, so
     // also compare the text: only the one spelling our signer writes passes.
@@ -192,7 +232,9 @@ export function checkConfirmRecipient(
     ) {
       return STALE;
     }
-    return { status: 'valid', userId, issued: issuedAt };
+    return customerId === null
+      ? { status: 'valid', userId, issued: issuedAt }
+      : { status: 'valid', userId, issued: issuedAt, customerId };
   } catch {
     return INVALID;
   }
