@@ -79,7 +79,8 @@
 
 begin;
 
-select plan(95);
+-- Re-pinned by 0578: the plan counts INV-58 and INV-58b.
+select plan(97);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -4062,6 +4063,53 @@ select is(
      and policyname = 'schedule_events_delete' and coalesce(qual, '') like '%user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)%'),
   '0|0',
   'INV-57b control: an attachment insert rule without the permission term and an event delete rule without the warehouse term are each seen'
+);
+
+-- INV-58. Three actions start with the session check (0578): the first
+-- statement of approve_po_import_commit, create_rental and
+-- set_user_category_access, straight after the one begin of the body, is
+--   if not gate.session_meets_mfa() then raise exception ... 42501 ... aal2_required
+-- so a later restatement of any of them that drops or moves it fails here.
+select is(
+  (select string_agg(p.proname || '=' ||
+            (substr(p.prosrc, position(E'\nbegin\n' in p.prosrc) + 7,
+                    length($b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)) = $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)::text, ', ' order by p.proname)
+     from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and p.proname in ('approve_po_import_commit', 'create_rental', 'set_user_category_access')),
+  'approve_po_import_commit=true, create_rental=true, set_user_category_access=true',
+  'INV-58: approve_po_import_commit, create_rental and set_user_category_access each start with the session check (42501, hint aal2_required)'
+);
+
+-- INV-58b. VACUITY + MUTATION CONTROL for INV-58: the same read on a body
+-- with the check taken out sees it missing.
+select is(
+  (select (substr(x.src, position(E'\nbegin\n' in x.src) + 7,
+                  length($b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)) = $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)::text
+     from (select replace(p.prosrc, $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$, '') as src
+             from pg_proc p where p.oid = 'public.create_rental(uuid, uuid, text, text, timestamptz, text, jsonb)'::regprocedure) x),
+  'false',
+  'INV-58b control: a create_rental body without the check is seen as not starting with it'
 );
 
 select * from finish();
