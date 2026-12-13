@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { env } from '@/lib/env';
 import { EasyPostApiError, EasyPostClient } from '@/server/connectors/easypost/client';
 import { ZendeskClient } from '@/server/connectors/zendesk/client';
+import { currentSessionBinding, isOAuthProvider, mintOAuthState, oauthStateDigest } from '@/server/connectors/oauth-state';
 import { deleteConnectionSecret, putConnectionSecret } from '@/server/connectors/secret-store';
 
 import { audit } from './audit';
@@ -330,11 +331,13 @@ export class ConnectionsService {
   }
 
   /**
-   * Starts an OAuth connect flow: upserts a `pending` org_connections row with a
-   * freshly-generated CSRF `oauth_state`, and returns the provider authorize URL
-   * (built from the registry's oauth meta + QBO_CLIENT_ID + the callback
-   * redirect_uri + state). The callback route (Task 8) verifies `state`,
-   * exchanges the code, and writes the token to Vault.
+   * Starts an OAuth connect flow: upserts a `pending` org_connections row with
+   * the DIGEST of a freshly-minted state (bound to the starting person and
+   * their signed-in session; the row never holds the state itself), and returns
+   * the provider authorize URL (built from the registry's oauth meta + client id
+   * + the callback redirect_uri + the raw state). The callback route finishes
+   * it only for that person and session, within 30 minutes, once. The upsert
+   * runs as the signed-in key holder (Manage integrations; 0545).
    */
   async beginConnect(provider: ConnectorProviderId): Promise<string> {
     assertModuleEnabled(this.ctx, 'integrations');
@@ -369,7 +372,30 @@ export class ConnectionsService {
       );
     }
 
-    const state = crypto.randomUUID();
+    // Only the two OAuth providers have a client id above; this narrows the type.
+    if (!isOAuthProvider(provider)) {
+      throw new ServiceError('validation_error', `Provider ${provider} does not support OAuth connect.`);
+    }
+
+    // The connect state is tied to the person who starts it and the signed-in
+    // session they start it in (server/connectors/oauth-state.ts). A session
+    // that cannot be verified starts nothing, and nothing is written.
+    const binding = await currentSessionBinding(this.ctx.supabase, this.ctx.userId);
+    if (!binding) {
+      throw new ServiceError(
+        'forbidden',
+        'Your sign-in could not be checked. Sign in again and try once more.',
+      );
+    }
+    const state = mintOAuthState(new Date());
+    // The row keeps only this digest; the raw state goes to the provider's
+    // authorize URL and nowhere else.
+    const stateDigest = oauthStateDigest({
+      provider,
+      userId: this.ctx.userId,
+      sessionId: binding.sessionId,
+      state,
+    });
 
     // Read the existing row first (if any) so the upsert's UPDATE branch
     // MERGES rather than CLOBBERS. The upsert is keyed on the
@@ -408,7 +434,7 @@ export class ConnectionsService {
         organization_id: this.ctx.organizationId,
         provider_id: provider,
         status: 'pending',
-        oauth_state: state,
+        oauth_state: stateDigest,
         settings: settingsStamp,
         created_by: createdBy,
       },
