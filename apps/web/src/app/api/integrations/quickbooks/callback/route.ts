@@ -10,9 +10,21 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { orgMayUseModule } from '@/lib/modules/org-may-use-module';
 import { audit } from '@/server/services/audit';
+import {
+  activateClaimedConnection,
+  claimPendingConnection,
+  currentSessionBinding,
+  findStartedConnection,
+  noteActivationRefused,
+  noteStateRefused,
+  oauthStateAge,
+  oauthStateDigest,
+} from '@/server/connectors/oauth-state';
 import { putConnectionSecret } from '@/server/connectors/secret-store';
 
 import { exchangeCode } from '@/server/connectors/quickbooks/oauth';
+
+import type { ConnectErrorCode } from '@/lib/integrations/connect-notices';
 
 import type { Permission, Role } from '@stockpilot/core';
 
@@ -25,19 +37,26 @@ const SETTINGS_PATH = '/dashboard/settings/integrations';
  * QuickBooks Online OAuth callback. Runs under the user session.
  *
  * Lifecycle:
- *  1. Verify the returned `state` against the PENDING org_connections row. The
- *     lookup uses the RLS-scoped user client, so a match proves both that the
- *     state is genuine AND that the user is a member of the owning org.
+ *  1. The returned `state` must be one this signed-in person started, in this
+ *     signed-in session, less than 30 minutes ago: its shape and age are read
+ *     first, then the pending org_connections row that holds this person's
+ *     digest of it is looked up under RLS (server/connectors/oauth-state.ts).
+ *     Another member, the same person in another session, an old state and a
+ *     state of the old format all refuse with `invalid_state` or
+ *     `expired_state`, before anything is exchanged or written.
  *  2. Enforce the integrations module is enabled, the session meets the
  *     organization's authenticator policy (cookieSessionMfaState), and the
  *     user holds `integrations:manage` for that org (their effective set,
  *     overrides applied).
- *  3. Exchange the auth `code` for tokens (capturing `realmId`).
+ *  3. USE THE STATE UP (service-role compare-and-set), then exchange the auth
+ *     `code` for tokens (capturing `realmId`).
  *  4. Write the token blob to Supabase Vault via the SERVICE-ROLE admin client
  *     (connector_secret_* are revoked from `authenticated`).
- *  5. Flip the connection to `active`, stamp `external_account_id=realmId` +
- *     `secret_id`, clear `oauth_state`.
- *  6. Audit `integration.connected` and 302 back to the settings page.
+ *  5. Flip the claimed connection to `active`, stamp `external_account_id=realmId`
+ *     + `secret_id` (service role; only a row still pending with no state).
+ *  6. Audit `integration.connected` and 302 back to the settings page. Every
+ *     redirect names the provider; the page says what happened
+ *     (lib/integrations/connect-notices.ts).
  *
  * SECRET INVARIANT: tokens are written to Vault with the admin client only.
  * They never appear in the redirect URL, logs, or any client-readable column —
@@ -49,9 +68,10 @@ const SETTINGS_PATH = '/dashboard/settings/integrations';
 export async function GET(req: Request) {
   const appUrl = env.NEXT_PUBLIC_APP_URL;
 
-  const redirectWithError = (code: string) => {
+  const redirectWithError = (code: ConnectErrorCode) => {
     const url = new URL(SETTINGS_PATH, appUrl);
     url.searchParams.set('error', code);
+    url.searchParams.set('provider', 'quickbooks');
     return NextResponse.redirect(url, { status: 302 });
   };
 
@@ -121,25 +141,44 @@ export async function GET(req: Request) {
   }
 
   try {
-    // 1. Verify state against the PENDING row. RLS scopes this to the user's
-    //    own orgs, so a hit proves both the CSRF state and org membership.
-    const { data: conn, error: connErr } = await supabase
-      .from('org_connections')
-      .select('id, organization_id, status, oauth_state')
-      .eq('provider_id', 'quickbooks')
-      .eq('oauth_state', state)
-      .eq('status', 'pending')
-      .maybeSingle();
-    if (connErr) {
-      void reportError(connErr, { tag: 'qbo.callback.lookup' });
+    // 1. The state: shape and age first (no input, no output), then the
+    //    signed-in session, then the pending row that holds THIS person's
+    //    digest of it. The row stores only a digest bound to whoever started
+    //    the connect and their session, so another member, the same person in
+    //    another browser, a state older than 30 minutes and a state of the old
+    //    format all find nothing (server/connectors/oauth-state.ts).
+    const now = new Date();
+    const age = oauthStateAge(state, now);
+    if (age !== 'fresh') {
+      noteStateRefused('quickbooks', age);
+      return redirectWithError(age === 'expired' ? 'expired_state' : 'invalid_state');
+    }
+    const binding = await currentSessionBinding(supabase, user.id);
+    if (!binding) {
+      noteStateRefused('quickbooks', 'no_session');
+      return redirectWithError('invalid_state');
+    }
+    const stateDigest = oauthStateDigest({
+      provider: 'quickbooks',
+      userId: user.id,
+      sessionId: binding.sessionId,
+      state,
+    });
+    const found = await findStartedConnection(supabase, {
+      provider: 'quickbooks',
+      digest: stateDigest,
+    });
+    if (found.kind === 'error') {
+      void reportError(found.error, { tag: 'qbo.callback.lookup' });
       return redirectWithError('internal_error');
     }
-    if (!conn) {
+    if (found.kind === 'none') {
+      noteStateRefused('quickbooks', 'no_match');
       return redirectWithError('invalid_state');
     }
 
-    const connectionId = (conn as { id: string }).id;
-    const organizationId = (conn as { organization_id: string }).organization_id;
+    const connectionId = found.connectionId;
+    const organizationId = found.organizationId;
 
     // 2a. The organization must have the integrations module: an enabled row, or
     // the all-modules comp. Connecting is something an admin chose to do, so it
@@ -200,35 +239,55 @@ export async function GET(req: Request) {
     }
     if (!permissions.has('integrations:manage')) return redirectWithError('forbidden');
 
+    // 2c. USE THE STATE UP, before anything is exchanged: a service-role
+    //     compare-and-set that clears the digest where it is still this one on
+    //     this pending row. A second callback with the same state finds nothing
+    //     to claim and exchanges nothing. A failed exchange below leaves the row
+    //     pending with no usable state: the next Connect replaces it.
+    const admin = createAdminClient();
+    const claim = await claimPendingConnection(admin as never, {
+      connectionId,
+      provider: 'quickbooks',
+      digest: stateDigest,
+    });
+    if (claim.kind === 'error') {
+      void reportError(claim.error, { tag: 'qbo.callback.claim' });
+      return redirectWithError('internal_error');
+    }
+    if (claim.kind === 'not_claimed') {
+      noteStateRefused('quickbooks', 'used');
+      return redirectWithError('invalid_state');
+    }
+
     // 3. Exchange the auth code for tokens + realmId.
     const tokens = await exchangeCode(code, realmId);
 
     // 4. Persist the token blob to Vault via the SERVICE-ROLE admin client. The
     //    user client (authenticated role) is NOT granted the secret RPCs. The
     //    secret name keys on the connection UUID (unique per org+provider).
-    const admin = createAdminClient();
     const secretId = await putConnectionSecret(admin as never, `connector:${connectionId}`, {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       expiresAt: tokens.expiresAt,
     });
 
-    // 5. Activate the connection. external_account_id holds the QBO realmId; the
-    //    token itself stays in Vault, only the secret_id handle is stored.
-    const { error: updateErr } = await admin
-      .from('org_connections')
-      .update({
-        status: 'active',
-        external_account_id: tokens.realmId,
-        secret_id: secretId,
-        oauth_state: null,
-        last_connected_at: new Date().toISOString(),
-        last_error: null,
-      })
-      .eq('id', connectionId);
-    if (updateErr) {
-      void reportError(updateErr, { tag: 'qbo.callback.activate' });
+    // 5. Activate the claimed row (service role): still pending, state already
+    //    cleared. A Disconnect or a newer Connect since the claim wins, and the
+    //    connect is reported as not finished. The token itself stays in Vault;
+    //    only the secret_id handle is stored.
+    const activated = await activateClaimedConnection(admin as never, {
+      connectionId,
+      externalAccountId: tokens.realmId ?? null,
+      secretId,
+      now,
+    });
+    if (activated.kind === 'error') {
+      void reportError(activated.error, { tag: 'qbo.callback.activate' });
       return redirectWithError('internal_error');
+    }
+    if (activated.kind === 'not_activated') {
+      noteActivationRefused('quickbooks');
+      return redirectWithError('connect_failed');
     }
 
     // 6. Audit. Pass an explicit minimal ServiceContext so audit() doesn't fall
