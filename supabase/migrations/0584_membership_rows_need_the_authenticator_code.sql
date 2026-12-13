@@ -61,13 +61,16 @@
 --      deparses them) and no rule named aal2_gate_*, so a second run stops
 --      here; the helper is the body 0571 made (md5, SECURITY DEFINER, owner,
 --      search_path, EXECUTE for authenticated, USAGE on schema gate);
---      authenticated holds SELECT, UPDATE and DELETE and no INSERT.
+--      authenticated holds SELECT, UPDATE and DELETE and no INSERT; and
+--      gate.factor_read_state() answers ok (the helper can read the factor
+--      table; when it cannot, it answers true for every account and the rules
+--      would do nothing).
 --   2. The lock prelude (LOCKS below).
 --   3. The four rules.
 --   4. Post-check (55000, hint membership_gate_postcheck): the table's
 --      rules are exactly the old four and the new four, as the catalog
 --      deparses them; row level security, the privileges and the helper's
---      grants are as before.
+--      grants are as before; gate.factor_read_state() still answers ok.
 --   5. reset lock_timeout.
 --
 -- ── LOCKS ─────────────────────────────────────────────────────────────────
@@ -75,7 +78,12 @@
 -- almost every membership check reads, and under supautils the running role
 -- also takes ACCESS EXCLUSIVE on every table supautils.policy_grants lists for
 -- it (auth, storage and realtime tables: auth.users, auth.sessions and
--- auth.mfa_factors among them). The preflight reads catalogs only. A file that
+-- auth.mfa_factors among them). The preflight reads catalogs, plus one read of
+-- auth.mfa_factors through gate.factor_read_state() (ACCESS SHARE, held to the
+-- end, so the prelude's own ACCESS EXCLUSIVE on that table is an upgrade of
+-- a lock this transaction holds and cannot wait for itself; the post-check
+-- repeats the call after the prelude, when the table is already locked
+-- exclusively and the call cannot wait at all). A file that
 -- took one of those tables and then waited for another would make every
 -- reader of the first queue behind it for the whole wait, so the prelude takes
 -- every lock first, NOWAIT, up to 40 tries 50 to 150 ms apart, each try in a
@@ -102,6 +110,7 @@ set lock_timeout = '900ms';
 do $pre_membership_gate$
 declare
   v_bad     text := '';
+  v_state   text;
   v_found   text;
   v_n       integer;
   r         record;
@@ -183,13 +192,24 @@ begin
       v_bad := v_bad || format(' gate.session_meets_mfa() posture drifted (definer %s, owner %s, config %s);',
                                r.definer, r.owner, r.cfg);
     end if;
-    if not has_function_privilege('authenticated', 'gate.session_meets_mfa()', substr('zexecute', 2)) then
+    if not ('authenticated=X/postgres' = any (select unnest(p.proacl)::text from pg_proc p where p.oid = 'gate.session_meets_mfa()'::regprocedure)) then
       v_bad := v_bad || ' authenticated cannot call gate.session_meets_mfa();';
     end if;
   end if;
   if to_regnamespace('gate') is null
      or not has_schema_privilege('authenticated', 'gate', 'usage') then
     v_bad := v_bad || ' authenticated holds no USAGE on schema gate;';
+  end if;
+
+  -- The helper must be able to read the factor table: when it cannot, it
+  -- answers true for every account and the rules would do nothing.
+  if to_regprocedure('gate.factor_read_state()') is null then
+    v_bad := v_bad || ' gate.factor_read_state() missing;';
+  else
+    v_state := gate.factor_read_state();
+    if v_state is distinct from 'ok' then
+      v_bad := v_bad || format(' gate.factor_read_state() answers %s, not ok;', coalesce(v_state, 'null'));
+    end if;
   end if;
 
   -- The privileges the rules are written for.
@@ -283,6 +303,7 @@ create policy aal2_gate_delete on public.organization_members
 do $post_membership_gate$
 declare
   v_bad   text := '';
+  v_state text;
   v_found text;
   v_want  constant text :=
     'aal2_gate_delete|d|false|authenticated|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|-'
@@ -341,9 +362,20 @@ begin
           and not has_table_privilege('authenticated', 'public.organization_members', 'insert')) then
     v_bad := v_bad || ' privileges drifted;';
   end if;
-  if not has_function_privilege('authenticated', 'gate.session_meets_mfa()', substr('zexecute', 2))
+  if not ('authenticated=X/postgres' = any (select unnest(p.proacl)::text from pg_proc p where p.oid = 'gate.session_meets_mfa()'::regprocedure))
      or not has_schema_privilege('authenticated', 'gate', 'usage') then
     v_bad := v_bad || ' the helper grants drifted;';
+  end if;
+
+  -- The helper must be able to read the factor table: when it cannot, it
+  -- answers true for every account and the rules would do nothing.
+  if to_regprocedure('gate.factor_read_state()') is null then
+    v_bad := v_bad || ' gate.factor_read_state() missing;';
+  else
+    v_state := gate.factor_read_state();
+    if v_state is distinct from 'ok' then
+      v_bad := v_bad || format(' gate.factor_read_state() answers %s, not ok;', coalesce(v_state, 'null'));
+    end if;
   end if;
 
   if v_bad <> '' then

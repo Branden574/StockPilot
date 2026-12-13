@@ -148,10 +148,14 @@ else
   EXPECTED="$(sed -n 's/^EXPECTED|//p' "$TMP/1.out")"
   END="$(sed -n 's/^END|//p' "$TMP/1.out")"
   NGRANTS="$(printf '%s' "$EXPECTED" | tr ',' '\n' | grep -vcE '^public\.organization_members:')"
-  if [ "$BEFORE" = "none" ]; then
-    ok "1a: the preflight locks no table (its deparse ran in the undone block)"
+  # The preflight's one table lock: gate.factor_read_state() reads auth.mfa_factors
+  # (ACCESS SHARE); the prelude's ACCESS EXCLUSIVE on it is an upgrade of that lock.
+  SHARE_MFA='auth.mfa_factors:AccessShareLock'
+  PRELUDE="$(printf '%s' "$PRELUDE" | tr ',' '\n' | grep -vxF "$SHARE_MFA" | paste -sd, -)"
+  if [ "$BEFORE" = "$SHARE_MFA" ]; then
+    ok "1a: the preflight locks only auth.mfa_factors, ACCESS SHARE (the factor-table read of gate.factor_read_state(); its deparse ran in the undone block)"
   else
-    bad "1a: before the prelude the file already holds: $BEFORE"
+    bad "1a: before the prelude the file holds: $BEFORE (expected only $SHARE_MFA)"
   fi
   if [ "$NGRANTS" -lt 20 ]; then
     bad "1b control: supautils.policy_grants lists only $NGRANTS existing tables for this role here (expected 20 or more): 1b and 1c would judge the one public table alone"
@@ -183,6 +187,7 @@ LOCKS_OF_SLEEPING_FILE="select count(*) filter (where a.wait_event = 'PgSleep'):
        || count(l.relation) filter (where a.wait_event = 'PgSleep')::text
   from pg_stat_activity a
   left join pg_locks l on l.pid = a.pid and l.locktype = 'relation' and l.granted
+   and not (l.mode = 'AccessShareLock' and l.relation = 'auth.mfa_factors'::regclass)
    and l.relation in (select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
                        where c.relkind in ('r', 'p') and n.nspname not in ('pg_catalog', 'pg_toast', 'information_schema'))
  where a.application_name like '0584-lock-file-%'"

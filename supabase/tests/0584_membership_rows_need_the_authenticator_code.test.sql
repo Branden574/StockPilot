@@ -66,7 +66,7 @@
 -- a0584000. begin/rollback: nothing leaks.
 
 begin;
-select plan(100);
+select plan(102);
 
 \set orgA '\'a0584000-0000-4000-8000-00000000000a\''
 \set orgB '\'a0584000-0000-4000-8000-00000000000b\''
@@ -664,6 +664,17 @@ select is((select st from supabase_migrations.schema_migrations m, unnest(m.stat
             where m.name like '%membership_rows_need_the_authenticator_code' order by n desc limit 1) like '%reset lock_timeout%',
           true,
   'A22: the last recorded statement resets lock_timeout');
+select is(pg_temp.try_block('$pre_membership_gate$', 'select pg_temp.gate_off(); ' || 'create or replace function gate.factor_read_state() returns text language sql as $b$select ''blind''::text$b$') ~ '^55000:membership_gate_preflight:.*factor_read_state\(\) answers blind, not ok'
+          and pg_temp.try_block('$pre_membership_gate$', 'select pg_temp.gate_off(); ' || 'create or replace function gate.factor_read_state() returns text language sql as $b$select ''catalog''::text$b$') ~ '^55000:membership_gate_preflight:.*answers catalog, not ok'
+          and pg_temp.try_block('$pre_membership_gate$', 'select pg_temp.gate_off(); drop function gate.factor_read_state()') ~ '^55000:membership_gate_preflight:.*factor_read_state\(\) missing'
+          and pg_temp.try_block('$pre_membership_gate$', 'select pg_temp.gate_off(); ' || 'create or replace function gate.factor_read_state() returns text language sql as $b$select ''ok''::text$b$') = 'ok',
+          true,
+  'A23: the preflight stops (55000, hint membership_gate_preflight, the state named) when gate.factor_read_state() answers blind or catalog or is missing, and passes when it answers ok (the function is replaced inside the undone block)');
+select is(pg_temp.try_block('$post_membership_gate$', 'create or replace function gate.factor_read_state() returns text language sql as $b$select ''blind''::text$b$') ~ '^55000:membership_gate_postcheck:.*answers blind, not ok'
+          and pg_temp.try_block('$post_membership_gate$', 'drop function gate.factor_read_state()') ~ '^55000:membership_gate_postcheck:.*factor_read_state\(\) missing'
+          and pg_temp.try_block('$post_membership_gate$', null) = 'ok',
+          true,
+  'A24: the post-check stops on the same states and passes when the state is ok');
 
 -- ── PART M: mutation controls (undone) ──────────────────────────────────────
 select is(pg_temp.run('authenticated', :ea, 'aal1', format($q$select count(*) from public.organization_members where organization_id = %L$q$, :orgA), 'q', true,
