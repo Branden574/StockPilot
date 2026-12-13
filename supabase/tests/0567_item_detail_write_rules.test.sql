@@ -302,6 +302,14 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    -- Re-pinned by 0573: the tags rule for all commands is put back first (the preflight pins the tags read rule).
+    execute $t$drop policy if exists tags_insert on public.tags;
+drop policy if exists tags_update on public.tags;
+drop policy if exists tags_delete on public.tags;
+drop policy if exists tags_write on public.tags;
+create policy tags_write on public.tags for all to authenticated
+  using ((select public.has_org_role(tags.organization_id, 'manager')))
+  with check ((select public.has_org_role(tags.organization_id, 'manager')))$t$;
     if p_prep is not null then
       execute p_prep;
     end if;
