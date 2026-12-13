@@ -265,45 +265,67 @@ grant execute on function public.get_request_context() to authenticated;
 grant execute on function public.get_request_context() to service_role;
 
 -- ═══ 4. Post-condition ═════════════════════════════════════════════════════
-do $request_context_org_post$
+-- Two blocks: what the two functions are, then who may call them. The second
+-- reads no catalog table (privileges are asked by function, for each role).
+do $request_context_org_post_a$
 declare
   r record;
   g record;
 begin
   select p.prosecdef, p.provolatile::pg_catalog.text as vol, pg_catalog.pg_get_userbyid(p.proowner) as owner,
          l.lanname::pg_catalog.text as lang, coalesce(pg_catalog.array_to_string(p.proconfig, ','), '-') as cfg,
-         pg_catalog.has_function_privilege('public', p.oid, 'execute') as public_x,
-         pg_catalog.has_function_privilege('anon', p.oid, 'execute') as anon_x,
-         pg_catalog.has_function_privilege('authenticated', p.oid, 'execute') as auth_x,
-         pg_catalog.has_function_privilege('service_role', p.oid, 'execute') as svc_x,
          pg_catalog.strpos(p.prosrc, 'gate.request_context_org(m.organization_id)') > 0 as names_org_fn
     into r
     from pg_catalog.pg_proc p join pg_catalog.pg_language l on l.oid = p.prolang
    where p.oid = 'public.get_request_context()'::pg_catalog.regprocedure;
   if r.prosecdef or r.vol <> 's' or r.owner <> 'postgres' or r.lang <> 'plpgsql'
-     or r.cfg <> 'search_path=public, pg_temp' or r.public_x or r.anon_x or not r.auth_x or not r.svc_x
-     or not r.names_org_fn then
-    raise exception 'request_context_org_postcondition: public.get_request_context() definer %, volatility %, owner %, language %, config %, public %, anon %, authenticated %, service_role %, calls the organization function %',
-                    r.prosecdef, r.vol, r.owner, r.lang, r.cfg, r.public_x, r.anon_x, r.auth_x, r.svc_x, r.names_org_fn
+     or r.cfg <> 'search_path=public, pg_temp' or not r.names_org_fn then
+    raise exception 'request_context_org_postcondition: public.get_request_context() definer %, volatility %, owner %, language %, config %, calls the organization function %',
+                    r.prosecdef, r.vol, r.owner, r.lang, r.cfg, r.names_org_fn
       using errcode = '55000', hint = 'request_context_org_postcondition';
   end if;
 
   select p.prosecdef, p.provolatile::pg_catalog.text as vol, pg_catalog.pg_get_userbyid(p.proowner) as owner,
-         l.lanname::pg_catalog.text as lang, coalesce(pg_catalog.array_to_string(p.proconfig, ','), '-') as cfg,
-         pg_catalog.has_function_privilege('public', p.oid, 'execute') as public_x,
-         pg_catalog.has_function_privilege('anon', p.oid, 'execute') as anon_x,
-         pg_catalog.has_function_privilege('authenticated', p.oid, 'execute') as auth_x,
-         pg_catalog.has_function_privilege('service_role', p.oid, 'execute') as svc_x
+         l.lanname::pg_catalog.text as lang, coalesce(pg_catalog.array_to_string(p.proconfig, ','), '-') as cfg
     into g
     from pg_catalog.pg_proc p join pg_catalog.pg_language l on l.oid = p.prolang
    where p.oid = 'gate.request_context_org(uuid)'::pg_catalog.regprocedure;
   if not g.prosecdef or g.vol <> 's' or g.owner <> 'postgres' or g.lang <> 'plpgsql'
-     or g.cfg <> 'search_path=""' or g.public_x or g.anon_x or not g.auth_x or not g.svc_x then
-    raise exception 'request_context_org_postcondition: gate.request_context_org(uuid) definer %, volatility %, owner %, language %, config %, public %, anon %, authenticated %, service_role %',
-                    g.prosecdef, g.vol, g.owner, g.lang, g.cfg, g.public_x, g.anon_x, g.auth_x, g.svc_x
+     or g.cfg <> 'search_path=""' then
+    raise exception 'request_context_org_postcondition: gate.request_context_org(uuid) definer %, volatility %, owner %, language %, config %',
+                    g.prosecdef, g.vol, g.owner, g.lang, g.cfg
       using errcode = '55000', hint = 'request_context_org_postcondition';
   end if;
 end
-$request_context_org_post$;
+$request_context_org_post_a$;
+
+do $request_context_org_post_b$
+declare
+  r record;
+  g record;
+begin
+  select pg_catalog.has_function_privilege('public', 'public.get_request_context()'::pg_catalog.regprocedure, 'execute') as public_x,
+         pg_catalog.has_function_privilege('anon', 'public.get_request_context()'::pg_catalog.regprocedure, 'execute') as anon_x,
+         pg_catalog.has_function_privilege('authenticated', 'public.get_request_context()'::pg_catalog.regprocedure, 'execute') as auth_x,
+         pg_catalog.has_function_privilege('service_role', 'public.get_request_context()'::pg_catalog.regprocedure, 'execute') as svc_x
+    into r;
+  if r.public_x or r.anon_x or not r.auth_x or not r.svc_x then
+    raise exception 'request_context_org_postcondition: public.get_request_context() public %, anon %, authenticated %, service_role %',
+                    r.public_x, r.anon_x, r.auth_x, r.svc_x
+      using errcode = '55000', hint = 'request_context_org_postcondition';
+  end if;
+
+  select pg_catalog.has_function_privilege('public', 'gate.request_context_org(uuid)'::pg_catalog.regprocedure, 'execute') as public_x,
+         pg_catalog.has_function_privilege('anon', 'gate.request_context_org(uuid)'::pg_catalog.regprocedure, 'execute') as anon_x,
+         pg_catalog.has_function_privilege('authenticated', 'gate.request_context_org(uuid)'::pg_catalog.regprocedure, 'execute') as auth_x,
+         pg_catalog.has_function_privilege('service_role', 'gate.request_context_org(uuid)'::pg_catalog.regprocedure, 'execute') as svc_x
+    into g;
+  if g.public_x or g.anon_x or not g.auth_x or not g.svc_x then
+    raise exception 'request_context_org_postcondition: gate.request_context_org(uuid) public %, anon %, authenticated %, service_role %',
+                    g.public_x, g.anon_x, g.auth_x, g.svc_x
+      using errcode = '55000', hint = 'request_context_org_postcondition';
+  end if;
+end
+$request_context_org_post_b$;
 
 reset lock_timeout;

@@ -433,7 +433,7 @@ $$;
 create temp table _snap on commit drop as select pg_temp.state() v;
 
 select is(pg_temp.mig_count('$request_context_org_pre$'), 1::bigint, 'A1: the CLI recorded the preflight exactly once (this section runs that text)');
-select is(pg_temp.mig_count('$request_context_org_post$'), 1::bigint, 'A2: and the post-check exactly once');
+select is(pg_temp.mig_count('$request_context_org_post_'), 2::bigint, 'A2: and the post-check, in its two blocks, once each');
 select is(pg_temp.try_block('$request_context_org_pre$', null),
   '55000:request_context_org_preflight:request_context_org_preflight: public.get_request_context() drifted (md5 3ea2b9f7c9da00b6814e696b512e8c6e, definer f, volatility s, owner postgres, language plpgsql, config search_path=public, pg_temp); gate.request_context_org(uuid) already exists;',
   'A3: run again after the migration, the preflight stops before changing anything (55000), naming the restated body and the existing function');
@@ -468,20 +468,20 @@ select is(
   (select lower(btrim(regexp_replace(m.statements[array_upper(m.statements, 1)], '^\s*--[^\n]*\n', '', 'gn'), E' \n\t;'))
      from supabase_migrations.schema_migrations m where m.name = 'request_context_for_sessions_owing_the_code'),
   'reset lock_timeout', 'A10: the last statement resets lock_timeout, so its 900 ms bound does not carry to a later file');
-select is(pg_temp.try_block('$request_context_org_post$', null), 'ok', 'A11: the post-check passes on the migrated state');
-select is(pg_temp.try_block('$request_context_org_post$', 'grant execute on function public.get_request_context() to anon'),
-  '55000:request_context_org_postcondition:request_context_org_postcondition: public.get_request_context() definer f, volatility s, owner postgres, language plpgsql, config search_path=public, pg_temp, public f, anon t, authenticated t, service_role t, calls the organization function t',
+select is(pg_temp.try_block('$request_context_org_post_', null), 'ok', 'A11: the post-check passes on the migrated state');
+select is(pg_temp.try_block('$request_context_org_post_', 'grant execute on function public.get_request_context() to anon'),
+  '55000:request_context_org_postcondition:request_context_org_postcondition: public.get_request_context() public f, anon t, authenticated t, service_role t',
   'A12: with the restated function granted to anon, the post-check stops');
-select is(pg_temp.try_block('$request_context_org_post$', 'grant execute on function gate.request_context_org(uuid) to anon'),
-  '55000:request_context_org_postcondition:request_context_org_postcondition: gate.request_context_org(uuid) definer t, volatility s, owner postgres, language plpgsql, config search_path="", public f, anon t, authenticated t, service_role t',
+select is(pg_temp.try_block('$request_context_org_post_', 'grant execute on function gate.request_context_org(uuid) to anon'),
+  '55000:request_context_org_postcondition:request_context_org_postcondition: gate.request_context_org(uuid) public f, anon t, authenticated t, service_role t',
   'A13: with the new function granted to anon, the post-check stops');
-select is(pg_temp.try_block('$request_context_org_post$', 'revoke execute on function gate.request_context_org(uuid) from service_role'),
-  '55000:request_context_org_postcondition:request_context_org_postcondition: gate.request_context_org(uuid) definer t, volatility s, owner postgres, language plpgsql, config search_path="", public f, anon f, authenticated t, service_role f',
+select is(pg_temp.try_block('$request_context_org_post_', 'revoke execute on function gate.request_context_org(uuid) from service_role'),
+  '55000:request_context_org_postcondition:request_context_org_postcondition: gate.request_context_org(uuid) public f, anon f, authenticated t, service_role f',
   'A14: without the service role''s grant, the post-check stops');
-select is(pg_temp.try_block('$request_context_org_post$',
+select is(pg_temp.try_block('$request_context_org_post_',
     'create or replace function public.get_request_context() returns jsonb language plpgsql stable security invoker set search_path = public, pg_temp as $f$'
     || (select prosrc from pg_proc where oid = 'pg_temp.ref0471()'::regprocedure) || '$f$'),
-  '55000:request_context_org_postcondition:request_context_org_postcondition: public.get_request_context() definer f, volatility s, owner postgres, language plpgsql, config search_path=public, pg_temp, public f, anon f, authenticated t, service_role t, calls the organization function f',
+  '55000:request_context_org_postcondition:request_context_org_postcondition: public.get_request_context() definer f, volatility s, owner postgres, language plpgsql, config search_path=public, pg_temp, calls the organization function f',
   'A15: with 0471''s body back, the post-check stops: the restated function must call the new one');
 
 select is(pg_temp.state(), (select v from _snap),
