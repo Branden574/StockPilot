@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
+import { makeServiceContext as makeBaseServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
 vi.mock('@/lib/auth/warehouse', () => ({
   getWarehouseAccess: vi.fn(async () => ({
@@ -15,6 +15,11 @@ vi.mock('@/lib/auth/warehouse', () => ({
     readonly code = 'forbidden' as const;
   },
 }));
+// The keep-check reads every purchase order line of the organization as the
+// service role (a member's own reads see only their warehouses); the tests
+// hand it the same stub the service context holds.
+const keepCheckAdmin = vi.hoisted(() => ({ client: undefined as unknown }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => keepCheckAdmin.client }));
 vi.mock('./audit', () => ({
   audit: vi.fn(async () => {}),
   auditMany: vi.fn(async (rows: readonly unknown[]) => ({ written: rows.length, lost: 0 })),
@@ -33,6 +38,11 @@ import { reportError } from '@/lib/error-reporter';
 
 import { audit, auditMany } from './audit';
 import { PurchaseOrdersService } from './purchase-orders';
+function makeServiceContext(...args: Parameters<typeof makeBaseServiceContext>) {
+  keepCheckAdmin.client = args[0];
+  return makeBaseServiceContext(...args);
+}
+
 
 /**
  * Cancelling a PO archives the catalog items it auto-created that were never
@@ -128,6 +138,27 @@ describe('PurchaseOrdersService.updateStatus(cancelled) — orphaned custom item
     expect(updateArgs).not.toContain('item-new');
     expect(updateArgs).toContain('item-received');
     expect(archivedAudits().map((a) => a.entityId)).toEqual(['item-received']);
+  });
+
+  it('reads the keep-check as the service role: a line the canceller cannot see still keeps its item', async () => {
+    // The canceller's own reads return no line of another warehouse's purchase
+    // order (lines follow the purchase order); the service-role read sees it.
+    const member = stubFor({ data: [], error: null });
+    const admin = makeSupabaseStub({
+      'purchase_order_items.select': {
+        data: [{ item_id: 'item-new', quantity_received: 0, po: { status: 'ordered' } }],
+        error: null,
+      },
+    });
+    const svc = new PurchaseOrdersService(makeServiceContext(member.client) as never);
+    keepCheckAdmin.client = admin.client;
+
+    await svc.updateStatus('po-1', 'cancelled');
+
+    const adminSelects = (admin.chainArgsAll.get('purchase_order_items.select') ?? []).map((chain) => chain[0]?.[0]);
+    expect(adminSelects).toEqual(['item_id, quantity_received, po:purchase_orders(status)']);
+    const updateArgs = (member.chainArgsAll.get('inventory_items.update') ?? []).flat(Infinity);
+    expect(updateArgs).not.toContain('item-new');
   });
 
   it('archives NOTHING when the keep-check read fails, and the cancel still lands', async () => {

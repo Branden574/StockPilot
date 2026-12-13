@@ -28,8 +28,10 @@ import { isModuleEnabled, type ServiceContext } from '../context';
  * module is on and the member holds purchase_orders:read (asked here, before
  * anything is read), and the order passes purchase_orders_select (0322: that
  * permission, and below manager the order's warehouse), which the INNER join
- * applies row by row. The line table alone is readable by every member
- * (purchase_order_items_select, 0140), so the header is always joined: a line
+ * applies row by row. The line table follows its purchase order
+ * (purchase_order_items_select, 0560: manager rank and above read every line,
+ * anyone else the lines of the orders they may read), so the header is always
+ * joined: a line
  * whose order the member cannot see never comes back. Anyone else gets
  * nothing, so neither the warning nor its absence says anything about orders.
  *

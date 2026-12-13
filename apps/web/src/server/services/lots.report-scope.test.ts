@@ -1,17 +1,30 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
+import { makeServiceContext as baseServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 import { DEFAULT_MODULE_IDS, type ModuleId } from '@stockpilot/core';
 
+// Re-pinned by the lots picking read: the whole-organization read uses the service role (the same stub here), and the reader's warehouses come from one mock.
+vi.mock('@/lib/auth/warehouse', () => ({
+  getWarehouseAccess: vi.fn(async () => ({ readableIds: [], writableIds: [], hasAllAccess: true, primaryWarehouseId: null })),
+}));
+const adminHolder = vi.hoisted(() => ({ client: undefined as unknown }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHolder.client }));
+
 import { LotsService } from './lots';
+
+function makeServiceContext(...args: Parameters<typeof baseServiceContext>) {
+  const ctx = baseServiceContext(...args);
+  adminHolder.client = ctx.supabase;
+  return ctx;
+}
 
 /**
  * Security invariant (2026-09-29): the two lot REPORTS show only lots of
  * items the reader can read.
  *
- * receipt_line_lots, receipt_lines, receipts and lot_pick_events are readable
- * by every member (their policies test org membership only); the item is
- * what carries warehouse and category scope. The reports embedded the item
+ * receipt_line_lots, receipt_lines and receipts follow the member's
+ * warehouses and lot_pick_events are read by every member (that policy tests
+ * organization membership only); the item is what carries category scope. The reports embedded the item
  * with a LEFT join, so for a warehouse- or category-scoped reader PostgREST
  * returned the lot anyway with a null item: Aging & expiry listed another
  * warehouse's lot number, expiry and remaining quantity as item "—", and
@@ -45,6 +58,7 @@ function lotRow(itemId: string, lot: string, qty: number, item: { name: string; 
 
 function stub() {
   return makeSupabaseStub({
+    'inventory_items.select': { data: [{ id: READABLE }, { id: HIDDEN }], error: null },
     'receipt_line_lots.select': {
       data: [
         lotRow(READABLE, 'LOT-A', 5, { name: 'Readable Cable', sku: 'CABLE-1' }),

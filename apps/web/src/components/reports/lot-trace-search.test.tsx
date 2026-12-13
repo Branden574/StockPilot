@@ -21,6 +21,7 @@ function result(pick: Record<string, unknown>) {
     ok: true as const,
     data: {
       lotNumber: 'A',
+      limitedToYourWarehouses: false,
       receipts: [],
       picks: [
         {
@@ -115,5 +116,22 @@ describe('LotTraceSearch — the field and a failed call', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Trace' })).toBeEnabled());
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText(/NEXT_REDIRECT/)).toBeNull();
+  });
+});
+
+describe('LotTraceSearch - the warehouse notice', () => {
+  it('says which warehouses the result covers only when the reader is limited by warehouse', async () => {
+    const limited = result({ orderNumber: 49 });
+    limited.data.limitedToYourWarehouses = true;
+    traceMock.mockResolvedValue(limited);
+    await trace();
+    expect(await screen.findByText('Covers the warehouses you work in.')).toBeInTheDocument();
+  });
+
+  it('shows no notice for a reader of every warehouse', async () => {
+    traceMock.mockResolvedValue(result({ orderNumber: 49 }));
+    await trace();
+    await screen.findByText('SO-000049');
+    expect(screen.queryByText('Covers the warehouses you work in.')).not.toBeInTheDocument();
   });
 });

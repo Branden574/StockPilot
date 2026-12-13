@@ -10,6 +10,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
+import { LOT_REPORT_WAREHOUSE_SCOPE_COPY } from '@/lib/reports/lot-scope-copy';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { LotsService } from '@/server/services/lots';
 
@@ -58,7 +59,7 @@ export default async function LotExpiryReportPage() {
   if (blocked) return blocked;
 
   const svc = await LotsService.forCurrentUser();
-  const rows = await svc.agingReport();
+  const [rows, limited] = await Promise.all([svc.agingReport(), svc.limitedByWarehouse()]);
   const counts = BUCKET_ORDER.map((b) => ({
     bucket: b,
     label: BUCKET_LABEL[b],
@@ -77,6 +78,11 @@ export default async function LotExpiryReportPage() {
         titleId="lot-expiry-title"
         subline="Lots with remaining quantity, earliest expiry first. Remaining nets recorded FEFO picks out of received quantity."
       />
+      {limited && (
+        <p data-testid="lot-report-scope" className="text-muted-foreground text-[13px]">
+          {LOT_REPORT_WAREHOUSE_SCOPE_COPY}
+        </p>
+      )}
       {counts.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {counts.map((c) => (
