@@ -2355,6 +2355,34 @@ actually fire.
   controls); lock footprint in
   `scripts/db-concurrency/0572_migration_lock_footprint.sh`.
 
+### INV-C27 — three actions need the authenticator code
+
+- **Invariant**: `approve_po_import_commit`, `create_rental` and
+  `set_user_category_access` start with
+  `if not gate.session_meets_mfa() then raise exception 'Enter your
+  authenticator code to continue.' using errcode = '42501', hint =
+  'aal2_required'; end if;`. A session whose account has a verified factor
+  and whose token is not at `aal2` is refused with that error before any other
+  check of the function. A session at `aal2`, an account with no verified
+  factor, and a call with no account on the request (the service role, a cron
+  job, a trigger fired by a service write) reach the function's own first
+  check as before. Signature, language, `SECURITY DEFINER`, `search_path`,
+  owner, comment and grants (EXECUTE for `authenticated` and `service_role`
+  only) are unchanged.
+- **Why it matters**: the web's step-up prompt and the phone's code screen
+  act on `42501` with the hint `aal2_required`; these three functions write
+  with their owner's rights, so the rule has to be asked inside each of them.
+- **Enforced by**: migration 0578, behind a preflight (each body is the pinned
+  one, the helper is the 0571 body) and a post-check (each body is the pinned
+  new body, equals its old body once the check is taken out, and starts with
+  the check).
+- **Tested at**:
+  [`0578_three_actions_need_the_authenticator_code.test.sql`](../../supabase/tests/0578_three_actions_need_the_authenticator_code.test.sql)
+  (behaviour for each kind of session, mutation controls, structure, the
+  preflight and post-check replayed from the recorded statements) and
+  `security_invariants.test.sql` INV-56 and INV-56b; lock footprint in
+  `scripts/db-concurrency/0578_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
