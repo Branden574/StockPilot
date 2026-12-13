@@ -1851,6 +1851,20 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0556_recorded_write_timing.sh.
   supabase/tests/0556_member_writes_recorded_by_the_database.test.sql
 
+  # Serial numbers follow the item and the warehouse (0558, docket S123): a
+  # member reads a serial row only when they may read its warehouse and open
+  # its item; staff rank or above writes one only when they may write to its
+  # warehouse and change its item (manager rank passes the warehouse terms);
+  # the item must be the row's own organization's; one rule per command, none
+  # for all commands; the permission items:update is not part of the rule;
+  # the statements the phone's older versions send, the receipt functions and
+  # a manager whose items:update is revoked keep working; the read rule's set
+  # helpers answer as the per-row gates did for every kind of member; the migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0558_migration_lock_footprint.sh.
+  supabase/tests/0558_serial_rows_follow_item_and_warehouse_access.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
