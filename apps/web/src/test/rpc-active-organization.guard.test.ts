@@ -1239,13 +1239,14 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'not_org_data',
     "Scheduled job: claims its own attempt row for an organization (job and organization id, only when the last attempt is older than the hold); the service role's bookkeeping, no active organization.",
   ],
-  'app/api/integrations/quickbooks/callback/route.ts#GET::org_connections.update': [
+  // Re-pinned by S35: the two callbacks' writes moved into the connect state's one module.
+  'server/connectors/oauth-state.ts#claimPendingConnection::org_connections.update': [
     'not_org_data',
-    'OAuth callback: the connection row found by the one-time state value; no active organization.',
+    "OAuth callback: uses up the one-time state on the connection row the signed-in starter's own digest found (id, provider, pending and that digest); no active organization.",
   ],
-  'app/api/integrations/sage_intacct/callback/route.ts#GET::org_connections.update': [
+  'server/connectors/oauth-state.ts#activateClaimedConnection::org_connections.update': [
     'not_org_data',
-    'OAuth callback: the connection row found by the one-time state value; no active organization.',
+    'OAuth callback: turns on the connection row it just claimed (id, still pending, state already cleared); no active organization.',
   ],
   'app/api/orders/sign/route.ts#POST::delivery_locations.delete': [
     'not_org_data',
