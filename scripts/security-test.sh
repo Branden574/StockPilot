@@ -2077,6 +2077,18 @@ PGTAP_TESTS=(
   # recorded statements. The lock footprint is
   # scripts/db-concurrency/0582_migration_lock_footprint.sh.
   supabase/tests/0582_request_context_for_sessions_owing_the_code.test.sql
+
+  # Four session rules on public.user_profiles (0583): RESTRICTIVE, one per
+  # command, for authenticated; a request is accepted by them only when its
+  # session has met its account's sign-in factors (gate.session_meets_mfa()),
+  # and the select rule also accepts the account's own row. The three rules
+  # the table had, its grants, triggers and rows are as before. The matrix
+  # (six kinds of session and the service role against select of the own row,
+  # of a co-member's row and of another organization's, insert, update and
+  # delete), the paths a session that owes its code still uses, and the
+  # preflight and post-check replayed from the recorded statements. The lock
+  # footprint is scripts/db-concurrency/0583_migration_lock_footprint.sh.
+  supabase/tests/0583_user_profiles_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
