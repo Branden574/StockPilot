@@ -138,7 +138,7 @@ begin
   begin
     perform set_config('search_path', 'public, extensions', true);
     select string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
-                      || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1)
+                      || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by case x when 0 then 'public' else x::regrole::text end)
                             from unnest(pol.polroles) x)
                       || '|' || coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-')
                       || '|' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-'),
@@ -258,7 +258,7 @@ begin
   begin
     perform set_config('search_path', 'public, extensions', true);
     select string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
-                      || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1)
+                      || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by case x when 0 then 'public' else x::regrole::text end)
                             from unnest(pol.polroles) x)
                       || '|' || coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-')
                       || '|' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-'),
