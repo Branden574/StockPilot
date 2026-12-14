@@ -362,8 +362,16 @@ function pickFirst<T>(
  * Run all four sources in parallel and merge field-by-field. Returns
  * null when no source returned data. Caller decides what to do with
  * a partial-but-titled result.
+ *
+ * `allowModelFallback` is asked only when the four free sources found
+ * nothing, just before the model would be called; answering false skips the
+ * model and the lookup ends as a miss. Without it the model is always tried,
+ * as it has been for every other caller.
  */
-export async function lookupIsbn(rawIsbn: string): Promise<BookMetadata | null> {
+export async function lookupIsbn(
+  rawIsbn: string,
+  options: { allowModelFallback?: () => Promise<boolean> } = {},
+): Promise<BookMetadata | null> {
   const isbn = normalizeIsbn(rawIsbn);
   if (!isbn) return null;
 
@@ -391,7 +399,7 @@ export async function lookupIsbn(rawIsbn: string): Promise<BookMetadata | null> 
   // a last resort. The dynamic import keeps this path off the hot
   // module graph so the public lookup endpoint doesn't pay for the
   // Gemini SDK on every successful 4-source hit.
-  if (hits.length === 0) {
+  if (hits.length === 0 && (!options.allowModelFallback || (await options.allowModelFallback()))) {
     const { fetchGeminiBookMetadata } = await import('./lookup-gemini');
     const aiHit = await fetchGeminiBookMetadata(isbn);
     if (aiHit) hits.push(aiHit);

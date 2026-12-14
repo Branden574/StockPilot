@@ -208,4 +208,41 @@ describe('POST /api/v1/ai/identify-from-photo (SP-138)', () => {
     expect(text).not.toMatch(/JSON|position|Unexpected/);
     expect(claudeGenerateJsonString).not.toHaveBeenCalled();
   });
+  describe('per-organization daily cap', () => {
+    const photoBody = () => ({
+      imageBase64: Buffer.from(jpegBytes()).toString('base64'),
+      mimeType: 'image/jpeg',
+    });
+
+    it('counts every photo against the organization for a day, closed, after the member limit', async () => {
+      await POST(jsonRequest(photoBody()));
+      const calls = vi.mocked(checkRateLimit).mock.calls;
+      expect(calls[0]).toEqual(['ai-vision:u-1', 30, 60_000, 'closed']);
+      expect(calls[1]).toEqual(['ai-vision-org:org-1', 500, 24 * 60 * 60 * 1000, 'closed']);
+    });
+
+    it('refuses with the organization-limit answer once the day is used up, before any model call', async () => {
+      vi.mocked(checkRateLimit)
+        .mockResolvedValueOnce({ allowed: true, resetAt: Date.now() + 60_000 } as never)
+        .mockResolvedValueOnce({ allowed: false, resetAt: 1_900_000_000_000 } as never);
+      const res = await POST(jsonRequest(photoBody()));
+      expect(res.status).toBe(429);
+      expect(await res.json()).toEqual({
+        error: 'rate_limited_org',
+        message: 'Your organization has hit its daily photo identification limit. It resets in 24 hours.',
+        retryAt: 1_900_000_000_000,
+      });
+      expect(claudeGenerateJsonString).not.toHaveBeenCalled();
+    });
+
+    it('does not spend the organization count on a member who is over their own limit', async () => {
+      vi.mocked(checkRateLimit).mockResolvedValueOnce({
+        allowed: false,
+        resetAt: Date.now() + 60_000,
+      } as never);
+      const res = await POST(jsonRequest(photoBody()));
+      expect(res.status).toBe(429);
+      expect(vi.mocked(checkRateLimit)).toHaveBeenCalledTimes(1);
+    });
+  });
 });

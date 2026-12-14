@@ -28,6 +28,11 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const VISION_MAX_BYTES = 6 * 1024 * 1024;
+// Photos an organization may identify in a day (chat allows 1000, the shelf
+// scan 200): a quick-lookup call, used by every member on the phone.
+const VISION_PER_ORG_PER_DAY = 500;
+const VISION_ORG_LIMIT_MESSAGE =
+  'Your organization has hit its daily photo identification limit. It resets in 24 hours.';
 
 /**
  * The response shape, as a Gemini `responseSchema` property map whose
@@ -91,6 +96,27 @@ export async function POST(req: NextRequest) {
       {
         error: 'rate_limited',
         retryAt: rl.resetAt,
+      },
+      { status: 429 },
+    );
+  }
+  // Per-ORG daily cap beside the per-user limit: one member is bounded above,
+  // but an organization of many members can still pile on. Every member may
+  // use this route (the phone offers it to all), so the cap is the bound. The
+  // answer has the same status as the per-user one and carries a message, which
+  // is what the phone shows.
+  const orgRl = await checkRateLimit(
+    `ai-vision-org:${ctx.organizationId}`,
+    VISION_PER_ORG_PER_DAY,
+    24 * 60 * 60 * 1000,
+    'closed',
+  );
+  if (!orgRl.allowed) {
+    return NextResponse.json(
+      {
+        error: 'rate_limited_org',
+        message: VISION_ORG_LIMIT_MESSAGE,
+        retryAt: orgRl.resetAt,
       },
       { status: 429 },
     );
