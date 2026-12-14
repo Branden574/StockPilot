@@ -54,6 +54,8 @@ const TOKEN_RE = /^[0-9a-f]{64}$/i;
  *     invalid / expired / already-used all render the same copy, so a
  *     second POST of a consumed token lands on "already used", not an
  *     error page, and we never tell a probing caller which check failed.
+ *   - ?e=busy         → the press was refused by the per-address limit;
+ *     the link is good and unused, and the panel says to press it again later.
  *   - malformed query → same generic invalid panel.
  */
 export default async function ConfirmOrderRequestPage({
@@ -65,6 +67,9 @@ export default async function ConfirmOrderRequestPage({
   const done = firstParam(sp.done);
   if (done && UUID_RE.test(done)) {
     return <ConfirmedPanel id={done} />;
+  }
+  if (firstParam(sp.e) === 'busy') {
+    return <BusyPanel />;
   }
   if (firstParam(sp.e) !== null) {
     return <InvalidPanel />;
@@ -135,6 +140,23 @@ function ConfirmedPanel({ id }: { id: string }) {
       >
         <RequestIdCard id={id} className="bg-sunk" />
       </ExternalStatusCard>
+    </ExternalShell>
+  );
+}
+
+function BusyPanel() {
+  return (
+    <ExternalShell frame="column" as="div" width="md">
+      <ExternalStatusCard
+        eyebrow="StockPilot"
+        title="Too many requests"
+        body={
+          <>
+            This page was opened too many times from your network in the last hour. Wait a while and
+            press the link in your email again.
+          </>
+        }
+      />
     </ExternalShell>
   );
 }

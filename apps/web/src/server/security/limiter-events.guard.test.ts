@@ -75,6 +75,8 @@ const NON_LITERAL_CALL_SITES: Readonly<Record<string, readonly string[]>> = {
     'account-delete-code-send:',
     'account-delete-code-check:',
   ],
+  // allow(key, limit, windowMs), with invite-signup-*Key (same file).
+  'server/lib/invite-signup-credential.ts': ['invite-signup-send:', 'invite-signup-check:'],
 };
 
 /** The source with comments removed (a `//` after `:` is kept: URLs). */
@@ -254,6 +256,7 @@ describe('every checkRateLimit key is decided in the limiter map', () => {
     expect(all.sort()).toEqual([
       'server/actions/mfa-recovery.ts#allowRecoveryPress',
       'server/lib/account-deletion-credential.ts#allow',
+      'server/lib/invite-signup-credential.ts#allow',
     ]);
   });
 

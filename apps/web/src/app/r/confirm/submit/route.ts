@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { clientIpFromRequest } from '@/lib/client-ip';
 import { reportError } from '@/lib/error-reporter';
+import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { publishOutboxEventForResolvedOrganization } from '@/server/lib/outbox-events';
 
@@ -43,6 +45,21 @@ export async function POST(request: NextRequest) {
 
   if (!id || !token || !UUID_RE.test(id) || !TOKEN_RE.test(token)) {
     return NextResponse.redirect(`${origin}/r/confirm?e=1`, 303);
+  }
+
+  // A per-address limit, closed: a press the limiter refuses or could not
+  // count lands on its own busy panel (the link is good), and the token is
+  // not consumed. An address that cannot be resolved is not counted: one
+  // shared bucket would let a single such visitor stop everyone else's.
+  const ip = clientIpFromRequest(request);
+  if (ip !== 'unknown') {
+    const limit = await checkRateLimit(
+      `public-order-confirm:ip:${ip}`,
+      300,
+      60 * 60 * 1000,
+      'closed',
+    );
+    if (!limit.allowed) return NextResponse.redirect(`${origin}/r/confirm?e=busy`, 303);
   }
 
   // Hash before the RPC so the plaintext only ever lives in the URL /

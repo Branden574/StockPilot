@@ -1,0 +1,120 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by web/whats-new-gate-release (2026-12-14): the release
+ * `authenticator-code-asked-before-any-organization-data-2026-12` covers the database release of
+ * migrations 0583 to 0616, with no web or phone change of its own. It is published at the minute set on
+ * release night (the first whole minute at or after the last of those database steps is live), and the
+ * Liquid Glass placeholder takes the same minute. Every quoted sentence is read from the code that holds it.
+ */
+const ID = 'authenticator-code-asked-before-any-organization-data-2026-12';
+const ENTRY = 'code-asked-before-any-organization-data-is-shown';
+const PREVIOUS = 'phone-sign-in-notice-help-desk-view-and-export-files-2026-12';
+const rel = () => RELEASES.find((r) => r.id === ID)!;
+const entry = () => rel().entries.find((e) => e.id === ENTRY)!;
+const web = (path: string) => readFileSync(resolve(__dirname, `../../${path}`), 'utf8');
+const mobile = (path: string) => readFileSync(resolve(__dirname, `../../../../mobile/${path}`), 'utf8');
+const texts = () => [
+  rel().title,
+  rel().summary,
+  ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
+];
+
+describe('the release of web/whats-new-gate-release: where it sits', () => {
+  it('is held once, at revision 1, published directly below the Liquid Glass draft and above the phone release of sign-in notice, help desk view and export files, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]!.id).toBe(ID);
+    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(rel().status).toBe('published');
+    expect(rel().revision).toBe(1);
+    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+  });
+
+  it('is offered to every reader as the newest unread notice and is first in the key /api/version serves', () => {
+    const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
+    const admin: ReleaseViewer = { role: 'admin', permissions: ['members:invite'], enabledModules: [] };
+    for (const viewer of [nobody, admin]) {
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
+      const list = buildReleaseList(RELEASES, viewer, [], null);
+      expect(list.releases[0]!.id).toBe(ID);
+      expect(list.latestUnread?.id).toBe(ID);
+    }
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
+  });
+
+  it('has the one entry, with no link and no audience, told to every member', () => {
+    expect(rel().entries.map((e) => e.id)).toEqual([ENTRY]);
+    expect(entry().link).toBeUndefined();
+    expect(entry().audience).toBeUndefined();
+    expect(entry().category).toBe('improved');
+    expect(entry().area).toBe('Sign-in');
+  });
+});
+
+describe('the release of web/whats-new-gate-release: the screens, read from the code', () => {
+  it('quotes the web code page exactly as the page and the form have it', () => {
+    const page = web('app/(auth)/signin/mfa/page.tsx');
+    const form = web('components/auth/mfa-challenge-form.tsx');
+    expect(page).toContain('title="Two-factor authentication"');
+    expect(page).toContain(`description="One more step. Confirm it's you with a code from your authenticator app."`);
+    expect(form).toContain('<Label htmlFor="mfa-code">Authentication code</Label>');
+    expect(form).toContain("'Verify & continue'");
+    expect(form).toContain('Lost your phone? Use a recovery code');
+    const t = entry().whatChanged;
+    expect(t).toContain('the page is Two-factor authentication');
+    expect(t).toContain(`"One more step. Confirm it's you with a code from your authenticator app."`);
+    expect(t).toContain('the box Authentication code');
+    expect(t).toContain('the button Verify & continue');
+    expect(entry().whatToDo).toContain('"Lost your phone? Use a recovery code"');
+  });
+
+  it('quotes the phone code screen exactly as the screen has it', () => {
+    const src = mobile('src/components/mfa-challenge-screen.tsx');
+    expect(src).toContain("Enter your {lg ? 'code.' : <Em>code.</Em>}");
+    expect(src).toContain('Open your authenticator app (Google Authenticator, 1Password, etc.)\n        and enter the 6-digit code for StockPilot.');
+    expect(src).toContain('          Verify\n');
+    expect(src).toContain('          Use a different account\n');
+    const t = entry().whatChanged;
+    expect(t).toContain('"Enter your code."');
+    expect(t).toContain('"Open your authenticator app (Google Authenticator, 1Password, etc.) and enter the 6-digit code for StockPilot."');
+    expect(t).toContain('the buttons Verify and Use a different account');
+  });
+
+  it('the web sends a session that owes its code to the code page before any page reads, and the phone shows the screen instead of the app', () => {
+    expect(web('lib/auth/session.ts')).toContain('if (await stepUpIsOwed(reads, session.userId)) {');
+    expect(web('lib/auth/session.ts')).toContain('redirect(await codePagePath());');
+    expect(mobile('app/_layout.tsx')).toContain('if (session && mfaRequired) {\n    return <MfaChallengeScreen />;');
+  });
+});
+
+describe('the release of web/whats-new-gate-release: wording', () => {
+  it('names no sentence of a refused action, no passkey, never says book, an emoji, or what was possible before', () => {
+    const all = texts().join('\n');
+    expect(all).not.toMatch(/Re-authenticate/);
+    expect(all).not.toMatch(/passkey/i);
+    expect(all).not.toMatch(/\bbook\b/i);
+    expect(all).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+    expect(all).not.toMatch(
+      /\b(previously|used to|before this|no longer|bypass|vulnerab|gap|fix|fixed|misuse|abuse|hole|anyone could)\b/i,
+    );
+  });
+
+  it('stays inside the schema limits', () => {
+    const e = entry();
+    expect(rel().title.length).toBeLessThanOrEqual(120);
+    expect(rel().summary.length).toBeLessThanOrEqual(500);
+    expect(e.title.length).toBeLessThanOrEqual(120);
+    for (const s of [e.whatChanged, e.whyItMatters, e.howItAffectsYou]) expect(s.length).toBeLessThanOrEqual(600);
+    expect(e.whatToDo.length).toBeLessThanOrEqual(400);
+  });
+});

@@ -871,6 +871,29 @@ describe('GET /auth/confirm when the account cannot be named (S25)', () => {
     expect(reportError).not.toHaveBeenCalled();
   });
 
+  it.each(['not a time', '4102444800', true, {}])(
+    'an email change for an account whose ban time cannot be read (%j): the expired page with neither address, no info line, nothing spent',
+    async (banned_until) => {
+      getUserById.mockResolvedValueOnce(
+        account('old@example.com', {
+          new_email: 'new@example.com',
+          email_change_sent_at: new Date().toISOString(),
+          banned_until,
+        }),
+      );
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+      const html = await (await GET(getReq(linkQuery({ type: 'email_change' })))).text();
+      expect(info).not.toHaveBeenCalled();
+      info.mockRestore();
+      expect(html).toContain('This link has expired or was already used');
+      expect(html).not.toContain('old@example.com');
+      expect(html).not.toContain('new@example.com');
+      expect(html).not.toContain('<form');
+      expect(verifyOtp).not.toHaveBeenCalled();
+      expect(reportError).not.toHaveBeenCalled();
+    },
+  );
+
   it('a lookup that fails: a "try again" page with no form and no address, reported with the type only', async () => {
     getUserById.mockResolvedValueOnce({
       data: { user: null },
@@ -1807,6 +1830,37 @@ describe('POST /auth/confirm presses an email change only while the account hold
     expect(html).toContain('This link has expired or was already used');
     expect(verifyOtp).not.toHaveBeenCalled();
   });
+});
+
+describe('POST /auth/confirm press for an account whose ban time cannot be read', () => {
+  it.each(['not a time', '4102444800', true, {}])(
+    'answers expired and verifies nothing (%j)',
+    async (banned_until) => {
+      getUserById.mockResolvedValueOnce(
+        account('old@example.com', {
+          new_email: 'new@example.com',
+          email_change_sent_at: new Date().toISOString(),
+          banned_until,
+        }),
+      );
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+      try {
+        const res = await POST(
+          postReq(pressFields({ type: 'email_change' }), {
+            'sec-fetch-site': 'same-origin',
+            origin: 'null',
+          }),
+        );
+        const html = await res.text();
+        expect(html).toContain('This link has expired or was already used');
+        expect(info).not.toHaveBeenCalled();
+      } finally {
+        info.mockRestore();
+      }
+      expect(verifyOtp).not.toHaveBeenCalled();
+      expect(completeEmailChange).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('GET /auth/confirm page look', () => {
