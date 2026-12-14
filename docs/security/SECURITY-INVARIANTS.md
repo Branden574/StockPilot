@@ -2675,8 +2675,6 @@ actually fire.
   preflight and post-check replayed from the recorded statements); lock
   footprint in `scripts/db-concurrency/0621_migration_lock_footprint.sh`.
 
----
-
 ### INV-C38 — a price list stays in its organization
 
 - **Invariant**: for the API roles (`authenticated`, `anon`) an update that
@@ -2704,6 +2702,38 @@ actually fire.
   post-check replayed from the recorded statements) and
   `security_invariants.test.sql` INV-62 and INV-62b; lock footprint in
   `scripts/db-concurrency/0622_migration_lock_footprint.sh`.
+
+### INV-C39 — a procedure video row holds the paths of its own organization and procedure
+
+- **Invariant**: the video path and the poster path (when there is one) of a
+  procedure video row are `{organization_id}/{procedure_id}/{file}` of the
+  row's own organization and procedure, with a file name of one to 120
+  letters, digits, underscores or hyphens and one to three extensions of one
+  to ten letters or digits (the shape the web writes and checks). The new row
+  of every insert and update by a signed-in member is judged by this in the
+  `WITH CHECK` of `procedure_videos_insert` and `procedure_videos_update`;
+  `USING` is as it was, so a row that already holds another path can still be
+  read and removed by the people who could before; a change to it is judged by
+  the new terms. The service role is not row-secured and is held to the same
+  shape by the web.
+- **Why it matters**: the web signs the stored path with the service role, so
+  the row is the only record of which stored file a video is; the web checks
+  the shape when it records and when it signs, and the database now holds the
+  same rule for a member's own write.
+- **Enforced by**: migration 0623, behind a preflight (helper bodies, the rules
+  as they were, grants, triggers, constraints, the default permission, and a
+  count of stored rows whose paths do not fit, which must be zero) and a
+  post-check (the new rule text, the comments, the helpers, constraints,
+  grants and triggers).
+- **Tested at**:
+  [`0623_procedure_video_rows_name_paths_of_their_own_procedure.test.sql`](../../supabase/tests/0623_procedure_video_rows_name_paths_of_their_own_procedure.test.sql)
+  (every default role over seven write shapes, a list of paths that fit and
+  paths that do not, on insert and update, legacy rows, mutation controls, the
+  preflight, lock prelude and post-check replayed from the recorded
+  statements) and `security_invariants.test.sql` INV-64 and INV-64b; lock
+  footprint in `scripts/db-concurrency/0623_migration_lock_footprint.sh`.
+
+---
 
 ## 4. Storage — path shape and bucket exposure
 

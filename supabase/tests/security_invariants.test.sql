@@ -82,7 +82,8 @@ begin;
 -- Re-pinned by 0578: the plan counts INV-58 and INV-58b.
 -- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
 -- Re-pinned by 0613: the plan counts INV-60 and INV-60b.
-select plan(106);
+-- Re-pinned by 0623: the plan counts INV-64 and INV-64b.
+select plan(108);
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -4254,6 +4255,31 @@ select is(
   ('trg_price_lists_updated_at:O' like '%trg_zz_price_lists_organization_fixed:O%')::text,
   'false',
   'INV-62b control: a trigger list without the organization-fixed trigger is seen as missing it'
+);
+
+-- INV-64. A procedure video row holds the paths of its own organization and
+-- procedure (0623): the WITH CHECK of the insert and update rules carries the
+-- path term for the video and for the poster, each built from the row's own
+-- organization_id and procedure_id.
+select is(
+  (select string_agg(pol.polname || '=' || (
+            pg_get_expr(pol.polwithcheck, pol.polrelid) like '%storage_path ~ ((((''^''::text || (organization_id)::text) || ''/''::text) || (procedure_id)::text)%'
+            and pg_get_expr(pol.polwithcheck, pol.polrelid) like '%thumbnail_path ~ ((((''^''::text || (organization_id)::text) || ''/''::text) || (procedure_id)::text)%')::text,
+          ', ' order by pol.polname collate "C")
+     from pg_policy pol
+    where pol.polrelid = 'public.procedure_videos'::regclass
+      and pol.polname in ('procedure_videos_insert', 'procedure_videos_update')),
+  'procedure_videos_insert=true, procedure_videos_update=true',
+  'INV-64: the two procedure video row rules ask that the video path and the poster path are the row''s own organization and procedure folder'
+);
+
+-- INV-64b. VACUITY + MUTATION CONTROL for INV-64: the same read on the text of
+-- the insert rule before 0623 sees the terms missing.
+select is(
+  ('((organization_id IN ( SELECT rls_orgs_with_permission(''categories:manage''::text) AS rls_orgs_with_permission)) AND (EXISTS ( SELECT 1 FROM procedures p WHERE ((p.id = procedure_videos.procedure_id) AND (p.organization_id = procedure_videos.organization_id)))))'
+     like '%storage_path ~ ((((''^''::text || (organization_id)::text) || ''/''::text) || (procedure_id)::text)%')::text,
+  'false',
+  'INV-64b control: a video rule without the path terms is seen as missing them'
 );
 
 select * from finish();

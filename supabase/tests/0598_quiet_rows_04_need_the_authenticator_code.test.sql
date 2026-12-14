@@ -74,6 +74,13 @@ begin
   end loop;
 end $$;
 
+-- Re-pinned by 0623: the two video rules are put back to their text before 0623 inside the undone blocks that read the pins.
+create function pg_temp.s138_back() returns void language plpgsql as $$
+begin
+  alter policy procedure_videos_insert on public.procedure_videos with check (procedure_videos.organization_id in (select public.rls_orgs_with_permission('categories:manage')) and procedure_videos.organization_id in (select public.rls_orgs_with_module('procedures')) and exists (select 1 from public.procedures p where p.id = procedure_videos.procedure_id and p.organization_id = procedure_videos.organization_id));
+  alter policy procedure_videos_update on public.procedure_videos using (procedure_videos.organization_id in (select public.rls_orgs_with_permission('categories:manage')) and procedure_videos.organization_id in (select public.rls_orgs_with_module('procedures'))) with check (procedure_videos.organization_id in (select public.rls_orgs_with_permission('categories:manage')) and procedure_videos.organization_id in (select public.rls_orgs_with_module('procedures')) and exists (select 1 from public.procedures p where p.id = procedure_videos.procedure_id and p.organization_id = procedure_videos.organization_id));
+end $$;
+
 -- The tables whose rules do not match the pins ('post': the pins with aal2_gate,
 -- 'pre': the pins before it), after p_prep, ALWAYS undone; '' when none.
 create function pg_temp.pins(p_which text, p_prep text default null) returns text language plpgsql as $$
@@ -81,6 +88,7 @@ declare v text;
 begin
   begin
     if p_prep is not null then execute p_prep; end if;
+    perform pg_temp.s138_back();
     perform set_config('search_path', 'public, extensions', true);
     select coalesce(string_agg(w.tbl, ', ' order by w.tbl), '') into v
       from (values
@@ -205,6 +213,7 @@ begin
   end if;
   begin
     if p_prep is not null then execute p_prep; end if;
+    perform pg_temp.s138_back();
     execute v_text;
     raise exception using errcode = 'XXG04', message = 'undo';
   exception when others then
