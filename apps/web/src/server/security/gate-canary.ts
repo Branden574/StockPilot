@@ -29,7 +29,7 @@ export type GateStage = (typeof GATE_STAGES)[number];
  * before the push makes every run alarm; leaving it behind only means a
  * rollback to an earlier stage goes unnoticed.
  */
-export const MIN_GATE_STAGE: GateStage = 'report';
+export const MIN_GATE_STAGE: GateStage = 'writes';
 
 /** The flags the pre-request puts after the stage word when something is wrong. */
 const FLAGS = ['catalog', 'blind', 'error'] as const;
