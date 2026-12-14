@@ -244,6 +244,8 @@ begin
   begin
     -- Re-pinned by 0540: T6 lists the sign-in policy guard it adds; the replays run on the organizations triggers this file's preflight pinned, so try_block drops the guard first (inside its undone block).
     execute 'drop trigger organizations_mfa_policy_guard on public.organizations';
+    -- Re-pinned by 0620: the whole-table SELECT of authenticated on organizations is put back inside each undone block (the blocks pin the state before it).
+    execute 'grant select on public.organizations to authenticated';
     perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
@@ -456,7 +458,7 @@ select is(
                      || has_table_privilege(r.role, 'public.' || c.t, 'update')::text || has_table_privilege(r.role, 'public.' || c.t, 'delete')::text, ' ' order by c.t, r.role)
      from (values ('anon'), ('authenticated'), ('service_role')) r(role), (values ('warehouses'), ('charters'), ('warehouse_charters'), ('organizations')) c(t)),
   'anon.charters=truetruetruetrue authenticated.charters=truetruetruetrue service_role.charters=truetruetruetrue '
-  'anon.organizations=truetruetruetrue authenticated.organizations=truetruetruetrue service_role.organizations=truetruetruetrue '
+  'anon.organizations=truetruetruetrue authenticated.organizations=falsetruetruetrue service_role.organizations=truetruetruetrue '
   'anon.warehouse_charters=truetruetruetrue authenticated.warehouse_charters=truetruetruetrue service_role.warehouse_charters=truetruetruetrue '
   'anon.warehouses=truetruetruefalse authenticated.warehouses=truetruetruefalse service_role.warehouses=truetruetruetrue',
   'T7: the privileges of anon, authenticated and service_role on the four tables are unchanged');

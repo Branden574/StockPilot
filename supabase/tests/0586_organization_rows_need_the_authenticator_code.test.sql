@@ -229,7 +229,7 @@ select ok((select relrowsecurity and not relforcerowsecurity and pg_get_userbyid
   'T7: row level security on, not forced, owned by postgres');
 select is((select string_agg(privilege_type, ',' order by privilege_type) from information_schema.role_table_grants
             where table_schema = 'public' and table_name = 'organizations' and grantee = 'authenticated'),
-  'DELETE,INSERT,SELECT,UPDATE', 'T8: authenticated holds the same four table privileges as before (the file makes no grant)');
+  'DELETE,INSERT,UPDATE', 'T8: authenticated holds the same four table privileges as before (the file makes no grant)');
 select is((select string_agg(tgname, ',' order by tgname) from pg_trigger where tgrelid = 'public.organizations'::regclass and not tgisinternal),
   'organizations_billing_guard,organizations_logo_guard,organizations_mfa_policy_guard,organizations_set_updated_at,trg_seed_org_modules,trg_zz_record_mfa_policy_change',
   'T9: the six triggers of the table are as before, the sign-in policy guard among them');
@@ -393,6 +393,8 @@ declare v_state text; v_msg text; v_hint text; v_blk text := pg_temp.mig(p_tag);
 begin
   if v_blk = '' then return 'missing'; end if;
   begin
+    -- Re-pinned by 0620: the whole-table SELECT of authenticated on organizations is put back inside each undone block (the blocks pin the state before it).
+    execute 'grant select on public.organizations to authenticated';
     if p_prep is not null then execute p_prep; end if;
     execute v_blk;
     raise exception using errcode = 'XX586', message = 'undo';

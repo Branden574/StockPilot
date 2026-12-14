@@ -2335,6 +2335,17 @@ PGTAP_TESTS=(
   # recorded statements and kills its mutation controls. The lock footprint is
   # scripts/db-concurrency/0619_migration_lock_footprint.sh.
   supabase/tests/0619_portal_rows_reference_own_organization.test.sql
+
+  # Three columns of organizations are read through the service role only
+  # (0620): authenticated holds SELECT on the other 31 columns by name and no
+  # whole-table SELECT, so a select naming billing_notes, custom_price_cents or
+  # custom_price_interval, or asking for every column, is refused (42501); the
+  # request-context function, the dashboard organization read, the API context
+  # reads and the phone's membership embed answer for every default role; the
+  # service role reads and writes all three; the migration's own preflight,
+  # lock prelude and post-check are replayed from the recorded statements.
+  # The lock footprint is scripts/db-concurrency/0620_migration_lock_footprint.sh.
+  supabase/tests/0620_organization_platform_notes_readable_by_the_platform_only.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2856,6 +2867,12 @@ WEB_TESTS=(
   # files carry the "Security invariant" marker.
   src/test/api-key-platform-pause.guard.test.ts
   src/app/api/cron/release-api-key-pauses/route.test.ts
+  # The platform columns of organizations (migration 0620): billing_notes,
+  # custom_price_cents and custom_price_interval are named only by the two
+  # service-role files that read and write them, and no shipped code selects
+  # every column of organizations. The file carries the "Security invariant"
+  # marker.
+  src/lib/auth/organization-platform-columns.guard.test.ts
   # The gate canary: reads the stage word the Data API's pre-request
   # function sets on a signed-out request and reports a word below the minimum.
   # The cron secret fails closed.
