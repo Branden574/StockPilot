@@ -2621,6 +2621,39 @@ actually fire.
   and `security_invariants.test.sql` INV-61 and INV-61b; lock footprint in
   `scripts/db-concurrency/0619_migration_lock_footprint.sh`.
 
+### INV-C36 — three platform columns of organizations are read through the service role only
+
+- **Invariant**: `authenticated` holds no whole-table `SELECT` on
+  `public.organizations` and holds `SELECT` on 31 columns by name; it holds
+  none on `billing_notes`, `custom_price_cents` and `custom_price_interval`.
+  A select as a member that names one of the three, or asks for every column
+  (`select *`, a `RETURNING *`, a whole-row value), is refused with `42501`.
+  The platform console reads and writes the three with the service role
+  client; no member read of the web or the phone app names them or asks for
+  every column. `INSERT`, `UPDATE` and `DELETE` privileges, the row rules, the
+  billing write guard (0218) and the grants of `anon` and `service_role` are
+  unchanged. **A new column of `organizations` needs its grant decided in its
+  own migration**: until it is granted by name it is not readable by
+  `authenticated`, and the pgTAP pin of the column list and of the column
+  grants turns red until the migration says so.
+- **Why it matters**: the row rule lets any member read their own
+  organization's row, and a row rule grants every column of it. The three
+  columns are the platform operator's private notes and price for the
+  workspace.
+- **Enforced by**: migration 0620 (column-level `SELECT`, as 0311 did for
+  `user_profiles`), behind a preflight (the exact column list, the privileges
+  of the three roles) and a post-check.
+- **Tested at**:
+  [`0620_organization_platform_notes_readable_by_the_platform_only.test.sql`](../../supabase/tests/0620_organization_platform_notes_readable_by_the_platform_only.test.sql)
+  (every default role keeps the request-context function, the dashboard
+  organization read, the API context reads and the phone's membership embed;
+  refusals; the service role; the column list and grants pinned; mutation
+  controls; the preflight, lock prelude and post-check replayed from the
+  recorded statements), the source guard
+  [`organization-platform-columns.guard.test.ts`](../../apps/web/src/lib/auth/organization-platform-columns.guard.test.ts)
+  and the lock footprint in
+  `scripts/db-concurrency/0620_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
