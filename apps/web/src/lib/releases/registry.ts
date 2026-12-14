@@ -304,8 +304,8 @@ export const RELEASES: Release[] = [
     // Moved again by web/whats-new-gate-release (2026-12-14; was: '2026-12-14T13:45:00Z'): the web and phone release of the authenticator code being asked for first is
     // published at 2026-12-14T19:32:00Z, directly below this one, above the phone release (sign-in notice, help desk view, export files), so the placeholder is that same minute.
     // Moved again by web/whats-new-invitations-read (2026-12-14; was: '2026-12-14T19:32:00Z'): the web and database release of the pending invitations being shown to people who hold Invite members is
-    // published at 2026-12-15T07:00:00Z, directly below this one, above the authenticator code release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T07:00:00Z',
+    // published at 2026-12-14T22:17:00Z, directly below this one, above the authenticator code release, so the placeholder is that same minute.
+    publishedAt: '2026-12-14T22:17:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -393,7 +393,7 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-15T07:00:00Z: the first whole minute at or after migration 0624 is live; the Liquid Glass placeholder above takes the same minute. One web change, #1166 (5cfb558933), live before this release, and one database change, migration 0624.
+  // PUBLISHED 2026-12-14T22:17:00Z: the first whole minute at or after migration 0624 is live; the Liquid Glass placeholder above takes the same minute. One web change, #1166 (5cfb558933), live before this release, and one database change, migration 0624.
   // Where each sentence comes from:
   // - the Admin overview line: app/(dashboard)/dashboard/admin/page.tsx (canSeeInvites = can(ctx, 'members:invite'); the card titled 'Users & invites' shows `${members} active` alone, and with the permission `${members} active · ${n} pending invite(s)`); the label 'Invite members' is PERMISSION_META['members:invite'].label in packages/core/src/constants/permissions.ts.
   // - the Team page: app/(dashboard)/dashboard/team/page.tsx (redirects to /dashboard without members:invite), TeamService.listPendingInvites in server/services/team.ts (assertPermission members:invite), the list 'Pending invites' in components/team/team-manager.tsx, the sidebar entry Team (requires members:invite) in packages/core/src/modules/registry.ts.
@@ -408,7 +408,7 @@ export const RELEASES: Release[] = [
     title: 'Pending invitations are shown to people who hold Invite members',
     summary:
       'The pending invitations on the Admin overview and the Pending invites list on the Team page are shown to people who hold the permission Invite members. The owner and the admin role hold it by default, and an organization can switch it on or off for a role or a person in Roles & permissions.',
-    publishedAt: '2026-12-15T07:00:00Z',
+    publishedAt: '2026-12-14T22:17:00Z',
     entries: [
       {
         id: 'pending-invitations-shown-to-people-who-hold-invite-members',

@@ -26,7 +26,7 @@ const texts = () => [
   ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
 ];
 
-// Re-pinned by web/whats-new-invitations-read (2026-12-14; was: this release at RELEASES[1], the Liquid Glass placeholder at this release's own minute 2026-12-14T19:32:00Z, this release the newest unread notice for every reader and first in the fingerprint): the published release pending-invitations-shown-to-people-who-hold-invite-members-2026-12 is added at RELEASES[1], so this release is at RELEASES[2], the placeholder takes 2026-12-15T07:00:00Z, and the newest unread notice and the fingerprint start with the new release for an owner or admin; every other reader is offered this release first as before. Nothing is loosened.
+// Re-pinned by web/whats-new-invitations-read (2026-12-14; was: this release at RELEASES[1], the Liquid Glass placeholder at this release's own minute 2026-12-14T19:32:00Z, this release the newest unread notice for every reader and first in the fingerprint): the published release pending-invitations-shown-to-people-who-hold-invite-members-2026-12 is added at RELEASES[1], so this release is at RELEASES[2], the placeholder takes 2026-12-14T22:17:00Z, and the newest unread notice and the fingerprint start with the new release for an owner or admin; every other reader is offered this release first as before. Nothing is loosened.
 describe('the release of web/whats-new-gate-release: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the phone release of sign-in notice, help desk view and export files, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
