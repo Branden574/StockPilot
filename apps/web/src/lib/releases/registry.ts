@@ -395,7 +395,6 @@ export const RELEASES: Release[] = [
   // Where each sentence comes from:
   // - the web code page: app/(auth)/signin/mfa/page.tsx (title 'Two-factor authentication', description "One more step. Confirm it's you with a code from your authenticator app."), components/auth/mfa-challenge-form.tsx (label 'Authentication code', button 'Verify & continue', link 'Lost your phone? Use a recovery code'); a session that owes its code is sent there before any page reads the organization (lib/auth/session.ts).
   // - the phone code screen: components/mfa-challenge-screen.tsx in apps/mobile (heading 'Enter your code.', the line 'Open your authenticator app (Google Authenticator, 1Password, etc.) and enter the 6-digit code for StockPilot.', the buttons 'Verify' and 'Use a different account'), shown by app/_layout.tsx instead of the app.
-  // - a page that is already open: lib/auth/code-owed-browser.ts (the browser asks the server by refreshing the page, at most once a minute, and the server answers with the code page). PENDING a screen check on release night: the howItAffectsYou sentence that says so is on its own source line below, so dropping it is a one-line edit.
   // - the list of what is answered only after the code: the table rules of migrations 0583 to 0612 and the Data API rule of 0616 (an account with no verified authenticator is not held by either).
   {
     id: 'authenticator-code-asked-before-any-organization-data-2026-12',
@@ -417,7 +416,6 @@ export const RELEASES: Release[] = [
           'Items, stock movements, orders, purchase orders, rentals, notifications, locations, warehouses, categories, charters, cycle counts, photos, stored files, the names and memberships of the other people in your organization, and your organization\'s settings are answered only to a session that has entered its code, whichever screen asks.',
         howItAffectsYou:
           'After you enter the code, everything works as it does after a normal sign-in. ' +
-          'A page that is open when the code is asked for shows the code page the next time it asks the server. ' + // PENDING screen check on release night: delete this one line to drop the sentence
           'An account with no authenticator meets no code step from this.',
         whatToDo:
           'No action needed. When the code page or screen appears, enter the 6-digit code from your authenticator app. On the web, "Lost your phone? Use a recovery code" is on the same page.',
