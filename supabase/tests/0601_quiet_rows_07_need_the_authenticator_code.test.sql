@@ -74,6 +74,15 @@ begin
   end loop;
 end $$;
 
+-- Re-pinned by 0624: the invite read rule asks members:invite from there on; the replays and the pre pins below put the rule 0601 saw back first (undone blocks only), and the post pin of organization_invites is the text after 0624.
+create function pg_temp.m24_undo() returns text language sql as $f$
+  select $p$
+drop policy if exists organization_invites_select on public.organization_invites;
+create policy organization_invites_select on public.organization_invites for select to authenticated
+  using (( select public.has_org_role(organization_invites.organization_id, 'admin') ))
+$p$
+$f$;
+
 -- The tables whose rules do not match the pins ('post': the pins with aal2_gate,
 -- 'pre': the pins before it), after p_prep, ALWAYS undone; '' when none.
 create function pg_temp.pins(p_which text, p_prep text default null) returns text language plpgsql as $$
@@ -105,7 +114,7 @@ begin
     ('integration_endpoints', 'c8c991e302d2d55adf4851046639395e'),
     ('maintenance_request_attachments', '910c91104a874037f1a1002747e5469a'),
     ('notification_preferences', 'b03de59b91e71cc9cec139c64460d6d8'),
-    ('organization_invites', '39b00748b68cadea1a6d4b7942dd4ef6'),
+    ('organization_invites', '086e12788a440e1d10e5664f764f2a38'),
     ('po_import_lines', 'aa7b129c22d4287031c087fd119c91ed'),
     ('product_groups', '4e487e6b4eadba55b2c2388fe5a3c235'),
     ('purchase_order_items', 'f1ec13aeb476d18e0c18295956849ae5')) as q(tbl, want_post) on q.tbl = w.tbl
@@ -204,6 +213,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    execute pg_temp.m24_undo();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;
     raise exception using errcode = 'XXG07', message = 'undo';
@@ -463,7 +473,7 @@ select is(pg_temp.probe('public.purchase_order_items', $q$insert into public.pur
 
 select is(pg_temp.pins('post'), '', 'Z1: after every undone attempt the rules of the tables are still the pinned ones');
 
-select is(pg_temp.pins('pre', 'select pg_temp.gate_off()'), '', 'Z2: with aal2_gate removed (undone) the rules are exactly the ones the preflight pins');
+select is(pg_temp.pins('pre', 'select pg_temp.gate_off(); ' || pg_temp.m24_undo()), '', 'Z2: with aal2_gate removed (undone) the rules are exactly the ones the preflight pins');
 
 select * from finish();
 rollback;

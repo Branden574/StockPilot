@@ -339,6 +339,7 @@ $$;
 
 -- Re-pinned by 0562: the replay starts without the five recording triggers 0562 added to organization_members and user_warehouse_assignments (the census below is as this migration saw it).
 -- Re-pinned by 0566: the replays below pin the membership rules and triggers as 0541 saw them, so the two rules, the function and the trigger 0566 adds are put back first (rolled back with the file).
+-- Re-pinned by 0624: the invite read rule asks members:invite from there on; the replays below pin it as 0541 saw it, so the earlier rule is put back first (rolled back with the file), and the reads and the rule text are as 0624 leaves them.
 create function pg_temp.m66_undo() returns text language sql as $f$
   select $p$
 drop trigger if exists trg_zz_organization_members_permission_guard on public.organization_members;
@@ -349,7 +350,10 @@ create policy organization_members_update on public.organization_members for upd
   with check (( select public.has_org_role(organization_members.organization_id, 'admin') ));
 drop policy if exists organization_members_delete on public.organization_members;
 create policy organization_members_delete on public.organization_members for delete to authenticated
-  using (organization_members.user_id = auth.uid() or ( select public.has_org_role(organization_members.organization_id, 'admin') ))
+  using (organization_members.user_id = auth.uid() or ( select public.has_org_role(organization_members.organization_id, 'admin') ));
+drop policy if exists organization_invites_select on public.organization_invites;
+create policy organization_invites_select on public.organization_invites for select to authenticated
+  using (( select public.has_org_role(organization_invites.organization_id, 'admin') ))
 $p$
 $f$;
 -- A block of recorded statements run again after p_prep, ALWAYS undone:
@@ -573,8 +577,8 @@ $$;
 select is(
   pg_temp.reads('authenticated', :u_a1, :orgA) || ' ' || pg_temp.reads('authenticated', :u_a2, :orgA) || ' ' || pg_temp.reads('authenticated', :u_a6, :orgA)
   || ' ' || pg_temp.reads('authenticated', :u_a4, :orgB) || ' ' || pg_temp.reads('authenticated', :u_a3, :orgB),
-  '1/1/2/2/5 1/1/2/2/5 1/1/2/2/5 1/1/2/1/5 1/1/2/1/5',
-  'S1: an admin without the permissions reads every row an admin with them reads, on all five tables');
+  '1/1/2/2/5 0/1/2/2/5 1/1/2/2/5 1/1/2/1/5 0/1/2/1/5',
+  'S1: an admin without the permissions reads every row an admin with them reads, on all five tables (invitations: an admin reads them only with members:invite, 0624)');
 select is(
   pg_temp.reads('authenticated', :u_sg, :orgA) || ' ' || pg_temp.reads('authenticated', :u_mg, :orgA),
   '0/1/2/2/5 0/0/2/2/5',
@@ -586,7 +590,7 @@ select is(pg_temp.pols('public.organization_invites'), $t$organization_invites_d
 organization_invites_insert|a|true|authenticated|-|(( SELECT has_org_role(organization_invites.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_invites.organization_id, 'members:invite'::text) AS has_permission) AND ( SELECT warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) AS warehouse_in_org) AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org) AND (NOT (EXISTS ( SELECT 1
    FROM unnest(organization_invites.charter_ids) c(id)
   WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))
-organization_invites_select|r|true|authenticated|( SELECT has_org_role(organization_invites.organization_id, 'admin'::text) AS has_org_role)|-
+organization_invites_select|r|true|authenticated|(( SELECT has_org_role(organization_invites.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_invites.organization_id, 'members:invite'::text) AS has_permission))|-
 organization_invites_update|w|true|authenticated|(( SELECT has_org_role(organization_invites.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_invites.organization_id, 'members:invite'::text) AS has_permission) AND (accepted_at IS NULL) AND (revoked_at IS NULL))|(( SELECT has_org_role(organization_invites.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_invites.organization_id, 'members:invite'::text) AS has_permission) AND (accepted_at IS NULL) AND (revoked_at IS NULL) AND ( SELECT warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) AS warehouse_in_org) AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org) AND (NOT (EXISTS ( SELECT 1
    FROM unnest(organization_invites.charter_ids) c(id)
   WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))$t$,
@@ -823,6 +827,9 @@ select is(
 -- Each mutant is built in an undone block on the state after the migration.
 select is(
   pg_temp.after($x$
+drop policy if exists organization_invites_select on public.organization_invites;
+create policy organization_invites_select on public.organization_invites for select to authenticated
+  using (( select public.has_org_role(organization_invites.organization_id, 'admin') ));
 drop policy if exists organization_invites_insert on public.organization_invites;
 create policy organization_invites_insert on public.organization_invites for insert to authenticated
   with check (( select public.has_org_role(organization_invites.organization_id, 'admin') )
@@ -833,6 +840,9 @@ create policy organization_invites_insert on public.organization_invites for ins
   'X1: a mutant without the permission term in the invite insert rule lets the admin without members:invite insert (the term is what refuses R1)');
 select is(
   pg_temp.after($x$
+drop policy if exists organization_invites_select on public.organization_invites;
+create policy organization_invites_select on public.organization_invites for select to authenticated
+  using (( select public.has_org_role(organization_invites.organization_id, 'admin') ));
 drop policy if exists organization_invites_delete on public.organization_invites;
 create policy organization_invites_delete on public.organization_invites for delete to authenticated
   using (( select public.has_org_role(organization_invites.organization_id, 'admin') ))$x$,

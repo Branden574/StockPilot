@@ -2369,6 +2369,16 @@ PGTAP_TESTS=(
   # recorded statements and kills its mutation controls. The lock footprint is
   # scripts/db-concurrency/0623_migration_lock_footprint.sh.
   supabase/tests/0623_procedure_video_rows_name_paths_of_their_own_procedure.test.sql
+
+  # Reading an organization's invitations (0624): organization_invites_select
+  # asks the admin role and members:invite, as the table's write rules do;
+  # members below admin, a disabled account, an expired Act-as seat, another
+  # organization, a non-member and anon read none; the service role and
+  # SECURITY DEFINER code are untouched. The file replays the preflight, lock
+  # prelude and post-check from the recorded statements and kills its mutation
+  # controls. The lock footprint is
+  # scripts/db-concurrency/0624_migration_lock_footprint.sh.
+  supabase/tests/0624_pending_invitations_read_asks_the_invite_permission.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
