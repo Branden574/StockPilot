@@ -37,6 +37,7 @@ describe('N112: list rows stack the trailing chip, toggle or count under the nam
     'app/(drawer)/recurring-pos.tsx',
     'app/(drawer)/admin/users.tsx',
     'app/(drawer)/admin/vendor-mappings.tsx',
+    'app/(drawer)/settings/change-email.tsx',
   ];
   for (const file of ROWS) {
     it(`${file} reads the live text size and has a stacked branch`, () => {

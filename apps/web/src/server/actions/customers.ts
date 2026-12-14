@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 import { contextOrPageRefusal } from '@/server/lib/page-organization-refusal';
-import { withContext } from '@/server/services/context';
+import { ServiceError, withContext } from '@/server/services/context';
 import { CustomersService, customerSchema, type CustomerInput } from '@/server/services/customers';
 
 import { err, ok, type ActionResult, type PortalPricingMode } from '@stockpilot/core';
@@ -39,6 +39,11 @@ async function gated(): Promise<{ svc: CustomersService | null; error: ReturnTyp
 
 function toResult(e: unknown): ActionResult<never> {
   rethrowControlFlow(e);
+  // An invitation email limit (services/lib/invite-mail-limits.ts): the typed
+  // rate_limited refusal, with its own sentence.
+  if (e instanceof ServiceError && (e.details as { reason?: string } | undefined)?.reason === 'rate_limited') {
+    return err('rate_limited', e.message);
+  }
   return actionErrorResult(e, 'actions.customers');
 }
 

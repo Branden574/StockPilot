@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import * as React from 'react';
 
+import { askIfCodeOwed } from '@/lib/auth/code-owed-browser';
 import { isControlFlow } from '@/lib/control-flow';
 import { isOwnVisibilityWrite, orderingTabWarehouse } from '@/lib/orders/ordering-tab-signal';
 import { createClient } from '@/lib/supabase/client';
@@ -574,7 +575,14 @@ export function InventoryRealtime({
         );
       }
 
-      channel.subscribe();
+      // A channel the database will not let this session join because the
+      // authenticator code is owed asks the server, which answers with the
+      // code page; any other join failure stays as it was (quiet).
+      channel.subscribe((status, err) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          askIfCodeOwed(err, () => router.refresh());
+        }
+      });
       cleanup.push(() => {
         try {
           supabase.removeChannel(channel);
