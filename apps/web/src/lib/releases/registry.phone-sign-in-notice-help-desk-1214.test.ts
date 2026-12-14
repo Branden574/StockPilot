@@ -8,10 +8,10 @@ import { RELEASES } from './registry';
 /**
  * Added by docs/whats-new-phone-1214 (2026-12-14): the phone release
  * `phone-sign-in-notice-help-desk-view-and-export-files-2026-12` covers the phone update of branch
- * mobile/followup-2026-12-c (head bb28b2d8c, six commits on e3e5557da, JS only). Its publishedAt is the
- * whole minute after the update reached phones, and the Liquid Glass placeholder takes the same minute.
- * The sentences the entries quote are read from the phone code that shows them; that block is skipped
- * until the phone code is on this branch.
+ * mobile/followup-2026-12-c (head bb28b2d8c, six commits on e3e5557da, JS only), merged as 1cfea5796 (#1167).
+ * Its publishedAt is the whole minute after the update (runtime 1.5.0, update group 36853b1d-f0f4-4308-b731-4928e031e89a,
+ * created 2026-12-14T13:44:56.742Z) reached phones, and the Liquid Glass placeholder takes the same minute.
+ * The sentences the entries quote are read from the phone code that shows them.
  */
 const ID = 'phone-sign-in-notice-help-desk-view-and-export-files-2026-12';
 const PREVIOUS = 'joining-from-an-invitation-confirms-an-emailed-code-2026-12';
@@ -36,7 +36,7 @@ describe('the phone release of docs/whats-new-phone-1214: where it sits', () => 
     expect(RELEASES[2]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
-    expect(rel().publishedAt).toBe('2026-12-14T14:00:00Z');
+    expect(rel().publishedAt).toBe('2026-12-14T13:45:00Z');
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
     expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
     expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));

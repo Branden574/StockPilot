@@ -300,8 +300,8 @@ export const RELEASES: Release[] = [
     // Moved again by docs/whats-new-invited-sign-up-code (2026-12-14; was: '2026-12-14T04:19:00Z'): the web release of the invitation sign-up code is
     // published at 2026-12-14T06:39:00Z, directly below this one, above the invitation limits release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-1214 (2026-12-14; was: '2026-12-14T06:39:00Z'): the phone release (sign-in notice, help desk view, export files) is
-    // published at 2026-12-14T14:00:00Z, directly below this one, above the invitation sign-up code release, so the placeholder is that same minute.
-    publishedAt: '2026-12-14T14:00:00Z',
+    // published at 2026-12-14T13:45:00Z, directly below this one, above the invitation sign-up code release, so the placeholder is that same minute.
+    publishedAt: '2026-12-14T13:45:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -389,7 +389,7 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-14T14:00:00Z (a stand-in minute: docs/whats-new-phone-1214 is held until the phone update is out, and set-published-at-phone-c.sh then sets the whole minute after the update): the phone update of branch mobile/followup-2026-12-c (head bb28b2d8c, six commits on e3e5557da, JS only).
+  // PUBLISHED 2026-12-14T13:45:00Z the phone update of branch mobile/followup-2026-12-c (head bb28b2d8c, six commits on e3e5557da, JS only), merged as the squash 1cfea57963b6d3d952cbf66827c2fdce225d8339 (#1167) and published for runtime 1.5.0 only (update group 36853b1d-f0f4-4308-b731-4928e031e89a, iOS update id 01a274cc-9ea6-7641-b8f9-ad48b29f97ac, created 2026-12-14T13:44:56.742Z, built from main 1cfea5796; runtime 1.4.0 was not published), so publishedAt is the first whole minute after it; the Liquid Glass placeholder above takes the same minute.
   // Where each sentence comes from (apps/mobile at bb28b2d8c, simulator walk in PHONE-LOOK.md):
   // - sign-in notice (efc0c5ce8, S151): SESSION_ENDED_MESSAGE in src/lib/sign-in-notice.ts, kept by noteSessionEndedNotice() for a SIGNED_OUT the app did not ask for (auth-context.tsx); a sign-out the person chose clears it (signOutDeliberately); memory only, so a relaunch starts without it. The wrong code sentence is MFA_CODE_REFUSED in src/lib/sign-in-error-copy.ts, chosen by the error code mfa_verification_failed (codeCheckErrorMessage), and is the web's own sentence.
   // - help desk view (777fe3ce1, 05415998f, c028ef76d, S153): app/zendesk/web.tsx takes the account from GET /api/v1/zendesk/connection (connectedSubdomain, zendesk-view.ts); a failed read shows the load error with Retry, an answered read with no active connection shows the not-set message; zendeskLoadDecision allows https and about:blank only. The word Zendesk is not allowed in release text (registry.test.ts FORBIDDEN), so the entry says help desk. Audience: people whose workspace has the Zendesk module on (the drawer screen reads modules.has('zendesk')).
@@ -401,7 +401,7 @@ export const RELEASES: Release[] = [
     title: 'Phone: the sign-in notice, the help desk view and report files',
     summary:
       'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the sign-in screen says when you were signed out without choosing to, a wrong authenticator code is worded as on the web, the in-app help desk view opens your workspace\'s own help desk account, and the last report export and scan print files are removed from the phone when you sign out.',
-    publishedAt: '2026-12-14T14:00:00Z',
+    publishedAt: '2026-12-14T13:45:00Z',
     entries: [
       {
         id: 'phone-sign-in-says-you-were-signed-out-and-wrong-code-wording',
