@@ -46,6 +46,10 @@ insert into public.organizations (id, name, slug) values
   (:orgA, 'Maintenance Photos Org A', 'maint-photos-org-a-0315'),
   (:orgB, 'Maintenance Photos Org B', 'maint-photos-org-b-0315');
 
+-- Re-pinned by 0625: the upload rule asks the maintenance_requests module, so org A has it on.
+update public.organization_modules set enabled = true
+ where organization_id = :orgA and module_id = 'maintenance_requests';
+
 insert into public.organization_members (organization_id, user_id, role, accepted_at) values
   (:orgA, :ownerA,    'admin',  now()),
   (:orgA, :pendingA,  'staff',  null),   -- accepted_at IS NULL — invited, not accepted

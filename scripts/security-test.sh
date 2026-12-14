@@ -2379,6 +2379,14 @@ PGTAP_TESTS=(
   # controls. The lock footprint is
   # scripts/db-concurrency/0624_migration_lock_footprint.sh.
   supabase/tests/0624_pending_invitations_read_asks_the_invite_permission.test.sql
+
+  # The upload rules of the maintenance-photos and exception-evidence buckets
+  # (0625): each asks the permission (and for maintenance the module) its
+  # feature asks, first folder compared as text; the session rule is untouched.
+  # The file replays the preflight, lock prelude and post-check from the
+  # recorded statements and kills its mutation controls. The lock footprint is
+  # scripts/db-concurrency/0625_migration_lock_footprint.sh.
+  supabase/tests/0625_two_upload_rules_ask_the_feature_permission.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
