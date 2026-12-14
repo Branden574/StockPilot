@@ -179,11 +179,14 @@
      pgTAP file count in section 10 was not re-derived; the manifest in
      `scripts/security-test.sh` gains the 0577 test with this entry.
 
-     AMENDED 2026-12-13 (migration 0614): gate.aal2_pre_request() is
-     replaced in place (same attributes, same grants; no new function in
-     schema `gate`). No invariant was added, so no number was taken. The
-     pgTAP file count in section 10 was not re-derived; the manifest gains
-     the 0614 test with this entry. -->
+     AMENDED 2026-12-13 (migrations 0614, 0615, 0616): gate.aal2_pre_request()
+     is replaced in place by 0614 and again by 0616 (same attributes, same
+     grants; no new function in schema `gate`), and 0615 adds
+     public.request_api_config_reload(), a SECURITY INVOKER function with an
+     empty search_path that only the service role may execute. No invariant
+     was added, so no number was taken. The pgTAP file count in section 10
+     was not re-derived; the manifest gains the three tests, one with each
+     entry. -->
 
 # Security invariants
 

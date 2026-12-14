@@ -218,6 +218,11 @@ const RMA: Classified = [
  * `byMember` splits a key whose call sites are safe for different reasons.
  */
 const REGISTRY: Record<string, Entry> = {
+  // Re-pinned by the gate canary heal (S6c-heal): the one scheduled call that asks the Data API to reload its config.
+  'app/api/cron/gate-canary/route.ts::request_api_config_reload': [
+    'not_org_data',
+    'The gate canary asks the Data API to reload its config (service role only, 0615); it reads and writes no organization data.',
+  ],
   'app/api/cron/purge-ai-chat-history/route.ts::purge_ai_chat_history': [
     'not_org_data',
     'Scheduled purge of old AI chat history in every organization; no active organization.',
