@@ -201,6 +201,9 @@ describe('the phone release of 2026-12-09: every quoted sentence is on screen, p
     const copy = mobile('src/lib/sign-in-error-copy.ts');
     expect(copy).toContain('CONNECTION_FAILURE_COPY');
     const auth = mobile('src/lib/auth-context.tsx');
-    expect(auth.match(/signInErrorMessage\(/g)?.length).toBeGreaterThanOrEqual(3);
+    // Re-pinned by mobile/followup-2026-12-c: the code step words a wrong code itself and passes every other answer to signInErrorMessage.
+    expect(auth.match(/signInErrorMessage\(/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(auth).toContain('return { error: codeCheckErrorMessage(verifyErr) };');
+    expect(copy).toContain("return error.code === 'mfa_verification_failed' ? MFA_CODE_REFUSED : signInErrorMessage(error);");
   });
 });
