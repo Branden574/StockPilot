@@ -4,6 +4,7 @@ import { can } from '@stockpilot/core';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { lookupIsbn, normalizeIsbn } from '@/lib/books/lookup';
+import { modelFallbackBound } from '@/lib/books/lookup-model-limits';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
 
   // Per-user throttle: calls paid/quota external APIs (Google Books, Open
   // Library, etc.). 60/min covers rapid book scanning; caps a runaway loop.
-  const rl = await checkRateLimit(`isbn-lookup:user:${ctx.userId}`, 60, 60_000);
+  const rl = await checkRateLimit(`isbn-lookup:user:${ctx.userId}`, 60, 60_000, 'closed');
   if (!rl.allowed) {
     const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
     return NextResponse.json(
@@ -79,7 +80,12 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const meta = await lookupIsbn(normalized);
+    // The model answer is bounded per member and per organization per day
+    // (lib/books/lookup-model-limits.ts); when reached this is the same miss
+    // the free sources gave: metadata null.
+    const meta = await lookupIsbn(normalized, {
+      modelFallback: modelFallbackBound(ctx.userId, ctx.organizationId),
+    });
     return NextResponse.json({
       isbn: normalized,
       existingItem: null,

@@ -1526,7 +1526,8 @@ describe('Zendesk web view (M-WS-13)', () => {
     expect(code).toMatch(
       /<Button\s+variant="outline"\s+size="sm"\s+onPress=\{handleRetry\}\s+leading=\{<RefreshCw size=\{14\} color=\{c\.ink\} \/>\}\s*>\s*Retry\s*<\/Button>/,
     );
-    expect(code).toContain('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(trimmed)');
+    // The account name is the server's (connectedSubdomain, zendesk-view.ts), shape-checked there.
+    expect(code).toContain('connectedSubdomain(res)');
     for (const prop of ['domStorageEnabled', 'sharedCookiesEnabled', 'thirdPartyCookiesEnabled']) {
       expect(code).toContain(prop);
     }

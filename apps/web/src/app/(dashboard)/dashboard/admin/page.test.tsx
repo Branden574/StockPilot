@@ -8,11 +8,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const platform = vi.hoisted(() => ({ admin: false }));
+/** The signed-in person's effective permission set (null = the role's defaults). */
+const held = vi.hoisted(() => ({ permissions: null as Set<string> | null }));
 vi.mock('@/lib/auth/platform-admin', () => ({
   currentUserIsPlatformAdmin: vi.fn(async () => platform.admin),
 }));
 vi.mock('@/lib/auth/session', () => ({
-  requireOrgContext: vi.fn(async () => ({ organizationId: 'org-1', userId: 'u1', role: 'owner' })),
+  requireOrgContext: vi.fn(async () => ({
+    organizationId: 'org-1',
+    userId: 'u1',
+    role: 'owner',
+    ...(held.permissions ? { permissions: held.permissions } : {}),
+  })),
 }));
 const navLabel = vi.hoisted(() => ({ override: null as string | null }));
 vi.mock('@/lib/nav-labels', () => ({
@@ -57,6 +64,7 @@ import AdminOverviewPage from './page';
 
 beforeEach(() => {
   platform.admin = false;
+  held.permissions = null;
   navLabel.override = null;
   selects.length = 0;
   for (const t of Object.keys(filters)) delete filters[t];
@@ -139,5 +147,46 @@ describe('/dashboard/admin overview', () => {
     navLabel.override = 'Company setup';
     render(await AdminOverviewPage());
     expect(screen.getByRole('heading', { level: 1, name: 'Company setup' })).toBeInTheDocument();
+  });
+
+  describe('the pending invitations count follows Invite members (members:invite)', () => {
+    it('with the permission: reads the count with the same filters and shows it (plural)', async () => {
+      COUNTS.organization_invites = 3;
+      held.permissions = new Set(['organization:update', 'members:invite']);
+      render(await AdminOverviewPage());
+      const invites = filters.organization_invites ?? [];
+      expect(invites.map(([m, col]) => `${m}:${String(col)}`)).toEqual([
+        'eq:organization_id',
+        'is:accepted_at',
+        'is:revoked_at',
+        'gt:expires_at',
+      ]);
+      expect(invites[0]).toEqual(['eq', 'organization_id', 'org-1']);
+      const users = screen.getByRole('link', { name: /^Users & invites/ });
+      expect(within(users).getByText('7 active · 3 pending invites')).toBeInTheDocument();
+      COUNTS.organization_invites = 1;
+    });
+
+    it('with the permission: one pending invitation reads singular', async () => {
+      held.permissions = new Set(['organization:update', 'members:invite']);
+      render(await AdminOverviewPage());
+      const users = screen.getByRole('link', { name: /^Users & invites/ });
+      expect(within(users).getByText('7 active · 1 pending invite')).toBeInTheDocument();
+    });
+
+    it('without the permission: the invitations table is not read and the row shows the active count alone', async () => {
+      held.permissions = new Set(['organization:update']);
+      render(await AdminOverviewPage());
+      expect(selects.map((s) => s.table)).not.toContain('organization_invites');
+      expect(filters.organization_invites).toBeUndefined();
+      const users = screen.getByRole('link', { name: /^Users & invites/ });
+      expect(users).toHaveAttribute('href', '/dashboard/admin/users');
+      expect(within(users).getByText('7 active')).toBeInTheDocument();
+      expect(within(users).getByText('7', { selector: 'span.font-mono' })).toBeInTheDocument();
+      // The other four counts are still read.
+      expect(selects.map((s) => s.table).sort()).toEqual(
+        ['audit_logs', 'charters', 'organization_members', 'warehouses'].sort(),
+      );
+    });
   });
 });
