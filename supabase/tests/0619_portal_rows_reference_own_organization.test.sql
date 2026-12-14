@@ -39,6 +39,7 @@
 -- that is always undone, so pgTAP's own statements never run as an API role.
 -- Namespace a1500000. Run via `supabase test db` after `supabase db reset`.
 
+-- Re-pinned by 0622: the replays drop 0622's trigger first (undone), and T6 lists it.
 begin;
 select plan(59);
 
@@ -258,6 +259,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    execute 'drop trigger if exists trg_zz_price_lists_organization_fixed on public.price_lists';
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -508,7 +510,7 @@ select is(
   'anon.price_list_items=tttt authenticated.price_list_items=tttt service_role.price_list_items=tttt '
   'anon.price_lists=tttt authenticated.price_lists=tttt service_role.price_lists=tttt '
   'item_in_org=28a1ed8cd1c2adec840215fd94ed5db1:true:{search_path=public} '
-  'triggers=customer_users:trg_customer_users_server_stamps:O,customers:trg_customers_updated_at:O,customers:trg_zz_customers_organization_fixed:O,customers:trg_zz_record_customer_changed:O,price_lists:trg_price_lists_updated_at:O',
+  'triggers=customer_users:trg_customer_users_server_stamps:O,customers:trg_customers_updated_at:O,customers:trg_zz_customers_organization_fixed:O,customers:trg_zz_record_customer_changed:O,price_lists:trg_price_lists_updated_at:O,price_lists:trg_zz_price_lists_organization_fixed:O',
   'T6: three comments, every grant, the item helper and every trigger of the five tables are as before');
 
 -- ═══ PART P: the preflight, replayed ═══════════════════════════════════════

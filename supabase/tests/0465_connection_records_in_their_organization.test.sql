@@ -48,6 +48,7 @@
 -- Namespace 04650000; undo code XX465.
 
 -- Re-pinned by 0545: connection_mappings has no member write rule; the sync log replay rule is connection_sync_log_replay (P4 pins it).
+-- Re-pinned by 0622: P5 lists the guard's binding on price_lists too.
 begin;
 
 select plan(26);
@@ -583,7 +584,7 @@ select is(
                                      from pg_trigger t where t.tgfoid = p.oid)
      from pg_proc p where p.oid = to_regprocedure('public.tg_organization_id_fixed()')),
   '9054291fa6f24646' || 'ece8de5570134e38' || '|api_keys,bins,categories,charters,connection_mappings,connection_sync_log,customers,'
-  || 'integration_endpoints,locations,org_connections,outbox_events,public_request_links,suppliers,warehouses',
+  || 'integration_endpoints,locations,org_connections,outbox_events,price_lists,public_request_links,suppliers,warehouses',
   'P5: tg_organization_id_fixed and its fourteen bindings are unchanged');
 
 -- ══ Z. Nothing left changed ═══════════════════════════════════════════════

@@ -48,6 +48,7 @@
 -- Namespace 04630000; undo code XX463.
 
 -- Re-pinned by 0545: connection_mappings has no member write rule and only a failed sync log entry is reachable by a member, so M4, M5, U1, K1 and K2 expect no row changed or the row rule's refusal.
+-- Re-pinned by 0622: P3 lists the guard's binding on price_lists too.
 begin;
 
 select plan(22);
@@ -497,7 +498,7 @@ select is(
   || 'connection_sync_log:trg_zz_connection_sync_log_organization_fixed, customers:trg_zz_customers_organization_fixed, '
   || 'integration_endpoints:trg_zz_integration_endpoints_organization_fixed, locations:trg_zz_locations_organization_fixed, '
   || 'org_connections:trg_zz_org_connections_organization_fixed, outbox_events:trg_zz_outbox_events_organization_fixed, '
-  || 'public_request_links:trg_zz_public_request_links_organization_fixed, suppliers:trg_zz_suppliers_organization_fixed, '
+  || 'price_lists:trg_zz_price_lists_organization_fixed, public_request_links:trg_zz_public_request_links_organization_fixed, suppliers:trg_zz_suppliers_organization_fixed, '
   || 'warehouses:trg_zz_warehouses_organization_fixed',
   'P3: every binding of the guard: the ten tables here and warehouses, locations, bins and categories');
 
