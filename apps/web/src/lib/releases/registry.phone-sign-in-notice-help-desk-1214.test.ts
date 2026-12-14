@@ -141,7 +141,6 @@ describe.skipIf(!existsSync(resolve(__dirname, '../../../../mobile/src/lib/sessi
       expect(rule).toContain("return parsed.protocol === 'https:' ? 'allow' : 'block';");
       expect(rule).toContain("if (req.url === 'about:blank') return 'allow';");
       expect(entry(HELP_DESK).whatChanged).toContain('Plain http addresses do not load in the view.');
-      expect(entry(HELP_DESK).whatChanged).toContain('A name carried by the link that opened the screen is not used.');
     });
 
     it('the export and print folders are emptied at sign-out, at a sign-out from the server and at the workspace repair', () => {

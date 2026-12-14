@@ -392,7 +392,7 @@ export const RELEASES: Release[] = [
   // PUBLISHED 2026-12-14T14:00:00Z (a stand-in minute: docs/whats-new-phone-1214 is held until the phone update is out, and set-published-at-phone-c.sh then sets the whole minute after the update): the phone update of branch mobile/followup-2026-12-c (head bb28b2d8c, six commits on e3e5557da, JS only).
   // Where each sentence comes from (apps/mobile at bb28b2d8c, simulator walk in PHONE-LOOK.md):
   // - sign-in notice (efc0c5ce8, S151): SESSION_ENDED_MESSAGE in src/lib/sign-in-notice.ts, kept by noteSessionEndedNotice() for a SIGNED_OUT the app did not ask for (auth-context.tsx); a sign-out the person chose clears it (signOutDeliberately); memory only, so a relaunch starts without it. The wrong code sentence is MFA_CODE_REFUSED in src/lib/sign-in-error-copy.ts, chosen by the error code mfa_verification_failed (codeCheckErrorMessage), and is the web's own sentence.
-  // - help desk view (777fe3ce1, 05415998f, c028ef76d, S153): app/zendesk/web.tsx takes the account from GET /api/v1/zendesk/connection (connectedSubdomain, zendesk-view.ts), never from the link; a failed read shows the load error with Retry, an answered read with no active connection shows the not-set message; zendeskLoadDecision allows https and about:blank only. The word Zendesk is not allowed in release text (registry.test.ts FORBIDDEN), so the entry says help desk. Audience: people whose workspace has the Zendesk module on (the drawer screen reads modules.has('zendesk')).
+  // - help desk view (777fe3ce1, 05415998f, c028ef76d, S153): app/zendesk/web.tsx takes the account from GET /api/v1/zendesk/connection (connectedSubdomain, zendesk-view.ts); a failed read shows the load error with Retry, an answered read with no active connection shows the not-set message; zendeskLoadDecision allows https and about:blank only. The word Zendesk is not allowed in release text (registry.test.ts FORBIDDEN), so the entry says help desk. Audience: people whose workspace has the Zendesk module on (the drawer screen reads modules.has('zendesk')).
   // - export files (bcbf04722, bb28b2d8c, S154): src/lib/session-files-wipe.ts empties report-exports/ and Print/ in the cache folder; called from clearPhotoCaches (photo-cache-wipe.ts: sign-out), from the involuntary branch of onAuthStateChange (auth-context.tsx: server-side sign-out) and from the cache repair in loadWorkspace (use-workspace.ts).
   {
     id: 'phone-sign-in-notice-help-desk-view-and-export-files-2026-12',
@@ -400,7 +400,7 @@ export const RELEASES: Release[] = [
     status: 'published',
     title: 'Phone: the sign-in notice, the help desk view and report files',
     summary:
-      'In the iPhone app after the latest update, the sign-in screen says when you were signed out without choosing to, a wrong authenticator code is worded as on the web, the in-app help desk view opens your workspace\'s own help desk account, and the last report export and scan print files are removed from the phone when you sign out.',
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the sign-in screen says when you were signed out without choosing to, a wrong authenticator code is worded as on the web, the in-app help desk view opens your workspace\'s own help desk account, and the last report export and scan print files are removed from the phone when you sign out.',
     publishedAt: '2026-12-14T14:00:00Z',
     entries: [
       {
@@ -422,7 +422,7 @@ export const RELEASES: Release[] = [
         area: 'Help desk',
         title: 'On the phone, the help desk view opens your workspace\'s own help desk account',
         whatChanged:
-          'In the phone app, the in-app help desk view opens the help desk account your workspace has connected, as StockPilot reports it. A name carried by the link that opened the screen is not used. Plain http addresses do not load in the view. If the phone cannot read the connection, the view shows a load error with a Retry button, and if no account is connected it says to set one on the web app first.',
+          'In the phone app, the in-app help desk view opens the help desk account your workspace has connected. Plain http addresses do not load in the view. If the phone cannot read the connection, the view shows a load error with a Retry button, and if no account is connected it says to set one on the web app first.',
         whyItMatters:
           'The view always shows the help desk account of the workspace you are in.',
         howItAffectsYou:
