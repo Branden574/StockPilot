@@ -293,7 +293,9 @@ export const RELEASES: Release[] = [
     // 2026-12-12T03:15:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
     // Moved again by wn/whats-new-security-1213 (2026-12-13; was: '2026-12-12T03:15:00Z'): the web release of 2026-12-12 and 2026-12-13 is published at
     // 2026-12-13T19:00:00Z, directly below this one, so the placeholder is that same minute.
-    publishedAt: '2026-12-13T19:00:00Z',
+    // Moved again by wn-phone-1214 (2026-12-14; was: '2026-12-13T19:00:00Z'): the phone release (Expired email changes, leaving a removed workspace, proof of delivery for order approvers) is
+    // published at 2026-12-14T02:38:00Z, directly below this one, above the return links release, so the placeholder is that same minute.
+    publishedAt: '2026-12-14T02:38:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -378,6 +380,67 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-14T02:38:00Z: the phone update of 2026-12-13 (JS only, runtime 1.5.0), built from main e3e5557da (update group c5c77f61-eaad-497c-9c87-150d3f95ffde, iOS update id 01a27269-aa77-70f7-b19b-6bf79165443d, created 2026-12-14T02:37:37.271Z, so publishedAt is the first whole minute after it). Merged for it: #1157 (S89: the Email screen takes the server's expired answer, and its status label sits under the address at the largest text sizes; S60: a phone whose member was removed from the workspace it shows leaves it by itself; S59: the permission refresh runs at most once per 3 seconds), and #1148 (e1db4f208, 0576: the order screen's proof of delivery controls follow orders:approve and write access to the order's warehouse; its phone code is in 73169b906, which is NOT in the branch #1157 was written on, and it is an ancestor of e3e5557da, checked before publishing).
+  // Published by wn-phone-1214 (was: a draft with publishedAt 2026-12-13T19:00:00Z, the placeholder minute of the web release below).
+  // Who is told: the Email screen and the workspace change reach every signed-in member (no audience; the Settings row has no check, apps/mobile/app/(drawer)/settings.tsx). The proof of delivery entry has the web entry's audience (admin and manager: the people who lose the controls, staff who gain them are told by the same entry).
+  // - phone-email-change-shows-expired-when-its-links-no-longer-work (#1157, S89): the Expired label and sentence are apps/mobile/app/(drawer)/settings/change-email.tsx (the PENDING CHANGE card: pill EXPIRED, "The verification links have expired. Send them again to continue.", buttons Resend links, Use a different address, Cancel change); the rule is emailChangeExpired (src/lib/email-change-expired.ts: the server's expired answer first, which is also true for a change whose links ended with a password change, then the link time); the stacking is shouldStackRow(fontScale) on the two address rows (src/lib/dynamic-type-layout.ts).
+  // - phone-leaves-a-workspace-you-were-removed-from (#1157, S60): src/lib/membership-read-after-live-401.ts (a plain 401 that the account probe finds live asks for one membership read, MEMBERSHIP_READ_AFTER_401_MIN_INTERVAL_MS = 5 minutes for each account and workspace; the answer decides, leaveRemovedWorkspace in src/lib/use-workspace.ts; a read that fails or cannot answer changes nothing); the wiring is src/lib/use-account-gate.ts; where the app opens after leaving is src/lib/set-up-hold.ts ('removed': another workspace, or none).
+  // - phone-order-proof-of-delivery-follows-approve-fulfill-orders (#1148, 0576): apps/mobile/app/order/[id].tsx: canChangeAttachments = rpApprove === true && writesHere shows the delete button on each file, canAttach (that, and the order in an attachable status) shows Add proof; the sentence under PROOF OF DELIVERY and the refusal alert are in the same file (deleteAttachment). "Approve / fulfill orders" is the label of orders:approve (packages/core constants/permissions.ts). The web entry is order-proof-files-and-schedule-events-need-permissions.
+  // Not announced on purpose: the permission refresh pacing (S59: one request per 3 seconds with one trailing run; a change shows at once or within 3 seconds, so nothing a person can see changes), and Schedule events (the phone creates events only, apps/mobile/app/schedule/new.tsx through POST /api/v1/schedule; the update and delete rules of 0576 reach no phone control, and the insert rule is unchanged).
+  {
+    id: 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: Expired email changes, leaving a removed workspace, and proof of delivery for order approvers',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a waiting email change under Settings, Email shows as Expired when its links no longer work, the phone leaves a workspace you were removed from, and proof of delivery on an order is added and removed by people who hold Approve / fulfill orders for the order\'s warehouse.',
+    publishedAt: '2026-12-14T02:38:00Z',
+    entries: [
+      {
+        id: 'phone-email-change-shows-expired-when-its-links-no-longer-work',
+        category: 'fixed',
+        area: 'Account',
+        title: 'On the phone, a waiting email change shows as Expired when its links no longer work',
+        whatChanged:
+          'In the phone app, under Settings, Email, a pending email change now shows as Expired when its verification links no longer work, including a change whose links ended when you changed your password. The card says "The verification links have expired. Send them again to continue." and offers Resend links, Use a different address and Cancel change. At the largest text sizes, the label beside an address (Current, Verified, Pending or Expired) sits under it.',
+        whyItMatters:
+          'The screen tells you whether a waiting email change can still be finished, so you know when to send the links again.',
+        howItAffectsYou:
+          'Your account keeps using your current address until both addresses are confirmed. At the other text sizes the label stays beside the address.',
+        whatToDo:
+          'If a change shows as Expired, choose Resend links, Use a different address or Cancel change. Otherwise no action is needed.',
+      },
+      {
+        id: 'phone-leaves-a-workspace-you-were-removed-from',
+        category: 'improved',
+        area: 'Workspaces',
+        title: 'The phone leaves a workspace you were removed from',
+        whatChanged:
+          'In the phone app, when you have been removed from the workspace the phone is showing, the phone leaves it by itself. When the server refuses a request from the phone as unauthorized and your account is still active, the phone checks which workspaces you belong to once, and if the one it shows is not among them it leaves it and opens another workspace you belong to, or none.',
+        whyItMatters:
+          'The phone moves off a workspace you no longer belong to without you reopening the app or pulling down to refresh.',
+        howItAffectsYou:
+          'This check is made at most once every 5 minutes for each account and workspace. If you are still a member, or the check cannot be answered, for example without a connection, nothing changes. Reopening the app and pulling down on Home still check your workspaces too.',
+        whatToDo:
+          'No action needed. If you were removed by mistake, ask an admin to add you back.',
+      },
+      {
+        id: 'phone-order-proof-of-delivery-follows-approve-fulfill-orders',
+        category: 'improved',
+        area: 'Orders',
+        title: 'On the phone, order proof of delivery follows Approve / fulfill orders',
+        whatChanged:
+          'In the phone app, adding or removing an order\'s proof of delivery now needs Approve / fulfill orders and permission to make changes in the order\'s warehouse, not the manager role.',
+        whyItMatters:
+          'Proof of delivery is added and removed by the people who work in that warehouse and hold the permission for it, on the phone as on the web.',
+        howItAffectsYou:
+          'Without Approve / fulfill orders, or without permission to make changes in the order\'s warehouse, an order shows its proof files but no Add proof button and no delete button on a file, and says "Proof of delivery is added by people who can approve orders in this warehouse." A manager or admin without that permission loses them; staff who have it gain them. A removal that is refused says "Couldn’t remove file".',
+        whatToDo:
+          'To get the controls back, ask a workspace admin to give you Approve / fulfill orders, or access to the warehouse.',
+        audience: { roles: ['admin', 'manager'] },
       },
     ],
   },
