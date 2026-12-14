@@ -129,7 +129,7 @@ describe.skipIf(!existsSync(resolve(__dirname, '../../../../mobile/src/lib/sessi
       expect(mobile('src/lib/auth-context.tsx')).toContain('return { error: codeCheckErrorMessage(verifyErr) };');
     });
 
-    it('the help desk view takes the account from the server, ignores the link, shows a load error with Retry for a failed read, and loads https only', () => {
+    it('the help desk view takes the account from the server, shows a load error with Retry for a failed read, and loads https only', () => {
       const screen = mobile('app/zendesk/web.tsx');
       expect(screen).toContain("api<ConnectionResponse>('/api/v1/zendesk/connection')");
       expect(screen).toContain('setSubdomain(connectedSubdomain(res));');
