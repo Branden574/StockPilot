@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Public endpoint is now per-IP rate-limited (fail-closed). Mock it allow-by-
-// default so the lookup-behavior tests run; one test flips it to denied.
+// The lookup answers a signed-in member and is rate-limited per member
+// (fail-closed). Mock the limiter allow-by-default so the lookup-behavior
+// tests run; one test flips it to denied.
 const checkRateLimitMock = vi.fn(async () => ({ allowed: true, count: 1, resetAt: Date.now() + 1000 }));
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: (...a: unknown[]) => checkRateLimitMock(...(a as [])),
 }));
-vi.mock('@/lib/client-ip', () => ({ clientIpFromRequest: () => '203.0.113.7' }));
+vi.mock('@/lib/auth/api-context', () => ({ withApiContext: vi.fn() }));
+vi.mock('@/lib/books/lookup-gemini', () => ({ fetchGeminiBookMetadata: vi.fn(async () => null) }));
+
+import { withApiContext } from '@/lib/auth/api-context';
 
 import { GET } from './route';
 
@@ -67,8 +71,21 @@ function setupFetch(opts: {
   return fetchMock as unknown as FetchMock;
 }
 
+function memberCtx(role: string, modules: string[]) {
+  return {
+    organizationId: 'org-1',
+    userId: 'u-1',
+    role,
+    supabase: {} as never,
+    mfaRequired: false,
+    mfaSatisfied: true,
+    enabledModules: new Set(modules),
+  } as never;
+}
+
 describe('GET /api/books/lookup', () => {
   beforeEach(() => {
+    vi.mocked(withApiContext).mockResolvedValue(memberCtx('staff', ['inventory']));
     // Default: nothing matches at all sources.
     setupFetch({ google: null, openLibrary: null, openLibrarySearch: null, loc: null });
     checkRateLimitMock.mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 1000 });
@@ -77,7 +94,25 @@ describe('GET /api/books/lookup', () => {
     global.fetch = ORIGINAL_FETCH;
   });
 
-  it('returns 429 when the per-IP rate limit is exceeded (no upstream fetch)', async () => {
+  it('answers only a signed-in member: signed out is a 401 and no source is called', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(null);
+    const fetchSpy = setupFetch({ google: { items: [{ volumeInfo: { title: 'Hello' } }] } });
+    const res = await GET(new Request('https://test.local/api/books/lookup?isbn=9780306406157'));
+    expect(res.status).toBe(401);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(checkRateLimitMock).not.toHaveBeenCalled();
+  });
+
+  it('answers every member whatever the role and whatever modules are on', async () => {
+    setupFetch({ google: { items: [{ volumeInfo: { title: 'Hello' } }] } });
+    for (const role of ['viewer', 'staff', 'manager', 'admin', 'owner']) {
+      vi.mocked(withApiContext).mockResolvedValueOnce(memberCtx(role, []));
+      const res = await GET(new Request('https://test.local/api/books/lookup?isbn=9780131103627'));
+      expect(res.status).toBe(200);
+    }
+  });
+
+  it('returns 429 when the member rate limit is exceeded (no upstream fetch)', async () => {
     checkRateLimitMock.mockResolvedValueOnce({ allowed: false, count: 31, resetAt: Date.now() + 1000 });
     const fetchSpy = setupFetch({ google: { totalItems: 1 } });
     const res = await GET(new Request('https://test.local/api/books/lookup?isbn=9780306406157'));

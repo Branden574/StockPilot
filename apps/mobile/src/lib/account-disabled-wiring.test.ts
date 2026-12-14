@@ -423,7 +423,7 @@ describe('the paths that can raise the gate', () => {
     // SIGNED_OUT, so there is nothing to withdraw).
     expect((authContext.match(/clearSessionEnded\(\);/g) ?? []).length).toBe(1);
     const helper = authContext.slice(authContext.indexOf('async function signOutDeliberately('));
-    expect(helper.slice(0, 300)).toMatch(/if \(!error\) clearSessionEnded\(\);/);
+    expect(helper.slice(0, 500)).toMatch(/if \(!error\) \{\s*clearSessionEnded\(\);/);
     const signOutFns = authContext.slice(
       authContext.indexOf("const signOut: AuthState['signOut']"),
       authContext.indexOf("const unlock: AuthState['unlock']"),
@@ -610,10 +610,11 @@ describe('the init failure log names the subsystem that actually failed', () => 
  * signed healthy accounts out.
  */
 describe('a 401 probes; a 401 naming a disabled account signs out; nothing forces a refresh', () => {
+  // Re-pinned by the phone membership read after a live 401 (sitting 1213 c).
   it('the handler: a disabled signal for a named account signs out, anything else probes', () => {
     const src = flat(gate);
     expect(src).toContain(
-      'setUnauthorizedHandler((signal) => { if (signal.accountDisabled && signal.userId) { void signOutDisabledAccount(signal.userId); return; } void probeNow(); });',
+      'setUnauthorizedHandler((signal) => { void afterUnauthorized(signal, { signOutDisabledAccount, probe: runProbe, askForMembershipRead: askForMembershipReadAfterLive401, }).catch(() => undefined); });',
     );
     expect(src).toMatch(
       /import \{[^}]*\bsignOutDisabledAccount\b[^}]*\} from '\.\/account-disabled-sign-out';/,
