@@ -398,7 +398,7 @@ export const RELEASES: Release[] = [
     status: 'published',
     title: 'Photo identification limit, invitation and page limits, and public visibility for items you can see',
     summary:
-      'On the web, photo identification in the phone app stops at 2000 photos a day for an organization and says so. Invitation emails are limited to 100 an hour for each admin and 300 an hour for an organization. The item page opened from a label and the order confirm button show Too many requests when one network opens them too many times in an hour. Changing public visibility works for the items and categories you can see.',
+      'Photo identification in the phone app stops at 2000 photos a day for an organization and says so. Invitation emails are limited to 100 an hour for each admin and 300 an hour for an organization. The item page opened from a label and the order confirm button show Too many requests when one network opens them too many times in an hour. Changing public visibility works for the items and categories you can see.',
     publishedAt: '2026-12-14T04:19:00Z',
     entries: [
       {
@@ -450,7 +450,7 @@ export const RELEASES: Release[] = [
         area: 'Public request links',
         title: 'Public visibility changes apply to the items and categories you can see',
         whatChanged:
-          'Choosing an item\'s Public visibility, choosing it for several selected items, choosing a category\'s public visibility, and saving an item\'s public name and description now work for the items you can see. For an item you cannot see you read "Item not found". When one of several selected items is out of reach you read "One or more items were not found." and none of them changes. For a category you read "Category not found" when you cannot see it or any item in it.',
+          'Choosing an item\'s Public visibility, choosing it for several selected items, choosing a category\'s public visibility, and saving an item\'s public name and description now work for the items you can see. For an item you cannot see you read "Item not found". When one of several selected items is out of reach you read "One or more items were not found." and none of them changes. For a category you read "Category not found" when you cannot see it or cannot see every item in it.',
         whyItMatters:
           'A member who holds Manage public request links changes public visibility for what that member can see, and the messages show where that access ends.',
         howItAffectsYou:

@@ -216,5 +216,9 @@ describe('the web release of docs/whats-new-limits-and-public-link-access: publi
     expect(web('components/inventory/bulk-actions.tsx')).toContain('setVisibilityError(r.error.message);');
     expect(web('components/categories/categories-manager.tsx')).toContain('setError(res.error.message);');
     expect(entry(PUBLIC).whyItMatters).toContain('Manage public request links');
+    // The category is refused when the member cannot see every item in it (the member's count must equal the full count).
+    expect(src()).toContain('if (reachableItems.count !== allItems.count) {');
+    expect(entry(PUBLIC).whatChanged).toContain('"Category not found" when you cannot see it or cannot see every item in it.');
+    expect(rel().summary.startsWith('Photo identification in the phone app stops at 2000 photos a day for an organization and says so.')).toBe(true);
   });
 });
