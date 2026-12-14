@@ -107,6 +107,27 @@ export function subscribeSignInNotice(fn: () => void): () => void {
 }
 
 /**
+ * A forced sign-out (the session was taken away: ended from another device,
+ * signed out everywhere) says so on the sign-in screen, in the web's own
+ * words (apps/web auth-page-notices.ts SESSION_ENDED_NOTICE, read by a test).
+ * Kept the same way, so it clears when the person signs in, leaves the screen
+ * after reading it, or signs out on purpose, and a relaunch starts without it,
+ * as the web's notice goes with its address.
+ */
+export const SESSION_ENDED_MESSAGE =
+  'You were signed out on this device. Sign in again to continue.';
+
+/**
+ * Kept for a SIGNED_OUT the app did not ask for (auth-context.tsx). A sentence
+ * already kept or on its way (the disabled account's) is the more specific
+ * one and stays.
+ */
+export function noteSessionEndedNotice(): void {
+  if (signInNoticeOwed()) return;
+  noteSignInNotice(SESSION_ENDED_MESSAGE);
+}
+
+/**
  * How long the sign-in screen must have been showing the notice before
  * leaving it ends the notice: long enough that the person was there to read
  * it. A visit shorter than this is the navigation itself, not the person: the

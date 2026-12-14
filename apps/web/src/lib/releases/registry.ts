@@ -293,7 +293,15 @@ export const RELEASES: Release[] = [
     // 2026-12-12T03:15:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
     // Moved again by wn/whats-new-security-1213 (2026-12-13; was: '2026-12-12T03:15:00Z'): the web release of 2026-12-12 and 2026-12-13 is published at
     // 2026-12-13T19:00:00Z, directly below this one, so the placeholder is that same minute.
-    publishedAt: '2026-12-13T19:00:00Z',
+    // Moved again by wn-phone-1214 (2026-12-14; was: '2026-12-13T19:00:00Z'): the phone release (Expired email changes, leaving a removed workspace, proof of delivery for order approvers) is
+    // published at 2026-12-14T02:38:00Z, directly below this one, above the return links release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-limits-and-public-link-access (2026-12-14; was: '2026-12-14T02:38:00Z'): the web release of invitation limits, photo identification limit and public visibility is
+    // published at 2026-12-14T04:19:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-invited-sign-up-code (2026-12-14; was: '2026-12-14T04:19:00Z'): the web release of the invitation sign-up code is
+    // published at 2026-12-14T06:39:00Z, directly below this one, above the invitation limits release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-1214 (2026-12-14; was: '2026-12-14T06:39:00Z'): the phone release (sign-in notice, help desk view, export files) is
+    // published at 2026-12-14T13:45:00Z, directly below this one, above the invitation sign-up code release, so the placeholder is that same minute.
+    publishedAt: '2026-12-14T13:45:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -381,6 +389,233 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // PUBLISHED 2026-12-14T13:45:00Z the phone update of branch mobile/followup-2026-12-c (head bb28b2d8c, six commits on e3e5557da, JS only), merged as the squash 1cfea57963b6d3d952cbf66827c2fdce225d8339 (#1167) and published for runtime 1.5.0 only (update group 36853b1d-f0f4-4308-b731-4928e031e89a, iOS update id 01a274cc-9ea6-7641-b8f9-ad48b29f97ac, created 2026-12-14T13:44:56.742Z, built from main 1cfea5796; runtime 1.4.0 was not published), so publishedAt is the first whole minute after it; the Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from (apps/mobile at bb28b2d8c, simulator walk in PHONE-LOOK.md):
+  // - sign-in notice (efc0c5ce8, S151): SESSION_ENDED_MESSAGE in src/lib/sign-in-notice.ts, kept by noteSessionEndedNotice() for a SIGNED_OUT the app did not ask for (auth-context.tsx); a sign-out the person chose clears it (signOutDeliberately); memory only, so a relaunch starts without it. The wrong code sentence is MFA_CODE_REFUSED in src/lib/sign-in-error-copy.ts, chosen by the error code mfa_verification_failed (codeCheckErrorMessage), and is the web's own sentence.
+  // - help desk view (777fe3ce1, 05415998f, c028ef76d, S153): app/zendesk/web.tsx takes the account from GET /api/v1/zendesk/connection (connectedSubdomain, zendesk-view.ts); a failed read shows the load error with Retry, an answered read with no active connection shows the not-set message; zendeskLoadDecision allows https and about:blank only. The word Zendesk is not allowed in release text (registry.test.ts FORBIDDEN), so the entry says help desk. Audience: people whose workspace has the Zendesk module on (the drawer screen reads modules.has('zendesk')).
+  // - export files (bcbf04722, bb28b2d8c, S154): src/lib/session-files-wipe.ts empties report-exports/ and Print/ in the cache folder; called from clearPhotoCaches (photo-cache-wipe.ts: sign-out), from the involuntary branch of onAuthStateChange (auth-context.tsx: server-side sign-out) and from the cache repair in loadWorkspace (use-workspace.ts).
+  {
+    id: 'phone-sign-in-notice-help-desk-view-and-export-files-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: the sign-in notice, the help desk view and report files',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the sign-in screen says when you were signed out without choosing to, a wrong authenticator code is worded as on the web, the in-app help desk view opens your workspace\'s own help desk account, and the last report export and scan print files are removed from the phone when you sign out.',
+    publishedAt: '2026-12-14T13:45:00Z',
+    entries: [
+      {
+        id: 'phone-sign-in-says-you-were-signed-out-and-wrong-code-wording',
+        category: 'improved',
+        area: 'Sign-in',
+        title: 'On the phone, the sign-in screen says when you were signed out',
+        whatChanged:
+          'In the phone app, when you are signed out on this phone without choosing to, for example when your session is ended from another device, the sign-in screen says "You were signed out on this device. Sign in again to continue." When you enter a wrong code on the screen that asks for your authenticator code, it says "That code is not valid. Check your authenticator app and try again."',
+        whyItMatters:
+          'You can see why you are on the sign-in screen, and a wrong code is worded the same way as on the web.',
+        howItAffectsYou:
+          'The sentence goes away when you sign in. Signing out yourself shows no sentence, and neither does closing the app and opening it again.',
+        whatToDo: 'No action needed. To continue, sign in again.',
+      },
+      {
+        id: 'phone-help-desk-view-opens-your-own-account',
+        category: 'improved',
+        area: 'Help desk',
+        title: 'On the phone, the help desk view opens your workspace\'s own help desk account',
+        whatChanged:
+          'In the phone app, the in-app help desk view opens the help desk account your workspace has connected. Plain http addresses do not load in the view. If the phone cannot read the connection, the view shows a load error with a Retry button, and if no account is connected it says to set one on the web app first.',
+        whyItMatters:
+          'The view always shows the help desk account of the workspace you are in.',
+        howItAffectsYou:
+          'Retry reads the connection again, and the page loads once the read works.',
+        whatToDo: 'No action needed.',
+        audience: { modules: ['zendesk'] },
+      },
+      {
+        id: 'phone-report-export-and-scan-print-files-removed-at-sign-out',
+        category: 'improved',
+        area: 'Privacy',
+        title: 'On the phone, the last report export and scan print files are removed when you sign out',
+        whatChanged:
+          'In the phone app, the last report file you exported (a CSV or PDF) and the print files made from a document scan are removed from the phone when you sign out, when the server signs you out, and when the phone repairs its stored workspace data.',
+        whyItMatters:
+          'A report or scan you made is not left on the phone once you are signed out.',
+        howItAffectsYou:
+          'The phone keeps only the last export. After you sign in again, exporting makes a new file.',
+        whatToDo: 'No action needed. Export the report again if you need it after signing back in.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-14T06:39:00Z: one web change, #1164 (c3ce6395d, "Invite sign-up confirms a code sent to the invited address"), merged 2026-12-14T06:37:03Z (commit time 2026-12-13T22:37:03-08:00) and live in production at 06:38Z, so publishedAt is the first whole minute after that; the Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from:
+  // - the two steps and their words: app/invite/[token]/signup-form.tsx (the button 'Accept & create account' on the first step; on the second the sentence 'We emailed a 6-digit code to', the address, then '. Enter it below. It works for 10 minutes.', the field label '6-digit code', the buttons 'Send a new code', 'Back' and 'Create account'); the account is made by acceptInviteWithSignupAction in server/actions/team.ts only after confirmInviteSignupCode answers ok.
+  // - the email subject 'Your StockPilot sign-up code': subject in the invite-signup-code definition of lib/email/es/registry.ts; ten minutes: INVITE_SIGNUP_CODE_TTL_S in lib/auth/invite-signup-code.ts.
+  // - the four answers: INVITE_CODE_INVALID_COPY, INVITE_CODE_EXPIRED_COPY, INVITE_CODE_LIMIT_COPY and INVITE_CODE_SEND_FAILED_COPY in app/invite/[token]/invite-copy.ts, chosen in server/actions/team.ts (sendInviteSignupCodeAction and acceptInviteWithSignupAction); the page shows the first three under the code field.
+  // - the limits: INVITE_SIGNUP_CODE_PER_INVITE_LIMIT = 5 an hour and INVITE_SIGNUP_CODE_PER_ADDRESS_LIMIT = 10 a day in server/lib/invite-signup-credential.ts, each for sending a code and for entering one.
+  // - unchanged: a signed-in person sees AcceptInviteButton (app/invite/[token]/page.tsx), which asks for no code; the emailed link is /i/<token> (server/services/team.ts), which opens /invite/<token>, and Copy link is in components/team/team-manager.tsx.
+  // - audience: members:invite (Invite members), the people who send invitations.
+  {
+    id: 'joining-from-an-invitation-confirms-an-emailed-code-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Joining from an invitation confirms a code emailed to the invited address',
+    summary:
+      'A person who opens an invitation link and has no account yet enters a name and password, then a 6-digit code that is emailed to the invited address. The account is made after the code is entered. A person who already has an account signs in and accepts as before, with no code step. The emailed invitation link and Copy link on the Team page open the same page.',
+    publishedAt: '2026-12-14T06:39:00Z',
+    entries: [
+      {
+        id: 'invite-sign-up-confirms-a-code-sent-to-the-invited-address',
+        category: 'improved',
+        area: 'Invitations',
+        title: 'Joining from an invitation confirms a 6-digit code emailed to the invited address',
+        whatChanged:
+          'A person with no account who opens an invitation link enters a name and password and presses Accept & create account. The page then emails a 6-digit code to the invited address, with the subject "Your StockPilot sign-up code", and shows a second step that reads "We emailed a 6-digit code to" and the address, then "Enter it below. It works for 10 minutes." It has the field 6-digit code and the buttons Send a new code, Back and Create account. The account is made after the code is entered.',
+        whyItMatters:
+          'The code goes only to the invited address, so the account belongs to the invited address.',
+        howItAffectsYou:
+          'A code that is missing or not right reads "That code is not valid. Check the email we sent you and try again." A code older than 10 minutes reads "That code has expired. Send a new code and try again." Sending codes and entering codes each stop after 5 in an hour for one invitation and 10 in a day for one invited address, and then you read "Too many attempts. Try again later." If the email cannot be sent you read "We could not send the code. Try again in a few minutes."',
+        whatToDo:
+          'When you invite someone, make sure they can read mail at the invited address to finish joining. A person who already has an account signs in and accepts as before, with no code step, and the emailed invitation link and Copy link in Pending invites open the same page.',
+        audience: { anyPermission: ['members:invite'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-14T04:19:00Z: web changes that went live on 2026-12-14 UTC, web only. #1160 (532ac55fc) merged 03:59:11Z, #1161 (f41ac6b47) 04:14:03Z, #1162 (eceee1a6a) 04:16:57Z with its production deployment created 04:18:04Z, so publishedAt is the first whole minute after the last of them; the Liquid Glass placeholder above takes the same minute.
+  // Each entry, the merged change it describes, and where the words come from:
+  // - photo-identification-daily-limit-for-the-organization (#1162): VISION_PER_ORG_PER_DAY = 2000 and VISION_ORG_LIMIT_MESSAGE in app/api/v1/ai/identify-from-photo/route.ts (a 24 hour window); the phone shows the answer's message in the alert 'Photo ID failed' (apps/mobile/app/(drawer)/(tabs)/scan.tsx, src/lib/api.ts reads body.message). The ISBN sentence: MODEL_PER_MEMBER = 30 a minute and MODEL_PER_ORG_PER_DAY = 5000 in lib/books/lookup-model-limits.ts, asked only when the catalog sources found nothing (lib/books/lookup.ts); at a limit the lookup ends as a miss, with no new message.
+  // - invitation-emails-limited-per-admin-and-organization (#1161): server/services/lib/invite-mail-limits.ts (INVITE_MAILS_PER_ADMIN_PER_HOUR = 100, INVITE_MAILS_PER_ORGANIZATION_PER_HOUR = 300, the two sentences), asked by TeamService.invite, TeamService.resendInvite and CustomersService.inviteUser; the actions answer it as rate_limited with its message and the team and customers screens show res.error.message. Audience: members:invite (Invite members) and customers:manage (Manage B2B customers).
+  // - item-page-and-order-confirm-limit-per-network (#1161): PUBLIC_ITEM_VIEWS_PER_IP_PER_HOUR = 1200 and the card in app/p/items/[id]/page.tsx; 300 an hour in app/r/confirm/submit/route.ts (asked before the token is used, so the link stays good) and BusyPanel in app/r/confirm/page.tsx; the button is Confirm order request.
+  // - public-visibility-changes-apply-to-items-you-can-see (#1160): server/actions/item-visibility.ts reads with the member's own client (ctx.supabase) and refuses with 'Item not found', 'One or more items were not found.' and 'Category not found' (a category also when its item count through the member's client differs from the count through the service client); the permission label 'Manage public request links' is public_links:manage in packages/core constants/permissions.ts.
+  // Not announced on purpose: the changes of #1161 and #1162 that no screen shows.
+  {
+    id: 'invitation-limits-photo-identification-limit-and-public-link-access-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Photo identification limit, invitation and page limits, and public visibility for items you can see',
+    summary:
+      'Photo identification in the phone app stops at 2000 photos a day for an organization and says so. Invitation emails are limited to 100 an hour for each admin and 300 an hour for an organization. The item page opened from a label and the order confirm button show Too many requests when one network opens them too many times in an hour. Changing public visibility works for the items and categories you can see.',
+    publishedAt: '2026-12-14T04:19:00Z',
+    entries: [
+      {
+        id: 'photo-identification-daily-limit-for-the-organization',
+        category: 'improved',
+        area: 'Scan',
+        title: 'Photo identification stops at 2000 photos a day for an organization',
+        whatChanged:
+          'In the phone app, Photo ID on the Scan tab now stops after 2000 photos a day for an organization, counted across all its members. Past that, the alert titled Photo ID failed says "Your organization has hit its daily photo identification limit. It resets in 24 hours."',
+        whyItMatters:
+          'The limit leaves room for a full day of intake, and the sentence tells you it is the organization\'s limit and when it resets.',
+        howItAffectsYou:
+          'Until it resets, adding an item by scanning its barcode or entering its details works as usual. An ISBN lookup that needs the AI model, because the catalog sources do not know the ISBN, is limited to 30 a minute for each member and 5000 a day for the organization; past either, the lookup shows only what the catalog sources found.',
+        whatToDo:
+          'If you see the sentence, add the item another way, or try Photo ID again after the limit resets.',
+      },
+      {
+        id: 'invitation-emails-limited-per-admin-and-organization',
+        category: 'improved',
+        area: 'Team',
+        title: 'Invitation emails are limited to 100 an hour for each admin and 300 an hour for an organization',
+        whatChanged:
+          'Sending a team invitation, choosing Resend on a pending invitation, and inviting a portal customer each count toward two limits: 100 an hour for the admin who sends them and 300 an hour for the whole organization. Past the first limit you read "You have sent too many invitations. Try again in an hour." Past the second you read "Too many invitations have been sent for this organization. Try again in an hour."',
+        whyItMatters:
+          'The limits leave room for a real onboarding day, such as one admin inviting a staff of sixty in a sitting, and the sentence tells you which limit was reached.',
+        howItAffectsYou:
+          'When a sentence shows, that invitation is not sent. Invitations already sent are not affected.',
+        whatToDo:
+          'If you reach a limit, send the remaining invitations after an hour. Otherwise no action is needed.',
+        audience: { anyPermission: ['members:invite', 'customers:manage'] },
+      },
+      {
+        id: 'item-page-and-order-confirm-limit-per-network',
+        category: 'improved',
+        area: 'Item pages and order requests',
+        title: 'The item page and the order confirm button show "Too many requests" after many openings from one network',
+        whatChanged:
+          'The item page that opens from a label now shows a "Too many requests" card after it has been opened more than 1200 times in an hour from one network. The card says "This page was opened too many times from your network in the last hour. Wait a while and scan the label again." The Confirm order request button in an order request email shows a "Too many requests" card after more than 300 presses in an hour from one network.',
+        whyItMatters:
+          'A person who reaches a limit is told what happened and what to do, on a card.',
+        howItAffectsYou:
+          'The confirm card says "This page was opened too many times from your network in the last hour. Wait a while and press the link in your email again." The link is still good and unused, so pressing it again later confirms the request. Everyone on one network shares the count.',
+        whatToDo:
+          'Wait a while, then scan the label again or press the link in the email again.',
+      },
+      {
+        id: 'public-visibility-changes-apply-to-items-you-can-see',
+        category: 'improved',
+        area: 'Public request links',
+        title: 'Public visibility changes apply to the items and categories you can see',
+        whatChanged:
+          'Choosing an item\'s Public visibility, choosing it for several selected items, choosing a category\'s public visibility, and saving an item\'s public name and description now work for the items you can see. For an item you cannot see you read "Item not found". When one of several selected items is out of reach you read "One or more items were not found." and none of them changes. For a category you read "Category not found" when you cannot see it or cannot see every item in it.',
+        whyItMatters:
+          'A member who holds Manage public request links changes public visibility for what that member can see, and the messages show where that access ends.',
+        howItAffectsYou:
+          'What you can see follows your warehouse and charter access. A category can be changed only by a member who can see every item in it.',
+        whatToDo:
+          'To change an item or category you cannot see, ask a workspace admin for access to its warehouse or charter.',
+        audience: { anyPermission: ['public_links:manage'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-14T02:38:00Z: the phone update of 2026-12-13 (JS only, runtime 1.5.0), built from main e3e5557da (update group c5c77f61-eaad-497c-9c87-150d3f95ffde, iOS update id 01a27269-aa77-70f7-b19b-6bf79165443d, created 2026-12-14T02:37:37.271Z, so publishedAt is the first whole minute after it). Merged for it: #1157 (S89: the Email screen takes the server's expired answer, and its status label sits under the address at the largest text sizes; S60: a phone whose member was removed from the workspace it shows leaves it by itself; S59: the permission refresh runs at most once per 3 seconds), and #1148 (e1db4f208, 0576: the order screen's proof of delivery controls follow orders:approve and write access to the order's warehouse; its phone code is in 73169b906, which is NOT in the branch #1157 was written on, and it is an ancestor of e3e5557da, checked before publishing).
+  // Published by wn-phone-1214 (was: a draft with publishedAt 2026-12-13T19:00:00Z, the placeholder minute of the web release below).
+  // Who is told: the Email screen and the workspace change reach every signed-in member (no audience; the Settings row has no check, apps/mobile/app/(drawer)/settings.tsx). The proof of delivery entry has the web entry's audience (admin and manager: the people who lose the controls, staff who gain them are told by the same entry).
+  // - phone-email-change-shows-expired-when-its-links-no-longer-work (#1157, S89): the Expired label and sentence are apps/mobile/app/(drawer)/settings/change-email.tsx (the PENDING CHANGE card: pill EXPIRED, "The verification links have expired. Send them again to continue.", buttons Resend links, Use a different address, Cancel change); the rule is emailChangeExpired (src/lib/email-change-expired.ts: the server's expired answer first, which is also true for a change whose links ended with a password change, then the link time); the stacking is shouldStackRow(fontScale) on the two address rows (src/lib/dynamic-type-layout.ts).
+  // - phone-leaves-a-workspace-you-were-removed-from (#1157, S60): src/lib/membership-read-after-live-401.ts (a plain 401 that the account probe finds live asks for one membership read, MEMBERSHIP_READ_AFTER_401_MIN_INTERVAL_MS = 5 minutes for each account and workspace; the answer decides, leaveRemovedWorkspace in src/lib/use-workspace.ts; a read that fails or cannot answer changes nothing); the wiring is src/lib/use-account-gate.ts; where the app opens after leaving is src/lib/set-up-hold.ts ('removed': another workspace, or none).
+  // - phone-order-proof-of-delivery-follows-approve-fulfill-orders (#1148, 0576): apps/mobile/app/order/[id].tsx: canChangeAttachments = rpApprove === true && writesHere shows the delete button on each file, canAttach (that, and the order in an attachable status) shows Add proof; the sentence under PROOF OF DELIVERY and the refusal alert are in the same file (deleteAttachment). "Approve / fulfill orders" is the label of orders:approve (packages/core constants/permissions.ts). The web entry is order-proof-files-and-schedule-events-need-permissions.
+  // Not announced on purpose: the permission refresh pacing (S59: one request per 3 seconds with one trailing run; a change shows at once or within 3 seconds, so nothing a person can see changes), and Schedule events (the phone creates events only, apps/mobile/app/schedule/new.tsx through POST /api/v1/schedule; the update and delete rules of 0576 reach no phone control, and the insert rule is unchanged).
+  {
+    id: 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: Expired email changes, leaving a removed workspace, and proof of delivery for order approvers',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a waiting email change under Settings, Email shows as Expired when its links no longer work, the phone leaves a workspace you were removed from, and proof of delivery on an order is added and removed by people who hold Approve / fulfill orders for the order\'s warehouse.',
+    publishedAt: '2026-12-14T02:38:00Z',
+    entries: [
+      {
+        id: 'phone-email-change-shows-expired-when-its-links-no-longer-work',
+        category: 'fixed',
+        area: 'Account',
+        title: 'On the phone, a waiting email change shows as Expired when its links no longer work',
+        whatChanged:
+          'In the phone app, under Settings, Email, a pending email change now shows as Expired when its verification links no longer work, including a change whose links ended when you changed your password. The card says "The verification links have expired. Send them again to continue." and offers Resend links, Use a different address and Cancel change. At the largest text sizes, the label beside an address (Current, Verified, Pending or Expired) sits under it.',
+        whyItMatters:
+          'The screen tells you whether a waiting email change can still be finished, so you know when to send the links again.',
+        howItAffectsYou:
+          'Your account keeps using your current address until both addresses are confirmed. At the other text sizes the label stays beside the address.',
+        whatToDo:
+          'If a change shows as Expired, choose Resend links, Use a different address or Cancel change. Otherwise no action is needed.',
+      },
+      {
+        id: 'phone-leaves-a-workspace-you-were-removed-from',
+        category: 'improved',
+        area: 'Workspaces',
+        title: 'The phone leaves a workspace you were removed from',
+        whatChanged:
+          'In the phone app, when you have been removed from the workspace the phone is showing, the phone leaves it by itself. When the server refuses a request from the phone as unauthorized and your account is still active, the phone checks which workspaces you belong to once, and if the one it shows is not among them it leaves it and opens another workspace you belong to, or none.',
+        whyItMatters:
+          'The phone moves off a workspace you no longer belong to without you reopening the app or pulling down to refresh.',
+        howItAffectsYou:
+          'This check is made at most once every 5 minutes for each account and workspace. If you are still a member, or the check cannot be answered, for example without a connection, nothing changes. Reopening the app and pulling down on Home still check your workspaces too.',
+        whatToDo:
+          'No action needed. If you were removed by mistake, ask an admin to add you back.',
+      },
+      {
+        id: 'phone-order-proof-of-delivery-follows-approve-fulfill-orders',
+        category: 'improved',
+        area: 'Orders',
+        title: 'On the phone, order proof of delivery follows Approve / fulfill orders',
+        whatChanged:
+          'In the phone app, adding or removing an order\'s proof of delivery now needs Approve / fulfill orders and permission to make changes in the order\'s warehouse, not the manager role.',
+        whyItMatters:
+          'Proof of delivery is added and removed by the people who work in that warehouse and hold the permission for it, on the phone as on the web.',
+        howItAffectsYou:
+          'Without Approve / fulfill orders, or without permission to make changes in the order\'s warehouse, an order shows its proof files but no Add proof button and no delete button on a file, and says "Proof of delivery is added by people who can approve orders in this warehouse." A manager or admin without that permission loses them; staff who have it gain them. A removal that is refused says "Couldn’t remove file".',
+        whatToDo:
+          'To get the controls back, ask a workspace admin to give you Approve / fulfill orders, or access to the warehouse.',
+        audience: { roles: ['admin', 'manager'] },
+      },
+    ],
+  },
   // PUBLISHED 2026-12-13T19:00:00Z: web changes that went live on 2026-12-12 and 2026-12-13, web only, no phone release. publishedAt is a whole minute after the last of them merged
   // (#1128 at 2026-12-13T16:39:41Z); the Liquid Glass placeholder above moved to the same minute so the registry stays newest first.
   // Each entry, the merged change it describes, and where the words come from:
@@ -393,6 +628,7 @@ export const RELEASES: Release[] = [
   // - order-date-moves-only-schedule-entries-you-may-write (#1128, migration 0561): the sentence is neededByRevisedCopy, case not_moved (packages/core orders/needed-by-revision.ts), shown as a warning by components/orders/revise-needed-by-dialog.tsx.
   // - audit-log-plain-words-for-recorded-events (#1140, e795e422e; added to this release the same day, revision left at 1 because it went live minutes before and the line is a wording change): the 24 labels are the EVENT_LABELS entries after the comment "Rows the database writes itself" in lib/audit/format.ts; the quoted examples are read from there by registry.web-1213.test.ts. The Audit log's link and permission are the page's own (activity_logs:read). Phone What's New is not changed.
   // - settings-and-team-controls-for-owners-and-admins (#1143, d65b3bb7b, live 2026-12-13 20:00Z; added to this release with revision left at 1: the release went live one hour earlier, the same-day Audit log entry above was added the same way, and raising it would show the ten earlier entries again to everyone who read them; the change is what members below admin see, so a reader who already read this release is not told again): the Settings tiles are SETTINGS_NAV_GROUPS entries with adminRole (components/settings/settings-nav.tsx); the Tags controls follow canManage (components/tags/tags-manager.tsx, tags/page.tsx); the quoted sentence is ADMIN_ONLY_SETTING_COPY (packages/core constants/permissions.ts); the Team sentences are in server/services/team.ts. Read by registry.web-1213.test.ts. Phone What's New is not changed (web only).
+  // - order-proof-files-and-schedule-events-need-permissions (#1148, e1db4f208, migration 0576; added to this release with revision left at 1, as the two entries above were: a database rule the app already followed): the controls are approverWritesHere in app/(dashboard)/dashboard/orders/[id]/page.tsx and the checks in server/services/order-attachments.ts (orders:approve, the Orders module, write access to the order's warehouse); the Schedule sentence is SCHEDULE_EVENT_UPDATE_REFUSED in server/services/schedule.ts. Read by registry.web-1213.test.ts. Phone What's New is not changed: the phone wording ships with the next phone update.
   // Not announced on purpose: serial numbers following the item and warehouse (#1126, 0558) and item saves under a charter (#1127, 0559) are the database now making checks the app already made; the second is already described by item-saves-need-a-charter-the-member-works-in (#1101).
   {
     id: 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12',
@@ -571,6 +807,20 @@ export const RELEASES: Release[] = [
           roles: ['manager', 'staff', 'viewer'],
           anyPermission: ['items:update', 'items:delete', 'organization:update'],
         },
+      },
+      {
+        id: 'order-proof-files-and-schedule-events-need-permissions',
+        category: 'improved',
+        area: 'Orders and Schedule',
+        title: 'Order proof files follow Approve / fulfill orders, and Schedule events follow warehouse access',
+        whatChanged:
+          'On the web, adding or removing an order\'s proof of delivery file now needs Approve / fulfill orders, the Orders module and permission to make changes in the order\'s warehouse, not the manager role. A Schedule event that belongs to a warehouse can be changed or removed only by someone who may make changes there, including its creator. Anyone with Manage schedule can change or remove an event, not only its creator or a manager. An event with no warehouse needs only Manage schedule.',
+        whyItMatters: 'Proof of delivery and Schedule events are changed by the people who work in that warehouse and hold the permission for it.',
+        howItAffectsYou:
+          'Without Approve / fulfill orders, or without permission to make changes in the order\'s warehouse, an order shows its proof files but no Add or remove controls. A manager or admin without that permission loses them; staff who have it gain them. If you may not make changes in an event\'s warehouse, a change is refused with "You can\'t change this event. Ask a manager." and a removal with "Event not found".',
+        whatToDo:
+          'To get a control back, ask a workspace admin to give you Approve / fulfill orders or Manage schedule, or access to the warehouse.',
+        audience: { roles: ['admin', 'manager'] },
       },
     ],
   },

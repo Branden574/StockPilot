@@ -1,4 +1,4 @@
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { ArrowLeft, RefreshCw } from 'lucide-react-native';
 import * as React from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
@@ -11,7 +11,18 @@ import { GlassNavSpacer } from '@/components/ui/glass/screens/po';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { IconChip } from '@/components/ui/row';
 import { Body, Eyebrow } from '@/components/ui/text';
+import { api } from '@/lib/api';
 import { useTheme } from '@/lib/use-theme';
+import {
+  connectedSubdomain,
+  zendeskAgentUri,
+  zendeskLoadDecision,
+  type ZendeskConnectionRead,
+} from '@/lib/zendesk-view';
+
+interface ConnectionResponse extends ZendeskConnectionRead {
+  canManage?: boolean;
+}
 
 /**
  * Full-screen embedded Zendesk agent UI.
@@ -52,26 +63,68 @@ export default function ZendeskWebScreen() {
   // third-party Zendesk page under it is unchanged in every appearance.
   const lg = useGlass();
   const router = useRouter();
-  const { subdomain } = useLocalSearchParams<{ subdomain: string }>();
-
   const [loading, setLoading] = React.useState(true);
   const [hasError, setHasError] = React.useState(false);
   const [reloadKey, setReloadKey] = React.useState(0);
+  // The account comes from the server, never from the link that opened this
+  // screen: whatever the link names is ignored. Until the read answers there
+  // is no address; a read that failed shows the load error with Retry (the
+  // connection may well be there), and the "no subdomain set" message is for
+  // an answered read with no active connection.
+  const [subdomain, setSubdomain] = React.useState<string | null>(null);
+  const [connectionState, setConnectionState] = React.useState<'loading' | 'failed' | 'answered'>(
+    'loading',
+  );
+  const [readKey, setReadKey] = React.useState(0);
 
-  // Re-validate the subdomain param against the same DNS-label guard the server
-  // enforces on write — the value is interpolated into the WebView host, so a
-  // deep-link like ?subdomain=evil must not retarget it off zendesk.com. An
-  // invalid value falls through to the "no subdomain set" guard message below.
-  const trimmed = subdomain?.trim() ?? '';
-  const uri = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(trimmed)
-    ? `https://${trimmed}.zendesk.com/agent`
-    : null;
+  React.useEffect(() => {
+    let live = true;
+    api<ConnectionResponse>('/api/v1/zendesk/connection')
+      .then((res) => {
+        if (!live) return;
+        setSubdomain(connectedSubdomain(res));
+        setConnectionState('answered');
+      })
+      .catch(() => {
+        if (live) setConnectionState('failed');
+      });
+    return () => {
+      live = false;
+    };
+  }, [readKey]);
+
+  const uri = zendeskAgentUri(subdomain);
 
   function handleRetry() {
+    if (connectionState === 'failed') {
+      setConnectionState('loading');
+      setReadKey((k) => k + 1);
+      return;
+    }
     setHasError(false);
     setLoading(true);
     setReloadKey((k) => k + 1);
   }
+
+  const errorView = (
+    <View style={[styles.center, { backgroundColor: c.paper }]}>
+      <Body muted size={14} style={styles.errorText} accessibilityRole="alert">
+        Couldn&apos;t load Zendesk. Check your connection and try again.
+      </Body>
+      <View style={{ marginTop: 16, alignSelf: 'center' }}>
+        {/* The icon in the button's own leading slot: inside the label
+            it sat in a Text, where a View does not belong. */}
+        <Button
+          variant="outline"
+          size="sm"
+          onPress={handleRetry}
+          leading={<RefreshCw size={14} color={c.ink} />}
+        >
+          Retry
+        </Button>
+      </View>
+    </View>
+  );
 
   return (
     <View style={[styles.root, { backgroundColor: c.paper }]}>
@@ -89,7 +142,13 @@ export default function ZendeskWebScreen() {
       </SafeAreaView>
 
       {/* No subdomain guard */}
-      {!uri ? (
+      {connectionState === 'loading' ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={c.ink} />
+        </View>
+      ) : connectionState === 'failed' ? (
+        errorView
+      ) : !uri ? (
         <View style={styles.center}>
           <Body muted size={14} style={styles.noSubdomainText}>
             No Zendesk subdomain set — set it on the web app first.
@@ -106,23 +165,7 @@ export default function ZendeskWebScreen() {
 
           {/* Error state */}
           {hasError ? (
-            <View style={[styles.center, { backgroundColor: c.paper }]}>
-              <Body muted size={14} style={styles.errorText} accessibilityRole="alert">
-                Couldn&apos;t load Zendesk. Check your connection and try again.
-              </Body>
-              <View style={{ marginTop: 16, alignSelf: 'center' }}>
-                {/* The icon in the button's own leading slot: inside the label
-                    it sat in a Text, where a View does not belong. */}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onPress={handleRetry}
-                  leading={<RefreshCw size={14} color={c.ink} />}
-                >
-                  Retry
-                </Button>
-              </View>
-            </View>
+            errorView
           ) : (
             <WebViewBoundary
               fallback={
@@ -155,6 +198,8 @@ export default function ZendeskWebScreen() {
                 sharedCookiesEnabled
                 thirdPartyCookiesEnabled
                 incognito={false}
+                // Plain http and unknown schemes do not load (zendesk-view.ts).
+                onShouldStartLoadWithRequest={(req) => zendeskLoadDecision(req) === 'allow'}
                 // UX
                 allowsBackForwardNavigationGestures
                 onLoadStart={() => {

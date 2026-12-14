@@ -609,6 +609,8 @@ const SUPABASE_BASE_URL_FILES = [
   'server/lib/org-logo-object.ts',
   'server/lib/sign-page-session.ts',
   'server/security/auth-logs.ts',
+  // Re-pinned by the gate canary: sends the signed-out request /api/health sends and reads the X-SP-Gate header of its answer.
+  'server/security/gate-canary.ts',
   'server/security/passkey-auth.ts',
   'server/security/passkey-maintenance.ts',
   // The known-malware scan (stage 6e-2): compares a signed link storage-js

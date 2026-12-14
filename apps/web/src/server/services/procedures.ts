@@ -237,7 +237,7 @@ export class ProceduresService {
     if (thumbByProc.size > 0) {
       const videosSvc = new ProcedureVideosService(this.ctx);
       thumbUrlByPath = await videosSvc.signedUrls(
-        [...thumbByProc.values()].map((t) => t.path),
+        [...thumbByProc.entries()].map(([procedureId, t]) => ({ procedureId, path: t.path })),
       );
     }
 

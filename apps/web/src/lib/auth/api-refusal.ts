@@ -15,7 +15,10 @@
  *     rate-limited, or it timed out). The route answers a retryable 503 instead
  *     of its 401: a 401 tells a phone its session is no longer accepted, which
  *     is not what happened, and a short outage of the auth server would make
- *     every active phone act on it at once.
+ *     every active phone act on it at once. The same mark for a route that
+ *     answers before the authenticator code (allowStepUpPending) when a
+ *     session that owes the code got no answer from get_request_context: the
+ *     request context could not be built, and no separate reads are made.
  *   - `organization_changed`: the call came from a dashboard page drawn for
  *     another organization than the one it resolved to
  *     (lib/page-organization/header.ts). The route answers one 409 with the
