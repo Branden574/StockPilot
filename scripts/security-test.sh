@@ -2387,6 +2387,15 @@ PGTAP_TESTS=(
   # recorded statements and kills its mutation controls. The lock footprint is
   # scripts/db-concurrency/0625_migration_lock_footprint.sh.
   supabase/tests/0625_two_upload_rules_ask_the_feature_permission.test.sql
+
+  # The list of members with no verified authenticator (0628):
+  # members_without_authenticator(organization) answers an admin who holds
+  # members:invite, past the security events check, with the accepted, enabled,
+  # non-seat members who have no verified factor and whether the setting asks
+  # their role for one; everyone else, anon and the service role are refused;
+  # grants, definer, search path, the migration's own preflight and post-check
+  # replayed, and mutation controls.
+  supabase/tests/0628_members_without_authenticator_list.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
