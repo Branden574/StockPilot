@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { clientIpFromRequest } from '@/lib/client-ip';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { secretsEqual } from '@/lib/secrets-equal';
 import { sha256Hex } from '@/lib/token-hash';
 import { resolveTrackToken } from '@/server/lib/order-secrets';
 import { getPublicDriverLocation } from '@/server/services/delivery-tracking';
@@ -74,7 +75,7 @@ export async function GET(
   // order already placed through it (see the status read's note).
   const tokenHash = sha256Hex(token);
   const trackToken = await resolveTrackToken(admin, id);
-  let authorized = trackToken !== null && token === trackToken;
+  let authorized = trackToken !== null && secretsEqual(token, trackToken);
   if (!authorized) {
     const { data: orgMatch } = await admin
       .from('organizations')

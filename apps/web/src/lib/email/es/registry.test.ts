@@ -354,6 +354,14 @@ const EXPECTED: Expected[] = [
     badge: 'Delete account',
   },
   {
+    id: 'invite-signup-code',
+    subject: 'Your StockPilot sign-up code',
+    preheader:
+      'Enter this code to create your account. It works for 10 minutes. If you did not ask to join, ignore this email.',
+    preheaderParams: { codeExpiry: '10 minutes' },
+    badge: 'Sign-up code',
+  },
+  {
     id: 'passkey-added',
     subject: 'A passkey was added to your StockPilot account',
     preheader:
@@ -403,16 +411,16 @@ const EXPECTED: Expected[] = [
 ];
 
 describe('es registry — shape', () => {
-  it('carries every row of ES.EMAILS (41 — 29 design-package rows + Maintenance Resolved 2026-08-06 + the 3 email-change rows 2026-08-25 + Return Update 2026-10-05 + Account Deletion Code 2026-11-15 + the 2 sign-in alert answers 2026-11-21 + the passkey emails)', () => {
+  it('carries every row of ES.EMAILS (42 — 29 design-package rows + Maintenance Resolved 2026-08-06 + the 3 email-change rows 2026-08-25 + Return Update 2026-10-05 + Account Deletion Code 2026-11-15 + the 2 sign-in alert answers 2026-11-21 + the passkey emails + Invite Sign-up Code 2026-12-14)', () => {
     // + the recovery code email (stage 5 of the passkeys, 2026-11-21).
-    expect(ES_EMAILS).toHaveLength(41);
-    expect(EXPECTED).toHaveLength(41);
-    expect(new Set(ES_EMAILS.map((e) => e.id)).size).toBe(41);
+    expect(ES_EMAILS).toHaveLength(42);
+    expect(EXPECTED).toHaveLength(42);
+    expect(new Set(ES_EMAILS.map((e) => e.id)).size).toBe(42);
   });
 
-  it('splits into 37 live + 2 latent + 2 concept', () => {
+  it('splits into 38 live + 2 latent + 2 concept', () => {
     const by = (st: string) => ES_EMAILS.filter((e) => e.status === st).length;
-    expect(by('live')).toBe(37);
+    expect(by('live')).toBe(38);
     expect(by('latent')).toBe(2);
     expect(by('concept')).toBe(2);
   });
@@ -422,8 +430,8 @@ describe('es registry — shape', () => {
     // 2 design-package rows + 3 email-change rows (2026-08-25) + the
     // account deletion code (2026-11-15) + the member's "every session
     // ended" and the admins' "reported a sign-in" (2026-11-21) + the passkey
-    // emails.
-    expect(by('security')).toBe(12);
+    // emails + the invite sign-up code (2026-12-14).
+    expect(by('security')).toBe(13);
     expect(by('invites')).toBe(4);
     expect(by('orders')).toBe(9);
     // 4 design-package rows + Return Update (returns RX-1, 2026-10-05).
@@ -508,6 +516,7 @@ describe('es registry — shape', () => {
       'support-received',
       'support-resolved',
       'account-delete-code',
+      'invite-signup-code',
       'signin-signed-out',
       'signin-reported',
       'passkey-added',

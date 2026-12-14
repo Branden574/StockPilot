@@ -1,3 +1,4 @@
+// Re-pinned by feat/authenticator-code-prompt-on-database-refusals: an allowlisted route's session that owes its code gets no context (the 503 context_unavailable) when get_request_context gives no answer.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -44,6 +45,7 @@ import { assertPermission, ServiceError, type ServiceContext } from '@/server/se
 import { verifiedSessionAuth } from '@/test/verified-session-stub';
 
 import { withApiContext } from './api-context';
+import { apiRefusalOf } from './api-refusal';
 
 const USER_ID = '99999999-9999-9999-9999-999999999999';
 const ORG_ID = '88888888-8888-8888-8888-888888888888';
@@ -147,11 +149,10 @@ describe('withApiContext BEARER — enrolled-TOTP enforcement (HI-6)', () => {
 
   it('ENROLLED + AAL1 token on the reviewed AAL1 allowlist -> required=true, satisfied=false', async () => {
     state.factors = [{ status: 'verified' }];
-    const ctx = await withApiContext(bearerRequest('aal1'), { allowStepUpPending: true });
-    expect(ctx).not.toBeNull();
-    expect(ctx?.mfaRequired).toBe(true);
-    expect(ctx?.mfaSatisfied).toBe(false);
-    expect(ctx?.mfaEnrolled).toBe(true);
+    const req = bearerRequest('aal1');
+    const ctx = await withApiContext(req, { allowStepUpPending: true });
+    expect(ctx).toBeNull();
+    expect(apiRefusalOf(req)).toBe('auth_unavailable');
   });
 
   it('ENROLLED under optional policy + AAL2 token -> required=true, satisfied=true (no block)', async () => {
@@ -232,11 +233,10 @@ describe('withApiContext COOKIE — enrolled-TOTP enforcement (HI-6)', () => {
   it('ENROLLED + AAL1 session on the reviewed AAL1 allowlist -> required=true, satisfied=false', async () => {
     state.factors = [{ status: 'verified' }];
     state.cookieAal = 'aal1';
-    const ctx = await withApiContext(cookieRequest(), { allowStepUpPending: true });
-    expect(ctx).not.toBeNull();
-    expect(ctx?.mfaRequired).toBe(true);
-    expect(ctx?.mfaSatisfied).toBe(false);
-    expect(ctx?.mfaEnrolled).toBe(true);
+    const req = cookieRequest();
+    const ctx = await withApiContext(req, { allowStepUpPending: true });
+    expect(ctx).toBeNull();
+    expect(apiRefusalOf(req)).toBe('auth_unavailable');
   });
 
   it('ENROLLED under optional policy + AAL2 session -> required=true, satisfied=true (no block)', async () => {

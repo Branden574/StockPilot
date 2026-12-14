@@ -105,3 +105,28 @@ describe('rental actions never return a raw error message', () => {
     await expect(markRentalReturnedAction({ id: RENTAL_ID })).rejects.toBe(redirectError);
   });
 });
+
+describe('rental actions: the authenticator-code refusal', () => {
+  it('keeps details.reason aal2_required so the prompt for the code opens', async () => {
+    svcMethods.create.mockRejectedValueOnce(
+      new ServiceError('forbidden', 'Re-authenticate with MFA before performing this action.', {
+        reason: 'aal2_required',
+      }),
+    );
+    const result = await createRentalAction(createInput);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toEqual({
+        code: 'forbidden',
+        message: 'Re-authenticate with MFA before performing this action.',
+        details: { reason: 'aal2_required' },
+      });
+    }
+  });
+
+  it('a plain forbidden carries no details', async () => {
+    svcMethods.create.mockRejectedValueOnce(new ServiceError('forbidden', 'nope'));
+    const result = await createRentalAction(createInput);
+    if (!result.ok) expect(result.error).toEqual({ code: 'forbidden', message: 'nope' });
+  });
+});
