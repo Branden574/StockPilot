@@ -108,6 +108,7 @@ import {
   type ServiceContext,
   permissionRefusal,
 } from './context';
+import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
 import { defer } from './lib/defer';
 import {
@@ -3327,6 +3328,9 @@ export class OrderRequestsService {
       p_id: id,
     });
     if (error) {
+      // A session that owes its authenticator code: the step-up refusal.
+      const owesCode = aal2DatabaseRefusal(error);
+      if (owesCode) throw owesCode;
       const msg = error.message ?? '';
       if (msg.includes('order_request_not_found'))
         throw new ServiceError('not_found', 'Order request not found');
@@ -3865,6 +3869,9 @@ export class OrderRequestsService {
     await this.requireWarehouseAccess(id, 'write');
     const { data, error } = await this.ctx.supabase.rpc('approve_partial', { p_id: id });
     if (error) {
+      // A session that owes its authenticator code: the step-up refusal.
+      const owesCode = aal2DatabaseRefusal(error);
+      if (owesCode) throw owesCode;
       const msg = error.message ?? '';
       if (msg.includes('order_request_not_found'))
         throw new ServiceError('not_found', 'Order request not found');
@@ -4093,6 +4100,9 @@ export class OrderRequestsService {
             p_order_id: id,
           });
     if (error) {
+      // A session that owes its authenticator code: the step-up refusal.
+      const owesCode = aal2DatabaseRefusal(error);
+      if (owesCode) throw owesCode;
       const msg = error.message ?? '';
       // 0495's refusals: the code is our RAISE text, compared, never answered.
       const rackCode = PICK_RACK_REFUSAL_CODES.find((c) => c === msg) ?? null;

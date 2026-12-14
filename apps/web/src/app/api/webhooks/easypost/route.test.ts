@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { reportError } from '@/lib/error-reporter';
 import { makeSupabaseStub } from '@/test/supabase-mock';
 
 // Vault read of the per-connection webhook secret. Stubbed so the test never
@@ -167,6 +168,7 @@ describe('POST /api/webhooks/easypost', () => {
   it('returns 200 no-op when no shipment matches (no secret resolved, no update)', async () => {
     const stub = wireMatchedAdmin({
       'carrier_shipments.select.maybeSingle': { data: null, error: null },
+      'carrier_shipments.select': { data: [], error: null },
     });
     const rawBody = JSON.stringify(trackerEvent('in_transit'));
     const res = await POST(buildRequest(rawBody, sign(rawBody)));
@@ -246,9 +248,9 @@ describe('POST /api/webhooks/easypost', () => {
   it('matches by tracking_code when no shipment_id is present', async () => {
     const stub = makeSupabaseStub({
       // First lookup (by easypost_shipment_id) is skipped because there's no
-      // shipment_id; the tracking_code lookup returns the row.
-      'carrier_shipments.select.maybeSingle': {
-        data: { id: 'cs-2', organization_id: 'org-1', connection_id: 'conn-1' },
+      // shipment_id; the tracking_code lookup returns the one row.
+      'carrier_shipments.select': {
+        data: [{ id: 'cs-2', organization_id: 'org-1', connection_id: 'conn-1' }],
         error: null,
       },
       'org_connections.select.maybeSingle': { data: { secret_id: 'secret-1' }, error: null },
@@ -269,5 +271,49 @@ describe('POST /api/webhooks/easypost', () => {
       unknown
     >;
     expect(updatePayload.status).toBe('in_transit');
+  });
+
+  it('takes no action when two shipments hold the tracking code: the no-match answer, one warning, no secret read, no update', async () => {
+    const stub = makeSupabaseStub({
+      'carrier_shipments.select': {
+        data: [
+          { id: 'cs-a', organization_id: 'org-1', connection_id: 'conn-1' },
+          { id: 'cs-b', organization_id: 'org-2', connection_id: 'conn-2' },
+        ],
+        error: null,
+      },
+      'org_connections.select.maybeSingle': { data: { secret_id: 'secret-1' }, error: null },
+      'carrier_shipments.update': { data: null, error: null },
+    });
+    adminHolder.client = stub.client;
+
+    const rawBody = JSON.stringify(trackerEvent('delivered', { shipment_id: undefined }));
+    const res = await POST(buildRequest(rawBody, sign(rawBody)));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true, ignored: 'no_shipment_match' });
+    expect(getSecretSpy).not.toHaveBeenCalled();
+    expect(stub.chains.has('carrier_shipments.update')).toBe(false);
+    expect(stub.chains.has('org_connections.select.maybeSingle')).toBe(false);
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'api.webhooks.easypost.ambiguous', level: 'warning' }),
+    );
+    expect(JSON.stringify(vi.mocked(reportError).mock.calls)).not.toContain(TRACKING_CODE);
+  });
+
+  it('a tracking-code lookup that fails is still the lookup-failed 500, with no update', async () => {
+    const stub = makeSupabaseStub({
+      'carrier_shipments.select': { data: null, error: { message: 'down' } },
+      'carrier_shipments.update': { data: null, error: null },
+    });
+    adminHolder.client = stub.client;
+
+    const rawBody = JSON.stringify(trackerEvent('delivered', { shipment_id: undefined }));
+    const res = await POST(buildRequest(rawBody, sign(rawBody)));
+
+    expect(res.status).toBe(500);
+    expect(stub.chains.has('carrier_shipments.update')).toBe(false);
   });
 });

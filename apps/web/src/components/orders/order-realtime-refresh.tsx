@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 
+import { askIfCodeOwed } from '@/lib/auth/code-owed-browser';
 import { createClient } from '@/lib/supabase/client';
 import { ensureRealtimeAuth } from '@/lib/supabase/realtime-auth';
 
@@ -109,7 +110,11 @@ export function OrderRealtimeRefresh({ orderId }: Props) {
           },
           () => requestRefresh(),
         );
-        channel.subscribe();
+        channel.subscribe((status, err) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            askIfCodeOwed(err, () => router.refresh());
+          }
+        });
       } catch {
         /* realtime unavailable — manual refresh still works */
       }
@@ -129,7 +134,7 @@ export function OrderRealtimeRefresh({ orderId }: Props) {
         pendingRef.current = null;
       }
     };
-  }, [orderId, requestRefresh]);
+  }, [orderId, requestRefresh, router]);
 
   return null;
 }

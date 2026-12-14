@@ -9,6 +9,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,6 +28,8 @@ import { IconChip } from '@/components/ui/row';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { emailChangeExpired } from '@/lib/email-change-expired';
 import { supabase } from '@/lib/supabase';
 import { invalidateProfile } from '@/lib/use-profile';
 import { useTheme } from '@/lib/use-theme';
@@ -95,6 +98,8 @@ function relativeTime(iso: string, now: number): string {
 
 export default function ChangeEmailScreen() {
   const { c } = useTheme();
+  // At the largest text sizes the status pill sits under the address.
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
   // Liquid Glass (inferred: DS-Components fields in an iOS grouped list): the
   // scene, the glass nav and large title, each part as a grouped card with
   // the boards' 12/600 label; every field, button and message stays.
@@ -223,7 +228,7 @@ export default function ChangeEmailScreen() {
   };
 
   const pending = status?.pendingEmail ?? null;
-  const expired = status?.expiresAt ? now > new Date(status.expiresAt).getTime() : false;
+  const expired = emailChangeExpired(status, now);
 
   return (
     <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
@@ -291,8 +296,8 @@ export default function ChangeEmailScreen() {
               >
                 SIGN-IN EMAIL
               </Mono>
-              <View style={styles.row}>
-                <Body size={16} style={{ flexShrink: 1 }}>
+              <View style={stacked ? styles.rowStacked : styles.row}>
+                <Body size={16} style={!stacked ? { flexShrink: 1 } : undefined}>
                   {status.email}
                 </Body>
                 <Pill status="ok">{pending ? 'CURRENT' : 'VERIFIED'}</Pill>
@@ -314,8 +319,8 @@ export default function ChangeEmailScreen() {
               >
                 PENDING CHANGE
               </Mono>
-              <View style={styles.row}>
-                <Body size={16} style={{ flexShrink: 1 }}>
+              <View style={stacked ? styles.rowStacked : styles.row}>
+                <Body size={16} style={!stacked ? { flexShrink: 1 } : undefined}>
                   {pending}
                 </Body>
                 <Pill status={expired ? 'crit' : 'warn'}>{expired ? 'EXPIRED' : 'PENDING'}</Pill>
@@ -452,6 +457,7 @@ const styles = StyleSheet.create({
   },
   head: { paddingHorizontal: 20, paddingTop: 15, paddingBottom: 18 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  rowStacked: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 },
   // A real 44pt frame around the 18pt eye (not hitSlop), its right margin
   // giving back the frame's extra width so the eye sits where it did.
   eye: {

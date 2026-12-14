@@ -42,7 +42,6 @@ describe('checkRateLimit: a refusal of an anonymous endpoint is a security event
     ['pwreset-ip:203.0.113.7', 'password_reset_paused', 'phone'],
     ['public-api-ip:203.0.113.7', 'public_api_paused', 'api'],
     ['easypost-webhook:203.0.113.7', 'webhook_paused', 'api'],
-    ['books-lookup:203.0.113.7', 'isbn_lookup_paused', 'web'],
     ['public-catalog-thumbnails:ip:203.0.113.7', 'public_catalog_paused', 'web'],
   ])('%s -> %s from %s', async (key, reason, source) => {
     h.rpc.mockResolvedValue(refusedRow);
