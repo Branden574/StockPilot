@@ -13,6 +13,7 @@ import { RELEASES } from './registry';
  * created 2026-12-14T13:44:56.742Z) reached phones, and the Liquid Glass placeholder takes the same minute.
  * The sentences the entries quote are read from the phone code that shows them.
  */
+const NEWEST = 'authenticator-code-asked-before-any-organization-data-2026-12';
 const ID = 'phone-sign-in-notice-help-desk-view-and-export-files-2026-12';
 const PREVIOUS = 'joining-from-an-invitation-confirms-an-emailed-code-2026-12';
 const SIGN_IN = 'phone-sign-in-says-you-were-signed-out-and-wrong-code-wording';
@@ -28,18 +29,21 @@ const texts = () => [
   ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
 ];
 
+// Re-pinned by web/whats-new-gate-release (2026-12-14; was: this release at RELEASES[1], the Liquid Glass placeholder at this release's own minute 2026-12-14T13:45:00Z, this release the newest unread notice and first in the fingerprint): the published release authenticator-code-asked-before-any-organization-data-2026-12 is added at RELEASES[1], so this release is at RELEASES[2], the placeholder takes 2026-12-15T06:00:00Z, and the newest unread notice and the fingerprint start with the new release. Nothing is loosened.
 describe('the phone release of docs/whats-new-phone-1214: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the invitation sign-up code release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(ID);
-    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(RELEASES[1]!.id).toBe(NEWEST);
+    expect(RELEASES[2]!.id).toBe(ID);
+    expect(RELEASES[3]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T13:45:00Z');
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
-    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(RELEASES[1]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -50,11 +54,11 @@ describe('the phone release of docs/whats-new-phone-1214: where it sits', () => 
     for (const viewer of [nobody, helpDesk]) {
       expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
       const list = buildReleaseList(RELEASES, viewer, [], null);
-      expect(list.releases[0]!.id).toBe(ID);
-      expect(list.latestUnread?.id).toBe(ID);
+      expect(list.releases[1]!.id).toBe(ID);
+      expect(list.latestUnread?.id).toBe(NEWEST);
     }
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`${NEWEST}@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
   });
 });
 
