@@ -74,6 +74,14 @@ begin
   end loop;
 end $$;
 
+-- Re-pinned by 0619: the three portal write rules are put back to their text before 0619 inside the undone blocks that read the pins.
+create function pg_temp.s150_back() returns void language plpgsql as $$
+begin
+  alter policy customers_write on public.customers using ((select public.has_org_role(customers.organization_id, 'manager')) or (select public.has_permission(customers.organization_id, 'customers:manage'))) with check ((select public.has_org_role(customers.organization_id, 'manager')) or (select public.has_permission(customers.organization_id, 'customers:manage')));
+  alter policy price_list_items_write on public.price_list_items using (exists (select 1 from public.price_lists pl where pl.id = price_list_items.price_list_id and ((select public.has_org_role(pl.organization_id, 'manager')) or (select public.has_permission(pl.organization_id, 'customers:manage'))))) with check (exists (select 1 from public.price_lists pl where pl.id = price_list_items.price_list_id and ((select public.has_org_role(pl.organization_id, 'manager')) or (select public.has_permission(pl.organization_id, 'customers:manage')))));
+  alter policy customer_catalog_write on public.customer_catalog using (exists (select 1 from public.customers cu where cu.id = customer_catalog.customer_id and ((select public.has_org_role(cu.organization_id, 'manager')) or (select public.has_permission(cu.organization_id, 'customers:manage'))))) with check (exists (select 1 from public.customers cu where cu.id = customer_catalog.customer_id and ((select public.has_org_role(cu.organization_id, 'manager')) or (select public.has_permission(cu.organization_id, 'customers:manage')))));
+end $$;
+
 -- The tables whose rules do not match the pins ('post': the pins with aal2_gate,
 -- 'pre': the pins before it), after p_prep, ALWAYS undone; '' when none.
 create function pg_temp.pins(p_which text, p_prep text default null) returns text language plpgsql as $$
@@ -81,6 +89,7 @@ declare v text;
 begin
   begin
     if p_prep is not null then execute p_prep; end if;
+    perform pg_temp.s150_back();
     perform set_config('search_path', 'public, extensions', true);
     select coalesce(string_agg(w.tbl, ', ' order by w.tbl), '') into v
       from (values
@@ -205,6 +214,7 @@ begin
   end if;
   begin
     if p_prep is not null then execute p_prep; end if;
+    perform pg_temp.s150_back();
     execute v_text;
     raise exception using errcode = 'XXG06', message = 'undo';
   exception when others then

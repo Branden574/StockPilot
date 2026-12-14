@@ -2325,6 +2325,16 @@ PGTAP_TESTS=(
   # The Data API's request gate, stage all (0616): GET and HEAD are refused
   # too, off the allowlist.
   supabase/tests/0616_data_api_request_gate_all_verbs.test.sql
+
+  # Customer-portal rows name rows of their own organization (0619): the
+  # write rules of customers, price_list_items and customer_catalog ask that
+  # the price list, or the item, a row names belongs to the row's own
+  # organization; the rule of customer_users and every grant are unchanged;
+  # rows that already name another organization stay readable and removable.
+  # The file replays the preflight, lock prelude and post-check from the
+  # recorded statements and kills its mutation controls. The lock footprint is
+  # scripts/db-concurrency/0619_migration_lock_footprint.sh.
+  supabase/tests/0619_portal_rows_reference_own_organization.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
