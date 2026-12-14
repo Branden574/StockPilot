@@ -14,7 +14,7 @@ import {
  * and only under this deployment's key.
  */
 
-const KEY = 'example-service-key-for-tests';
+const SIGNING_TEST_VALUE = 'example-signer-for-tests';
 const INVITE = '11111111-1111-4111-8111-111111111111';
 const OTHER_INVITE = '22222222-2222-4222-8222-222222222222';
 const EMAIL = 'person@example.test';
@@ -22,7 +22,7 @@ const NOW = new Date('2026-11-15T12:00:00Z');
 const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
 
 function signed(code = '042917') {
-  const s = signInviteSignupChallenge(KEY, { inviteId: INVITE, email: EMAIL, code, now: NOW });
+  const s = signInviteSignupChallenge(SIGNING_TEST_VALUE, { inviteId: INVITE, email: EMAIL, code, now: NOW });
   if (!s) throw new Error('not signed');
   return s;
 }
@@ -51,22 +51,22 @@ describe('signInviteSignupChallenge', () => {
       signInviteSignupChallenge('', { inviteId: INVITE, email: EMAIL, code: '123456', now: NOW }),
     ).toBeNull();
     expect(
-      signInviteSignupChallenge(KEY, { inviteId: 'user.1', email: EMAIL, code: '123456', now: NOW }),
+      signInviteSignupChallenge(SIGNING_TEST_VALUE, { inviteId: 'user.1', email: EMAIL, code: '123456', now: NOW }),
     ).toBeNull();
     expect(
-      signInviteSignupChallenge(KEY, { inviteId: INVITE, email: ' ', code: '123456', now: NOW }),
+      signInviteSignupChallenge(SIGNING_TEST_VALUE, { inviteId: INVITE, email: ' ', code: '123456', now: NOW }),
     ).toBeNull();
     expect(
-      signInviteSignupChallenge(KEY, { inviteId: INVITE, email: EMAIL, code: '12345', now: NOW }),
+      signInviteSignupChallenge(SIGNING_TEST_VALUE, { inviteId: INVITE, email: EMAIL, code: '12345', now: NOW }),
     ).toBeNull();
     expect(
-      signInviteSignupChallenge(KEY, { inviteId: INVITE, email: EMAIL, code: '12345a', now: NOW }),
+      signInviteSignupChallenge(SIGNING_TEST_VALUE, { inviteId: INVITE, email: EMAIL, code: '12345a', now: NOW }),
     ).toBeNull();
   });
 });
 
 describe('checkInviteSignupCode', () => {
-  const check = (over: Partial<Parameters<typeof checkInviteSignupCode>[1]> = {}, key = KEY) => {
+  const check = (over: Partial<Parameters<typeof checkInviteSignupCode>[1]> = {}, key = SIGNING_TEST_VALUE) => {
     const { challenge } = signed('042917');
     return checkInviteSignupCode(key, {
       challenge,
@@ -96,14 +96,14 @@ describe('checkInviteSignupCode', () => {
   });
 
   it("another invite's challenge with its own right code: invalid for this account", () => {
-    const other = signInviteSignupChallenge(KEY, {
+    const other = signInviteSignupChallenge(SIGNING_TEST_VALUE, {
       inviteId: OTHER_INVITE,
       email: 'other@example.test',
       code: '111111',
       now: NOW,
     })!;
     expect(
-      checkInviteSignupCode(KEY, {
+      checkInviteSignupCode(SIGNING_TEST_VALUE, {
         challenge: other.challenge,
         code: '111111',
         inviteId: INVITE,
@@ -156,7 +156,7 @@ describe('checkInviteSignupCode', () => {
   });
 
   it('a challenge signed for another purpose under the same key never checks out here', () => {
-    const other = signAccountDeleteChallenge(KEY, {
+    const other = signAccountDeleteChallenge(SIGNING_TEST_VALUE, {
       userId: INVITE,
       email: EMAIL,
       code: '042917',

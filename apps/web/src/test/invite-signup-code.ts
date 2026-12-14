@@ -6,10 +6,10 @@ import { signInviteSignupChallenge } from '@/lib/auth/invite-signup-code';
  * for one invite and address. A test computes the code with the pure module;
  * the action's check is never weakened for a test.
  */
-export const INVITE_CODE_TEST_KEY = 'example-service-key-for-tests';
+export const INVITE_CODE_TEST_SIGNER = 'example-service-key-for-tests';
 
 export function inviteCodeFor(inviteId: string, email: string): { code: string; challenge: string } {
-  const signed = signInviteSignupChallenge(INVITE_CODE_TEST_KEY, {
+  const signed = signInviteSignupChallenge(INVITE_CODE_TEST_SIGNER, {
     inviteId,
     email,
     code: '123456',

@@ -39,10 +39,11 @@ const LOST =
 const RELOAD =
   'StockPilot was updated since this page was opened, so nothing was changed. Reload the page, then try again.';
 const VALUE = 'Sample-Value9';
+const INVITE_REF = 'invite-ref-0001';
 
 /** Fills the details and presses the first button; the code step opens. */
 async function openCodeStep() {
-  render(<InviteSignupForm token="invite-ref-0001" email="new.member@example.test" />);
+  render(<InviteSignupForm token={INVITE_REF} email="new.member@example.test" />);
   fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value: VALUE } });
   fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: VALUE } });
   fireEvent.click(screen.getByRole('button', { name: 'Accept & create account' }));
@@ -97,7 +98,7 @@ describe('InviteSignupForm when the request gets no answer', () => {
     await press();
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('This invite has expired.'));
     expect(action).toHaveBeenCalledWith({
-      token: 'invite-ref-0001',
+      token: INVITE_REF,
       password: VALUE,
       fullName: undefined,
       code: '123456',
@@ -107,7 +108,7 @@ describe('InviteSignupForm when the request gets no answer', () => {
 
   it('a code request that gets no answer says so, opens no second step, and the button works again', async () => {
     sendCode.mockRejectedValue(new TypeError('Failed to fetch'));
-    render(<InviteSignupForm token="invite-ref-0001" email="new.member@example.test" />);
+    render(<InviteSignupForm token={INVITE_REF} email="new.member@example.test" />);
     fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value: VALUE } });
     fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: VALUE } });
     fireEvent.click(screen.getByRole('button', { name: 'Accept & create account' }));

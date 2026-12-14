@@ -39,15 +39,18 @@ const h = vi.hoisted(() => ({
   adminClient: null as unknown,
 }));
 
-vi.mock('@/lib/env', () => ({
-  env: {
-    NEXT_PUBLIC_APP_URL: 'https://app.example.com',
-    SUPABASE_SERVICE_ROLE_KEY: 'example-service-key-for-tests',
-    get STOCKPILOT_PLATFORM_ADMIN_EMAILS() {
-      return h.allowlist;
+vi.mock('@/lib/env', async () => {
+  const { INVITE_CODE_TEST_SIGNER } = await import('@/test/invite-signup-code');
+  return {
+    env: {
+      NEXT_PUBLIC_APP_URL: 'https://app.example.com',
+      SUPABASE_SERVICE_ROLE_KEY: INVITE_CODE_TEST_SIGNER,
+      get STOCKPILOT_PLATFORM_ADMIN_EMAILS() {
+        return h.allowlist;
+      },
     },
-  },
-}));
+  };
+});
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => h.adminClient),
 }));

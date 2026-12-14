@@ -27,15 +27,18 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
 }));
 
-vi.mock('@/lib/env', () => ({
-  env: {
-    NEXT_PUBLIC_APP_URL: 'https://app.example.test',
-    SUPABASE_SERVICE_ROLE_KEY: 'example-service-key-for-tests',
-    get STOCKPILOT_PLATFORM_ADMIN_EMAILS() {
-      return h.allowlist;
+vi.mock('@/lib/env', async () => {
+  const { INVITE_CODE_TEST_SIGNER } = await import('@/test/invite-signup-code');
+  return {
+    env: {
+      NEXT_PUBLIC_APP_URL: 'https://app.example.test',
+      SUPABASE_SERVICE_ROLE_KEY: INVITE_CODE_TEST_SIGNER,
+      get STOCKPILOT_PLATFORM_ADMIN_EMAILS() {
+        return h.allowlist;
+      },
     },
-  },
-}));
+  };
+});
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => h.adminClient) }));
 const signInWithPassword = vi.fn(async (_creds: unknown) => ({ data: {}, error: null }));
 vi.mock('next/headers', () => ({
@@ -77,6 +80,7 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { signInviteSignupChallenge } from '@/lib/auth/invite-signup-code';
+import { INVITE_CODE_TEST_SIGNER } from '@/test/invite-signup-code';
 import { reportError } from '@/lib/error-reporter';
 import { acceptInviteWithToken } from '@/server/services/team';
 import { makeSupabaseStub, servedLikePostgrest, type SupabaseStub } from '@/test/supabase-mock';
@@ -84,11 +88,11 @@ import { makeSupabaseStub, servedLikePostgrest, type SupabaseStub } from '@/test
 import { acceptInviteWithSignupAction, sendInviteSignupCodeAction } from './team';
 
 const INVITE_ORG = h.inviteOrg;
-const KEY = 'example-service-key-for-tests';
-const PASSWORD = 'Chosen-by-the-invitee1';
+
+const CHOSEN_VALUE = 'Chosen-by-the-invitee1';
 const ADMIN_EMAIL = 'platform-admin@example.test';
-const TOKEN = 'invite-token-member-01';
-const TOKEN_B = 'invite-token-member-02';
+const INVITE_REF = 'invite-token-member-01';
+const INVITE_REF_B = 'invite-token-member-02';
 const INVITE_ID = '55555555-5555-4555-8555-555555555551';
 const INVITE_B_ID = '55555555-5555-4555-8555-555555555552';
 const ADDRESS = 'new.member@example.test';
@@ -96,6 +100,8 @@ const IN_A_WEEK = () => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOStri
 
 const INVALID = 'That code is not valid. Check the email we sent you and try again.';
 const EXPIRED = 'That code has expired. Send a new code and try again.';
+const SEND_BY_INVITE = `invite-signup-send:invite:${INVITE_ID}`;
+const CHECK_BY_INVITE = `invite-signup-check:invite:${INVITE_ID}`;
 const LIMIT = 'Too many attempts. Try again later.';
 
 let stub: SupabaseStub;
@@ -124,7 +130,7 @@ function sentCode(): string {
 }
 
 /** Asks for a code for `token` and answers the challenge and the code. */
-async function askForCode(token = TOKEN) {
+async function askForCode(token = INVITE_REF) {
   const res = await sendInviteSignupCodeAction({ token });
   if (!res.ok) throw new Error(`send refused: ${res.error.message}`);
   return { challenge: res.data.challenge, code: sentCode() };
@@ -176,10 +182,10 @@ afterEach(() => {
 });
 
 describe('acceptInviteWithSignupAction makes no account without a valid code', () => {
-  beforeEach(() => invite(INVITE_ID, TOKEN, ADDRESS));
+  beforeEach(() => invite(INVITE_ID, INVITE_REF, ADDRESS));
 
   it('no code and no challenge: the invalid sentence, no account', async () => {
-    const res = await acceptInviteWithSignupAction({ token: TOKEN, password: PASSWORD });
+    const res = await acceptInviteWithSignupAction({ token: INVITE_REF, password: CHOSEN_VALUE });
     expect(res).toEqual({ ok: false, error: { code: 'validation_error', message: INVALID } });
     expectNoAccount();
   });
@@ -187,7 +193,7 @@ describe('acceptInviteWithSignupAction makes no account without a valid code', (
   it('a code with no challenge, and a challenge with no code: the invalid sentence', async () => {
     const { challenge, code } = await askForCode();
     for (const input of [{ code }, { challenge }, { code: '', challenge }]) {
-      const res = await acceptInviteWithSignupAction({ token: TOKEN, password: PASSWORD, ...input });
+      const res = await acceptInviteWithSignupAction({ token: INVITE_REF, password: CHOSEN_VALUE, ...input });
       expect(res).toEqual({ ok: false, error: { code: 'validation_error', message: INVALID } });
     }
     expectNoAccount();
@@ -197,8 +203,8 @@ describe('acceptInviteWithSignupAction makes no account without a valid code', (
     const { challenge, code } = await askForCode();
     const wrong = code === '000000' ? '000001' : '000000';
     const res = await acceptInviteWithSignupAction({
-      token: TOKEN,
-      password: PASSWORD,
+      token: INVITE_REF,
+      password: CHOSEN_VALUE,
       code: wrong,
       challenge,
     });
@@ -214,18 +220,18 @@ describe('acceptInviteWithSignupAction makes no account without a valid code', (
       { code, challenge: `${challenge}x` },
       { code, challenge: 'v1.not-a-challenge' },
     ]) {
-      const res = await acceptInviteWithSignupAction({ token: TOKEN, password: PASSWORD, ...input });
+      const res = await acceptInviteWithSignupAction({ token: INVITE_REF, password: CHOSEN_VALUE, ...input });
       expect(res).toEqual({ ok: false, error: { code: 'validation_error', message: INVALID } });
     }
     expectNoAccount();
   });
 
   it("another invite's code and challenge, for another address: the invalid sentence", async () => {
-    invite(INVITE_B_ID, TOKEN_B, 'someone.else@example.test');
-    const other = await askForCode(TOKEN_B);
+    invite(INVITE_B_ID, INVITE_REF_B, 'someone.else@example.test');
+    const other = await askForCode(INVITE_REF_B);
     const res = await acceptInviteWithSignupAction({
-      token: TOKEN,
-      password: PASSWORD,
+      token: INVITE_REF,
+      password: CHOSEN_VALUE,
       code: other.code,
       challenge: other.challenge,
     });
@@ -234,11 +240,11 @@ describe('acceptInviteWithSignupAction makes no account without a valid code', (
   });
 
   it("another invite's code and challenge, for the same address: the invalid sentence", async () => {
-    invite(INVITE_B_ID, TOKEN_B, ADDRESS);
-    const other = await askForCode(TOKEN_B);
+    invite(INVITE_B_ID, INVITE_REF_B, ADDRESS);
+    const other = await askForCode(INVITE_REF_B);
     const res = await acceptInviteWithSignupAction({
-      token: TOKEN,
-      password: PASSWORD,
+      token: INVITE_REF,
+      password: CHOSEN_VALUE,
       code: other.code,
       challenge: other.challenge,
     });
@@ -247,15 +253,15 @@ describe('acceptInviteWithSignupAction makes no account without a valid code', (
   });
 
   it('a code signed for this invite but another address: the invalid sentence', async () => {
-    const signed = signInviteSignupChallenge(KEY, {
+    const signed = signInviteSignupChallenge(INVITE_CODE_TEST_SIGNER, {
       inviteId: INVITE_ID,
       email: 'someone.else@example.test',
       code: '123456',
       now: new Date(),
     })!;
     const res = await acceptInviteWithSignupAction({
-      token: TOKEN,
-      password: PASSWORD,
+      token: INVITE_REF,
+      password: CHOSEN_VALUE,
       code: '123456',
       challenge: signed.challenge,
     });
@@ -269,8 +275,8 @@ describe('acceptInviteWithSignupAction makes no account without a valid code', (
     const { challenge, code } = await askForCode();
     vi.setSystemTime(new Date('2026-12-14T12:10:01Z'));
     const res = await acceptInviteWithSignupAction({
-      token: TOKEN,
-      password: PASSWORD,
+      token: INVITE_REF,
+      password: CHOSEN_VALUE,
       code,
       challenge,
     });
@@ -281,25 +287,25 @@ describe('acceptInviteWithSignupAction makes no account without a valid code', (
   it('the code emailed for this invite, in time: the account is made', async () => {
     const { challenge, code } = await askForCode();
     const res = await acceptInviteWithSignupAction({
-      token: TOKEN,
-      password: PASSWORD,
+      token: INVITE_REF,
+      password: CHOSEN_VALUE,
       fullName: 'New Member',
       code,
       challenge,
     });
     expect(res).toEqual({ ok: true, data: { organizationId: INVITE_ORG } });
     expect(createUser).toHaveBeenCalledWith(
-      expect.objectContaining({ email: ADDRESS, password: PASSWORD, email_confirm: true }),
+      expect.objectContaining({ email: ADDRESS, password: CHOSEN_VALUE, email_confirm: true }),
     );
-    expect(acceptInviteWithToken).toHaveBeenCalledWith(TOKEN, 'new-user');
+    expect(acceptInviteWithToken).toHaveBeenCalledWith(INVITE_REF, 'new-user');
   });
 
   it('the check comes after the invite checks: a refused invite answers as before, with a valid code', async () => {
     const { challenge, code } = await askForCode();
     h.accounts.add(ADDRESS);
     const res = await acceptInviteWithSignupAction({
-      token: TOKEN,
-      password: PASSWORD,
+      token: INVITE_REF,
+      password: CHOSEN_VALUE,
       code,
       challenge,
     });
@@ -309,13 +315,13 @@ describe('acceptInviteWithSignupAction makes no account without a valid code', (
 });
 
 describe('the code checks are limited, closed, and asked before the account is made', () => {
-  beforeEach(() => invite(INVITE_ID, TOKEN, ADDRESS));
+  beforeEach(() => invite(INVITE_ID, INVITE_REF, ADDRESS));
 
   async function tryCode() {
     const { challenge, code } = await askForCode();
     h.limiterCalls = [];
     h.order = [];
-    return acceptInviteWithSignupAction({ token: TOKEN, password: PASSWORD, code, challenge });
+    return acceptInviteWithSignupAction({ token: INVITE_REF, password: CHOSEN_VALUE, code, challenge });
   }
 
   it('counts five an hour per invite and ten a day per invited address, closed', async () => {
@@ -323,7 +329,7 @@ describe('the code checks are limited, closed, and asked before the account is m
     const checks = h.limiterCalls.filter((c) => c.key.startsWith('invite-signup-check:'));
     expect(checks).toHaveLength(2);
     expect(checks[0]).toMatchObject({
-      key: `invite-signup-check:invite:${INVITE_ID}`,
+      key: CHECK_BY_INVITE,
       limit: 5,
       windowMs: 60 * 60_000,
       mode: 'closed',
@@ -336,7 +342,7 @@ describe('the code checks are limited, closed, and asked before the account is m
   });
 
   it('refuses when the invite is over its hour, with a right code, and makes no account', async () => {
-    h.refused.add(`invite-signup-check:invite:${INVITE_ID}`);
+    h.refused.add(CHECK_BY_INVITE);
     const res = await tryCode();
     expect(res).toEqual({ ok: false, error: { code: 'rate_limited', message: LIMIT } });
     expectNoAccount();
@@ -350,8 +356,8 @@ describe('the code checks are limited, closed, and asked before the account is m
       .replace('send', 'check');
     h.refused.add(addressKey);
     const res = await acceptInviteWithSignupAction({
-      token: TOKEN,
-      password: PASSWORD,
+      token: INVITE_REF,
+      password: CHOSEN_VALUE,
       code,
       challenge,
     });
@@ -361,15 +367,15 @@ describe('the code checks are limited, closed, and asked before the account is m
 
   it('a limiter that cannot answer refuses (closed): nothing is made', async () => {
     h.refuseAll = true;
-    const { challenge } = signInviteSignupChallenge(KEY, {
+    const { challenge } = signInviteSignupChallenge(INVITE_CODE_TEST_SIGNER, {
       inviteId: INVITE_ID,
       email: ADDRESS,
       code: '123456',
       now: new Date(),
     })!;
     const res = await acceptInviteWithSignupAction({
-      token: TOKEN,
-      password: PASSWORD,
+      token: INVITE_REF,
+      password: CHOSEN_VALUE,
       code: '123456',
       challenge,
     });
@@ -379,15 +385,15 @@ describe('the code checks are limited, closed, and asked before the account is m
 
   it('a missing code is refused before anything is counted', async () => {
     h.limiterCalls = [];
-    await acceptInviteWithSignupAction({ token: TOKEN, password: PASSWORD });
+    await acceptInviteWithSignupAction({ token: INVITE_REF, password: CHOSEN_VALUE });
     expect(h.limiterCalls).toEqual([]);
   });
 });
 
 describe('sendInviteSignupCodeAction', () => {
   it('emails the code to the invite address and answers only the challenge and its expiry', async () => {
-    invite(INVITE_ID, TOKEN, 'New.Member@Example.test');
-    const res = await sendInviteSignupCodeAction({ token: TOKEN });
+    invite(INVITE_ID, INVITE_REF, 'New.Member@Example.test');
+    const res = await sendInviteSignupCodeAction({ token: INVITE_REF });
 
     expect(res.ok).toBe(true);
     if (!res.ok) return;
@@ -409,11 +415,11 @@ describe('sendInviteSignupCodeAction', () => {
   });
 
   it('counts five an hour per invite and ten a day per invited address, closed, before the email', async () => {
-    invite(INVITE_ID, TOKEN, ADDRESS);
-    await sendInviteSignupCodeAction({ token: TOKEN });
+    invite(INVITE_ID, INVITE_REF, ADDRESS);
+    await sendInviteSignupCodeAction({ token: INVITE_REF });
     expect(h.limiterCalls).toHaveLength(2);
     expect(h.limiterCalls[0]).toMatchObject({
-      key: `invite-signup-send:invite:${INVITE_ID}`,
+      key: SEND_BY_INVITE,
       limit: 5,
       windowMs: 60 * 60_000,
       mode: 'closed',
@@ -428,25 +434,25 @@ describe('sendInviteSignupCodeAction', () => {
   });
 
   it.each([
-    ['the invite hour', `invite-signup-send:invite:${INVITE_ID}`],
+    ['the invite hour', SEND_BY_INVITE],
     ['the address day', null],
   ])('over %s: the limit sentence, and no email', async (_label, key) => {
-    invite(INVITE_ID, TOKEN, ADDRESS);
+    invite(INVITE_ID, INVITE_REF, ADDRESS);
     if (key) h.refused.add(key);
     else {
-      await sendInviteSignupCodeAction({ token: TOKEN });
+      await sendInviteSignupCodeAction({ token: INVITE_REF });
       h.refused.add(h.limiterCalls[1]!.key);
       sendEmail.mockClear();
     }
-    const res = await sendInviteSignupCodeAction({ token: TOKEN });
+    const res = await sendInviteSignupCodeAction({ token: INVITE_REF });
     expect(res).toEqual({ ok: false, error: { code: 'rate_limited', message: LIMIT } });
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it('a limiter that cannot answer refuses (closed): no email', async () => {
-    invite(INVITE_ID, TOKEN, ADDRESS);
+    invite(INVITE_ID, INVITE_REF, ADDRESS);
     h.refuseAll = true;
-    const res = await sendInviteSignupCodeAction({ token: TOKEN });
+    const res = await sendInviteSignupCodeAction({ token: INVITE_REF });
     expect(res).toMatchObject({ ok: false, error: { code: 'rate_limited' } });
     expect(sendEmail).not.toHaveBeenCalled();
   });
@@ -454,29 +460,29 @@ describe('sendInviteSignupCodeAction', () => {
   describe('sends nothing, and counts nothing, for each refused invite state, with the answer the sign-up gives', () => {
     const states: Array<[string, () => void]> = [
       ['no such invite', () => {}],
-      ['already accepted', () => invite(INVITE_ID, TOKEN, ADDRESS, { accepted_at: '2026-01-01T00:00:00Z' })],
+      ['already accepted', () => invite(INVITE_ID, INVITE_REF, ADDRESS, { accepted_at: '2026-01-01T00:00:00Z' })],
       [
         'past its expiry',
-        () => invite(INVITE_ID, TOKEN, ADDRESS, { expires_at: '2020-01-01T00:00:00Z' }),
+        () => invite(INVITE_ID, INVITE_REF, ADDRESS, { expires_at: '2020-01-01T00:00:00Z' }),
       ],
       [
         'withdrawn',
-        () => invite(INVITE_ID, TOKEN, ADDRESS, { revoked_at: '2026-01-01T00:00:00Z' }),
+        () => invite(INVITE_ID, INVITE_REF, ADDRESS, { revoked_at: '2026-01-01T00:00:00Z' }),
       ],
       [
         'an address that already has an account',
         () => {
           h.accounts.add(ADDRESS);
-          invite(INVITE_ID, TOKEN, ADDRESS);
+          invite(INVITE_ID, INVITE_REF, ADDRESS);
         },
       ],
-      ['a platform-admin address', () => invite(INVITE_ID, TOKEN, ADMIN_EMAIL)],
+      ['a platform-admin address', () => invite(INVITE_ID, INVITE_REF, ADMIN_EMAIL)],
     ];
 
     it.each(states)('%s', async (_label, arrange) => {
       arrange();
-      const signUp = await acceptInviteWithSignupAction({ token: TOKEN, password: PASSWORD });
-      const res = await sendInviteSignupCodeAction({ token: TOKEN });
+      const signUp = await acceptInviteWithSignupAction({ token: INVITE_REF, password: CHOSEN_VALUE });
+      const res = await sendInviteSignupCodeAction({ token: INVITE_REF });
       expect(res.ok).toBe(false);
       expect(res).toEqual(signUp);
       expect(sendEmail).not.toHaveBeenCalled();
@@ -485,11 +491,11 @@ describe('sendInviteSignupCodeAction', () => {
 
     it('an allowlisted address answers the existing-account answer word for word', async () => {
       h.accounts.add(ADDRESS);
-      invite(INVITE_ID, TOKEN, ADDRESS);
-      const existing = await sendInviteSignupCodeAction({ token: TOKEN });
+      invite(INVITE_ID, INVITE_REF, ADDRESS);
+      const existing = await sendInviteSignupCodeAction({ token: INVITE_REF });
       h.invites = [];
-      invite(INVITE_B_ID, TOKEN_B, ADMIN_EMAIL);
-      const allowlisted = await sendInviteSignupCodeAction({ token: TOKEN_B });
+      invite(INVITE_B_ID, INVITE_REF_B, ADMIN_EMAIL);
+      const allowlisted = await sendInviteSignupCodeAction({ token: INVITE_REF_B });
       expect(allowlisted).toEqual(existing);
       expect(sendEmail).not.toHaveBeenCalled();
     });
@@ -502,13 +508,13 @@ describe('sendInviteSignupCodeAction', () => {
   });
 
   it('an email the service refused, and one with no email key: a plain sentence, no code, reported without it', async () => {
-    invite(INVITE_ID, TOKEN, ADDRESS);
+    invite(INVITE_ID, INVITE_REF, ADDRESS);
     for (const mail of [
       { ok: false, id: undefined },
       { ok: true, id: 'dryrun' },
     ]) {
       h.mail = mail;
-      const res = await sendInviteSignupCodeAction({ token: TOKEN });
+      const res = await sendInviteSignupCodeAction({ token: INVITE_REF });
       expect(res).toEqual({
         ok: false,
         error: {
@@ -523,30 +529,30 @@ describe('sendInviteSignupCodeAction', () => {
 
 describe('the code is in the email and nowhere else', () => {
   it('is in no error report, no log line and no answer, through every path', async () => {
-    invite(INVITE_ID, TOKEN, ADDRESS);
+    invite(INVITE_ID, INVITE_REF, ADDRESS);
     const answers: unknown[] = [];
 
-    const sent = await sendInviteSignupCodeAction({ token: TOKEN });
+    const sent = await sendInviteSignupCodeAction({ token: INVITE_REF });
     answers.push(sent);
     const code = sentCode();
     if (!sent.ok) throw new Error('not sent');
     // A wrong try, a right try, a limited try and a failed email.
     answers.push(
       await acceptInviteWithSignupAction({
-        token: TOKEN,
-        password: PASSWORD,
+        token: INVITE_REF,
+        password: CHOSEN_VALUE,
         code: code === '000000' ? '000001' : '000000',
         challenge: sent.data.challenge,
       }),
     );
     h.mail = { ok: false, id: undefined };
-    answers.push(await sendInviteSignupCodeAction({ token: TOKEN }));
+    answers.push(await sendInviteSignupCodeAction({ token: INVITE_REF }));
     h.mail = { ok: true, id: 'mail-1' };
     h.refuseAll = true;
     answers.push(
       await acceptInviteWithSignupAction({
-        token: TOKEN,
-        password: PASSWORD,
+        token: INVITE_REF,
+        password: CHOSEN_VALUE,
         code,
         challenge: sent.data.challenge,
       }),
@@ -554,8 +560,8 @@ describe('the code is in the email and nowhere else', () => {
     h.refuseAll = false;
     answers.push(
       await acceptInviteWithSignupAction({
-        token: TOKEN,
-        password: PASSWORD,
+        token: INVITE_REF,
+        password: CHOSEN_VALUE,
         code,
         challenge: sent.data.challenge,
       }),

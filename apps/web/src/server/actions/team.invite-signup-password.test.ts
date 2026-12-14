@@ -37,12 +37,15 @@ vi.mock('@/server/services/audit', () => ({ audit: vi.fn(async () => {}) }));
 vi.mock('@/lib/auth/password-reset-email', () => ({ sendPasswordResetEmail: vi.fn() }));
 vi.mock('@/lib/auth/verify-password', () => ({ verifyPasswordSideChannel: vi.fn() }));
 vi.mock('@/lib/auth/platform-admin', () => ({ isPlatformAdmin: vi.fn(() => false) }));
-vi.mock('@/lib/env', () => ({
-  env: {
-    SUPABASE_SERVICE_ROLE_KEY: 'example-service-key-for-tests',
-    NEXT_PUBLIC_APP_URL: 'https://app.example.test',
-  },
-}));
+vi.mock('@/lib/env', async () => {
+  const { INVITE_CODE_TEST_SIGNER } = await import('@/test/invite-signup-code');
+  return {
+    env: {
+      SUPABASE_SERVICE_ROLE_KEY: INVITE_CODE_TEST_SIGNER,
+      NEXT_PUBLIC_APP_URL: 'https://app.example.test',
+    },
+  };
+});
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ allowed: true, count: 1, resetAt: 0 })),
 }));

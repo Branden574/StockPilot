@@ -30,6 +30,7 @@ vi.mock('sonner', () => ({ toast: { success: h.success, error: h.error } }));
 import { InviteSignupForm } from './signup-form';
 
 // Made-up values under neutral names.
+const INVITE_REF = 'invite-ref-0001';
 const GOOD_VALUE = 'Sample-Value9';
 
 beforeEach(() => {
@@ -39,7 +40,7 @@ beforeEach(() => {
 });
 
 function fill(value: string, confirm = value) {
-  render(<InviteSignupForm token="invite-ref-0001" email="new.member@example.test" />);
+  render(<InviteSignupForm token={INVITE_REF} email="new.member@example.test" />);
   fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value } });
   fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: confirm } });
   fireEvent.click(screen.getByRole('button', { name: 'Accept & create account' }));
@@ -55,7 +56,7 @@ async function fillAndCode(value: string, code = '123456') {
 
 describe('InviteSignupForm password rule', () => {
   it('shows the shared rule under the field', () => {
-    render(<InviteSignupForm token="invite-ref-0001" email="new.member@example.test" />);
+    render(<InviteSignupForm token={INVITE_REF} email="new.member@example.test" />);
     expect(
       screen.getByText(
         'At least 8 characters. Include a lowercase letter. Include an uppercase letter. Include a number.',
@@ -84,7 +85,7 @@ describe('InviteSignupForm password rule', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
     await waitFor(() => expect(h.action).toHaveBeenCalledTimes(1));
     expect(h.action).toHaveBeenCalledWith({
-      token: 'invite-ref-0001',
+      token: INVITE_REF,
       password: GOOD_VALUE,
       fullName: undefined,
       code: '123456',
@@ -115,7 +116,7 @@ describe('InviteSignupForm code step', () => {
     fill(GOOD_VALUE);
     await screen.findByLabelText("6-digit code");
     expect(h.sendCode).toHaveBeenCalledTimes(1);
-    expect(h.sendCode).toHaveBeenCalledWith({ token: 'invite-ref-0001' });
+    expect(h.sendCode).toHaveBeenCalledWith({ token: INVITE_REF });
     expect(h.action).not.toHaveBeenCalled();
   });
 
@@ -227,7 +228,7 @@ describe('InviteSignupForm code step', () => {
   });
 
   it('Back returns to the details with the typed values kept, and sends nothing', async () => {
-    render(<InviteSignupForm token="invite-ref-0001" email="new.member@example.test" />);
+    render(<InviteSignupForm token={INVITE_REF} email="new.member@example.test" />);
     fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'New Member' } });
     fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value: GOOD_VALUE } });
     fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: GOOD_VALUE } });
