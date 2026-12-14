@@ -299,7 +299,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-14T04:19:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-invited-sign-up-code (2026-12-14; was: '2026-12-14T04:19:00Z'): the web release of the invitation sign-up code is
     // published at 2026-12-14T06:39:00Z, directly below this one, above the invitation limits release, so the placeholder is that same minute.
-    publishedAt: '2026-12-14T06:39:00Z',
+    // Moved again by docs/whats-new-phone-1214 (2026-12-14; was: '2026-12-14T06:39:00Z'): the phone release (sign-in notice, help desk view, export files) is
+    // published at 2026-12-14T13:45:00Z, directly below this one, above the invitation sign-up code release, so the placeholder is that same minute.
+    publishedAt: '2026-12-14T13:45:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -384,6 +386,62 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-14T13:45:00Z the phone update of branch mobile/followup-2026-12-c (head bb28b2d8c, six commits on e3e5557da, JS only), merged as the squash 1cfea57963b6d3d952cbf66827c2fdce225d8339 (#1167) and published for runtime 1.5.0 only (update group 36853b1d-f0f4-4308-b731-4928e031e89a, iOS update id 01a274cc-9ea6-7641-b8f9-ad48b29f97ac, created 2026-12-14T13:44:56.742Z, built from main 1cfea5796; runtime 1.4.0 was not published), so publishedAt is the first whole minute after it; the Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from (apps/mobile at bb28b2d8c, simulator walk in PHONE-LOOK.md):
+  // - sign-in notice (efc0c5ce8, S151): SESSION_ENDED_MESSAGE in src/lib/sign-in-notice.ts, kept by noteSessionEndedNotice() for a SIGNED_OUT the app did not ask for (auth-context.tsx); a sign-out the person chose clears it (signOutDeliberately); memory only, so a relaunch starts without it. The wrong code sentence is MFA_CODE_REFUSED in src/lib/sign-in-error-copy.ts, chosen by the error code mfa_verification_failed (codeCheckErrorMessage), and is the web's own sentence.
+  // - help desk view (777fe3ce1, 05415998f, c028ef76d, S153): app/zendesk/web.tsx takes the account from GET /api/v1/zendesk/connection (connectedSubdomain, zendesk-view.ts); a failed read shows the load error with Retry, an answered read with no active connection shows the not-set message; zendeskLoadDecision allows https and about:blank only. The word Zendesk is not allowed in release text (registry.test.ts FORBIDDEN), so the entry says help desk. Audience: people whose workspace has the Zendesk module on (the drawer screen reads modules.has('zendesk')).
+  // - export files (bcbf04722, bb28b2d8c, S154): src/lib/session-files-wipe.ts empties report-exports/ and Print/ in the cache folder; called from clearPhotoCaches (photo-cache-wipe.ts: sign-out), from the involuntary branch of onAuthStateChange (auth-context.tsx: server-side sign-out) and from the cache repair in loadWorkspace (use-workspace.ts).
+  {
+    id: 'phone-sign-in-notice-help-desk-view-and-export-files-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: the sign-in notice, the help desk view and report files',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the sign-in screen says when you were signed out without choosing to, a wrong authenticator code is worded as on the web, the in-app help desk view opens your workspace\'s own help desk account, and the last report export and scan print files are removed from the phone when you sign out.',
+    publishedAt: '2026-12-14T13:45:00Z',
+    entries: [
+      {
+        id: 'phone-sign-in-says-you-were-signed-out-and-wrong-code-wording',
+        category: 'improved',
+        area: 'Sign-in',
+        title: 'On the phone, the sign-in screen says when you were signed out',
+        whatChanged:
+          'In the phone app, when you are signed out on this phone without choosing to, for example when your session is ended from another device, the sign-in screen says "You were signed out on this device. Sign in again to continue." When you enter a wrong code on the screen that asks for your authenticator code, it says "That code is not valid. Check your authenticator app and try again."',
+        whyItMatters:
+          'You can see why you are on the sign-in screen, and a wrong code is worded the same way as on the web.',
+        howItAffectsYou:
+          'The sentence goes away when you sign in. Signing out yourself shows no sentence, and neither does closing the app and opening it again.',
+        whatToDo: 'No action needed. To continue, sign in again.',
+      },
+      {
+        id: 'phone-help-desk-view-opens-your-own-account',
+        category: 'improved',
+        area: 'Help desk',
+        title: 'On the phone, the help desk view opens your workspace\'s own help desk account',
+        whatChanged:
+          'In the phone app, the in-app help desk view opens the help desk account your workspace has connected. Plain http addresses do not load in the view. If the phone cannot read the connection, the view shows a load error with a Retry button, and if no account is connected it says to set one on the web app first.',
+        whyItMatters:
+          'The view always shows the help desk account of the workspace you are in.',
+        howItAffectsYou:
+          'Retry reads the connection again, and the page loads once the read works.',
+        whatToDo: 'No action needed.',
+        audience: { modules: ['zendesk'] },
+      },
+      {
+        id: 'phone-report-export-and-scan-print-files-removed-at-sign-out',
+        category: 'improved',
+        area: 'Privacy',
+        title: 'On the phone, the last report export and scan print files are removed when you sign out',
+        whatChanged:
+          'In the phone app, the last report file you exported (a CSV or PDF) and the print files made from a document scan are removed from the phone when you sign out, when the server signs you out, and when the phone repairs its stored workspace data.',
+        whyItMatters:
+          'A report or scan you made is not left on the phone once you are signed out.',
+        howItAffectsYou:
+          'The phone keeps only the last export. After you sign in again, exporting makes a new file.',
+        whatToDo: 'No action needed. Export the report again if you need it after signing back in.',
       },
     ],
   },

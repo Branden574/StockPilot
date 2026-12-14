@@ -25,17 +25,18 @@ const texts = () => [
   ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
 ];
 
+// Re-pinned by docs/whats-new-phone-1214 (2026-12-14; was: this release at RELEASES[1] and the Liquid Glass placeholder at this release's own minute 2026-12-14T06:39:00Z, this release the newest unread notice and first in the fingerprint): the published release phone-sign-in-notice-help-desk-view-and-export-files-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so this release is at RELEASES[2] and the placeholder takes that release's minute. Nothing is loosened.
 describe('the web release of docs/whats-new-invited-sign-up-code: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the previous web release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(ID);
-    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(RELEASES[2]!.id).toBe(ID);
+    expect(RELEASES[3]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T06:39:00Z');
-    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(RELEASES[1]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -44,10 +45,10 @@ describe('the web release of docs/whats-new-invited-sign-up-code: where it sits'
     const admin: ReleaseViewer = { role: 'admin', permissions: ['members:invite'], enabledModules: [] };
     expect(visibleReleases(RELEASES, admin).map((r) => r.id)).toContain(ID);
     const list = buildReleaseList(RELEASES, admin, [], null);
-    expect(list.releases[0]!.id).toBe(ID);
-    expect(list.latestUnread?.id).toBe(ID);
+    expect(list.releases[1]!.id).toBe(ID);
+    expect(list.latestUnread?.id).toBe('phone-sign-in-notice-help-desk-view-and-export-files-2026-12');
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`${'phone-sign-in-notice-help-desk-view-and-export-files-2026-12'}@1:published|${ID}@1:published|`)).toBe(true);
   });
 
   it('has the one entry, with no link, told to members who hold Invite members', () => {
