@@ -14,6 +14,7 @@ import { RELEASES } from './registry';
  */
 const ID = 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12';
 const WEB = 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12';
+const NEWER = 'invitation-limits-photo-identification-limit-and-public-link-access-2026-12';
 const rel = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (eid: string) => rel().entries.find((e) => e.id === eid)!;
 const mobile = (path: string) => readFileSync(resolve(__dirname, `../../../../mobile/${path}`), 'utf8');
@@ -27,22 +28,25 @@ const EMAIL = 'phone-email-change-shows-expired-when-its-links-no-longer-work';
 const WORKSPACE = 'phone-leaves-a-workspace-you-were-removed-from';
 const PROOF = 'phone-order-proof-of-delivery-follows-approve-fulfill-orders';
 
+// Re-pinned by docs/whats-new-limits-and-public-link-access (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-14T02:38:00Z): the published release invitation-limits-photo-identification-limit-and-public-link-access-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower, every list of newer releases, every read set and every seen mark takes it, the draft lists do not, and the placeholder takes 2026-12-14T04:19:00Z. Nothing is loosened.
 describe('the phone release of docs/whats-new-phone-1213: published in its place', () => {
-  it('is held once, at revision 1, as a published release directly below the Liquid Glass draft and above the web release, and the registry validates', () => {
+  // Renamed by docs/whats-new-limits-and-public-link-access (2026-12-14; was: "is held once, at revision 1, as a published release directly below the Liquid Glass draft and above the web release, and the registry validates"): the web release of 2026-12-14 is published between the draft and this release. Claim kept: held once, at revision 1, published, directly above the web release of 2026-12-12 and 2026-12-13.
+  it('is held once, at revision 1, as a published release below the Liquid Glass draft and the newer web release, directly above the earlier web release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(ID);
-    expect(RELEASES[2]!.id).toBe(WEB);
+    expect(RELEASES[2]!.id).toBe(ID);
+    expect(RELEASES[3]!.id).toBe(WEB);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T02:38:00Z');
-    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(RELEASES[1]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
 
-  it('is offered to a reader it reaches, as the newest unread notice, and is in the key /api/version serves', () => {
+  // Renamed by docs/whats-new-limits-and-public-link-access (2026-12-14; was: "is offered to a reader it reaches, as the newest unread notice, and is in the key /api/version serves"): the newer web release is the newest notice, and this release is the next one. Claim kept: offered to a reader it reaches, and in the key /api/version serves.
+  it('is offered to a reader it reaches, as the notice after the newer web release, and is in the key /api/version serves', () => {
     const owner: ReleaseViewer = {
       role: 'owner',
       permissions: ['orders:approve', 'items:read'],
@@ -50,10 +54,10 @@ describe('the phone release of docs/whats-new-phone-1213: published in its place
     };
     expect(visibleReleases(RELEASES, owner).map((r) => r.id)).toContain(ID);
     const list = buildReleaseList(RELEASES, owner, [], null);
-    expect(list.releases[0]!.id).toBe(ID);
-    expect(list.latestUnread?.id).toBe(ID);
+    expect(list.releases[1]!.id).toBe(ID);
+    expect(list.latestUnread?.id).toBe(NEWER);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`${NEWER}@1:published|${ID}@1:published|`)).toBe(true);
   });
 });
 

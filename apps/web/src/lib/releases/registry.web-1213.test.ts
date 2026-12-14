@@ -22,12 +22,13 @@ const source = (p: string) => readFileSync(join(root, p), 'utf8');
 // Re-pinned by docs/whats-new-settings-and-team-controls (2026-12-13; was: ten entries): the Settings and Team controls entry (#1143) is the eleventh, added to this release. Nothing is loosened.
 // Re-pinned by docs/whats-new-order-attachment-and-calendar-permissions (2026-12-13; was: eleven entries): the order proof files and Schedule events entry (#1148) is the twelfth, added to this release. Nothing is loosened.
 // Re-pinned by docs/whats-new-phone-1213 (2026-12-13; was: every pinned RELEASES index and slice from 1 up one number lower, the status and draft lists without the new draft): the draft release phone-email-status-workspace-removal-and-proof-of-delivery-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
+// Re-pinned by docs/whats-new-limits-and-public-link-access (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-14T02:38:00Z): the published release invitation-limits-photo-identification-limit-and-public-link-access-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower, every list of newer releases, every read set and every seen mark takes it, the draft lists do not, and the placeholder takes 2026-12-14T04:19:00Z. Nothing is loosened.
 describe('the web release of 2026-12-12 and 2026-12-13', () => {
   it('is published once, at revision 1, as the second release, directly below the Liquid Glass placeholder, at the same minute', () => {
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[2]!.id).toBe(ID);
+    expect(RELEASES[3]!.id).toBe(ID);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);

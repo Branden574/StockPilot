@@ -295,7 +295,9 @@ export const RELEASES: Release[] = [
     // 2026-12-13T19:00:00Z, directly below this one, so the placeholder is that same minute.
     // Moved again by wn-phone-1214 (2026-12-14; was: '2026-12-13T19:00:00Z'): the phone release (Expired email changes, leaving a removed workspace, proof of delivery for order approvers) is
     // published at 2026-12-14T02:38:00Z, directly below this one, above the return links release, so the placeholder is that same minute.
-    publishedAt: '2026-12-14T02:38:00Z',
+    // Moved again by docs/whats-new-limits-and-public-link-access (2026-12-14; was: '2026-12-14T02:38:00Z'): the web release of invitation limits, photo identification limit and public visibility is
+    // published at 2026-12-14T04:19:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
+    publishedAt: '2026-12-14T04:19:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -380,6 +382,82 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-14T04:19:00Z: web changes that went live on 2026-12-14 UTC, web only. #1160 (532ac55fc) merged 03:59:11Z, #1161 (f41ac6b47) 04:14:03Z, #1162 (eceee1a6a) 04:16:57Z with its production deployment created 04:18:04Z, so publishedAt is the first whole minute after the last of them; the Liquid Glass placeholder above takes the same minute.
+  // Each entry, the merged change it describes, and where the words come from:
+  // - photo-identification-daily-limit-for-the-organization (#1162): VISION_PER_ORG_PER_DAY = 2000 and VISION_ORG_LIMIT_MESSAGE in app/api/v1/ai/identify-from-photo/route.ts (a 24 hour window); the phone shows the answer's message in the alert 'Photo ID failed' (apps/mobile/app/(drawer)/(tabs)/scan.tsx, src/lib/api.ts reads body.message). The ISBN sentence: MODEL_PER_MEMBER = 30 a minute and MODEL_PER_ORG_PER_DAY = 5000 in lib/books/lookup-model-limits.ts, asked only when the catalog sources found nothing (lib/books/lookup.ts); at a limit the lookup ends as a miss, with no new message.
+  // - invitation-emails-limited-per-admin-and-organization (#1161): server/services/lib/invite-mail-limits.ts (INVITE_MAILS_PER_ADMIN_PER_HOUR = 100, INVITE_MAILS_PER_ORGANIZATION_PER_HOUR = 300, the two sentences), asked by TeamService.invite, TeamService.resendInvite and CustomersService.inviteUser; the actions answer it as rate_limited with its message and the team and customers screens show res.error.message. Audience: members:invite (Invite members) and customers:manage (Manage B2B customers).
+  // - item-page-and-order-confirm-limit-per-network (#1161): PUBLIC_ITEM_VIEWS_PER_IP_PER_HOUR = 1200 and the card in app/p/items/[id]/page.tsx; 300 an hour in app/r/confirm/submit/route.ts (asked before the token is used, so the link stays good) and BusyPanel in app/r/confirm/page.tsx; the button is Confirm order request.
+  // - public-visibility-changes-apply-to-items-you-can-see (#1160): server/actions/item-visibility.ts reads with the member's own client (ctx.supabase) and refuses with 'Item not found', 'One or more items were not found.' and 'Category not found' (a category also when its item count through the member's client differs from the count through the service client); the permission label 'Manage public request links' is public_links:manage in packages/core constants/permissions.ts.
+  // Not announced on purpose: the changes of #1161 and #1162 that no screen shows.
+  {
+    id: 'invitation-limits-photo-identification-limit-and-public-link-access-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Photo identification limit, invitation and page limits, and public visibility for items you can see',
+    summary:
+      'On the web, photo identification in the phone app stops at 2000 photos a day for an organization and says so. Invitation emails are limited to 100 an hour for each admin and 300 an hour for an organization. The item page opened from a label and the order confirm button show Too many requests when one network opens them too many times in an hour. Changing public visibility works for the items and categories you can see.',
+    publishedAt: '2026-12-14T04:19:00Z',
+    entries: [
+      {
+        id: 'photo-identification-daily-limit-for-the-organization',
+        category: 'improved',
+        area: 'Scan',
+        title: 'Photo identification stops at 2000 photos a day for an organization',
+        whatChanged:
+          'In the phone app, Photo ID on the Scan tab now stops after 2000 photos a day for an organization, counted across all its members. Past that, the alert titled Photo ID failed says "Your organization has hit its daily photo identification limit. It resets in 24 hours."',
+        whyItMatters:
+          'The limit leaves room for a full day of intake, and the sentence tells you it is the organization\'s limit and when it resets.',
+        howItAffectsYou:
+          'Until it resets, adding an item by scanning its barcode or entering its details works as usual. An ISBN lookup that needs the AI model, because the catalog sources do not know the ISBN, is limited to 30 a minute for each member and 5000 a day for the organization; past either, the lookup shows only what the catalog sources found.',
+        whatToDo:
+          'If you see the sentence, add the item another way, or try Photo ID again after the limit resets.',
+      },
+      {
+        id: 'invitation-emails-limited-per-admin-and-organization',
+        category: 'improved',
+        area: 'Team',
+        title: 'Invitation emails are limited to 100 an hour for each admin and 300 an hour for an organization',
+        whatChanged:
+          'Sending a team invitation, choosing Resend on a pending invitation, and inviting a portal customer each count toward two limits: 100 an hour for the admin who sends them and 300 an hour for the whole organization. Past the first limit you read "You have sent too many invitations. Try again in an hour." Past the second you read "Too many invitations have been sent for this organization. Try again in an hour."',
+        whyItMatters:
+          'The limits leave room for a real onboarding day, such as one admin inviting a staff of sixty in a sitting, and the sentence tells you which limit was reached.',
+        howItAffectsYou:
+          'When a sentence shows, that invitation is not sent. Invitations already sent are not affected.',
+        whatToDo:
+          'If you reach a limit, send the remaining invitations after an hour. Otherwise no action is needed.',
+        audience: { anyPermission: ['members:invite', 'customers:manage'] },
+      },
+      {
+        id: 'item-page-and-order-confirm-limit-per-network',
+        category: 'improved',
+        area: 'Item pages and order requests',
+        title: 'The item page and the order confirm button show "Too many requests" after many openings from one network',
+        whatChanged:
+          'The item page that opens from a label now shows a "Too many requests" card after it has been opened more than 1200 times in an hour from one network. The card says "This page was opened too many times from your network in the last hour. Wait a while and scan the label again." The Confirm order request button in an order request email shows a "Too many requests" card after more than 300 presses in an hour from one network.',
+        whyItMatters:
+          'A person who reaches a limit is told what happened and what to do, on a card.',
+        howItAffectsYou:
+          'The confirm card says "This page was opened too many times from your network in the last hour. Wait a while and press the link in your email again." The link is still good and unused, so pressing it again later confirms the request. Everyone on one network shares the count.',
+        whatToDo:
+          'Wait a while, then scan the label again or press the link in the email again.',
+      },
+      {
+        id: 'public-visibility-changes-apply-to-items-you-can-see',
+        category: 'improved',
+        area: 'Public request links',
+        title: 'Public visibility changes apply to the items and categories you can see',
+        whatChanged:
+          'Choosing an item\'s Public visibility, choosing it for several selected items, choosing a category\'s public visibility, and saving an item\'s public name and description now work for the items you can see. For an item you cannot see you read "Item not found". When one of several selected items is out of reach you read "One or more items were not found." and none of them changes. For a category you read "Category not found" when you cannot see it or any item in it.',
+        whyItMatters:
+          'A member who holds Manage public request links changes public visibility for what that member can see, and the messages show where that access ends.',
+        howItAffectsYou:
+          'What you can see follows your warehouse and charter access. A category can be changed only by a member who can see every item in it.',
+        whatToDo:
+          'To change an item or category you cannot see, ask a workspace admin for access to its warehouse or charter.',
+        audience: { anyPermission: ['public_links:manage'] },
       },
     ],
   },

@@ -1,0 +1,220 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-limits-and-public-link-access (2026-12-14): the web release
+ * `invitation-limits-photo-identification-limit-and-public-link-access-2026-12` covers three web changes that went live on 2026-12-14 UTC:
+ * #1160 (532ac55fc, merged 03:59:11Z), #1161 (f41ac6b47, merged 04:14:03Z) and #1162 (eceee1a6a, merged 04:16:57Z; its production deployment
+ * was created 04:18:04Z), so its publishedAt is the whole minute after that, 2026-12-14T04:19:00Z, and the Liquid Glass placeholder takes the same minute.
+ * Every number and every quoted sentence is read from the code that holds it.
+ */
+const ID = 'invitation-limits-photo-identification-limit-and-public-link-access-2026-12';
+const PHONE = 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12';
+const rel = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (eid: string) => rel().entries.find((e) => e.id === eid)!;
+const web = (path: string) => readFileSync(resolve(__dirname, `../../${path}`), 'utf8');
+const texts = () => [
+  rel().title,
+  rel().summary,
+  ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
+];
+
+const PHOTO = 'photo-identification-daily-limit-for-the-organization';
+const INVITES = 'invitation-emails-limited-per-admin-and-organization';
+const PAGES = 'item-page-and-order-confirm-limit-per-network';
+const PUBLIC = 'public-visibility-changes-apply-to-items-you-can-see';
+
+describe('the web release of docs/whats-new-limits-and-public-link-access: where it sits', () => {
+  it('is held once, at revision 1, published directly below the Liquid Glass draft and above the phone release, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]!.id).toBe(ID);
+    expect(RELEASES[2]!.id).toBe(PHONE);
+    expect(rel().status).toBe('published');
+    expect(rel().revision).toBe(1);
+    expect(rel().publishedAt).toBe('2026-12-14T04:19:00Z');
+    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+  });
+
+  it('is offered to an admin it reaches as the newest unread notice and is in the key /api/version serves', () => {
+    const admin: ReleaseViewer = {
+      role: 'admin',
+      permissions: ['members:invite', 'customers:manage', 'public_links:manage'],
+      enabledModules: ['b2b_portal'],
+    };
+    expect(visibleReleases(RELEASES, admin).map((r) => r.id)).toContain(ID);
+    const list = buildReleaseList(RELEASES, admin, [], null);
+    expect(list.releases[0]!.id).toBe(ID);
+    expect(list.latestUnread?.id).toBe(ID);
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
+  });
+});
+
+describe('the web release of docs/whats-new-limits-and-public-link-access: entries and who is told', () => {
+  it('has the four entries, in order, none with a link', () => {
+    expect(rel().entries.map((e) => e.id)).toEqual([PHOTO, INVITES, PAGES, PUBLIC]);
+    for (const e of rel().entries) expect(e.link).toBeUndefined();
+  });
+
+  it('tells everyone about photo identification and the two pages, invitation senders about the invitation limits, and holders of Manage public request links about public visibility', () => {
+    expect(entry(PHOTO).audience).toBeUndefined();
+    expect(entry(PAGES).audience).toBeUndefined();
+    expect(entry(INVITES).audience).toEqual({ anyPermission: ['members:invite', 'customers:manage'] });
+    expect(entry(PUBLIC).audience).toEqual({ anyPermission: ['public_links:manage'] });
+  });
+
+  it('names no real person or place, and never says book, an emoji, or what was possible before', () => {
+    const all = texts().join('\n');
+    expect(all).not.toMatch(/\bbook\b/i);
+    expect(all).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+    expect(all).not.toMatch(/\b(previously|used to|before this|no longer|bypass|vulnerab|gap|misuse|abuse|anyone could)\b/i);
+  });
+});
+
+describe('the web release of docs/whats-new-limits-and-public-link-access: photo identification, read from the code', () => {
+  const route = () => web('app/api/v1/ai/identify-from-photo/route.ts');
+  const phone = () => readFileSync(resolve(__dirname, '../../../../mobile/app/(drawer)/(tabs)/scan.tsx'), 'utf8');
+
+  it('the organization limit is 2000 photos in 24 hours and the sentence is the route\'s', () => {
+    const src = route();
+    expect(src).toContain('const VISION_PER_ORG_PER_DAY = 2000;');
+    expect(src).toContain('24 * 60 * 60 * 1000,');
+    expect(src).toContain("'Your organization has hit its daily photo identification limit. It resets in 24 hours.'");
+    expect(entry(PHOTO).whatChanged).toContain('2000 photos a day');
+    expect(entry(PHOTO).whatChanged).toContain(
+      '"Your organization has hit its daily photo identification limit. It resets in 24 hours."',
+    );
+  });
+
+  it('the phone shows the server\'s sentence in the alert titled Photo ID failed', () => {
+    expect(phone()).toContain("Alert.alert('Photo ID failed', e instanceof Error ? e.message : 'Unknown error');");
+    expect(readFileSync(resolve(__dirname, '../../../../mobile/src/lib/api.ts'), 'utf8')).toContain(
+      'let message = body.message ?? code;',
+    );
+    expect(entry(PHOTO).whatChanged).toContain('Photo ID failed');
+  });
+
+  it('the ISBN lookup sentence has the code\'s numbers: 30 a minute for a member and 5000 a day for the organization, spent only when the catalog sources found nothing', () => {
+    const src = web('lib/books/lookup-model-limits.ts');
+    expect(src).toContain('const MODEL_PER_MEMBER = 30;');
+    expect(src).toContain('const MODEL_PER_MEMBER_WINDOW_MS = 60_000;');
+    expect(src).toContain('const MODEL_PER_ORG_PER_DAY = 5000;');
+    expect(web('lib/books/lookup.ts')).toContain(
+      "if (hits.length === 0 && (options.modelFallback === 'caller-bounded' || (await options.modelFallback()))) {",
+    );
+    expect(entry(PHOTO).howItAffectsYou).toContain('30 a minute for each member and 5000 a day for the organization');
+  });
+});
+
+describe('the web release of docs/whats-new-limits-and-public-link-access: invitation emails, read from the code', () => {
+  const limits = () => web('server/services/lib/invite-mail-limits.ts');
+
+  it('the numbers and the two sentences are the limiter\'s', () => {
+    const src = limits();
+    expect(src).toContain('export const INVITE_MAILS_PER_ADMIN_PER_HOUR = 100;');
+    expect(src).toContain('export const INVITE_MAILS_PER_ORGANIZATION_PER_HOUR = 300;');
+    expect(src).toContain('const WINDOW_MS = 60 * 60_000;');
+    expect(src).toContain("'You have sent too many invitations. Try again in an hour.'");
+    expect(src).toContain("'Too many invitations have been sent for this organization. Try again in an hour.'");
+    const e = entry(INVITES);
+    expect(e.title).toContain('100 an hour for each admin and 300 an hour for an organization');
+    expect(e.whatChanged).toContain('100 an hour for the admin who sends them and 300 an hour for the whole organization');
+    expect(e.whatChanged).toContain('"You have sent too many invitations. Try again in an hour."');
+    expect(e.whatChanged).toContain('"Too many invitations have been sent for this organization. Try again in an hour."');
+  });
+
+  it('the team invitation, its resend and the portal customer invitation each ask the limiter, and the screens show its sentence', () => {
+    const team = web('server/services/team.ts');
+    expect(team.split('await assertInviteMailAllowed(this.ctx);').length - 1).toBe(2);
+    expect(web('server/services/customers.ts')).toContain('await assertInviteMailAllowed(this.ctx);');
+    expect(web('server/actions/team.ts')).toContain("return err('rate_limited', error.message);");
+    expect(web('server/actions/customers.ts')).toContain("return err('rate_limited', e.message);");
+    expect(web('components/team/team-manager.tsx')).toContain('toast.error(res.error.message);');
+    expect(web('components/customers/customers-panel.tsx')).toContain('setInviteError(res.error.message);');
+    expect(web('components/team/team-manager.tsx')).toContain('Resend');
+  });
+
+  it('the invitation permissions are Invite members and Manage B2B customers', () => {
+    const src = web('server/actions/team.ts');
+    expect(src).toContain("assertPermission(ctx, 'members:invite');");
+    expect(readFileSync(resolve(__dirname, '../../../../../packages/core/src/constants/permissions.ts'), 'utf8')).toContain(
+      "label: 'Manage B2B customers'",
+    );
+  });
+});
+
+describe('the web release of docs/whats-new-limits-and-public-link-access: the item page and the order confirm button, read from the code', () => {
+  const item = () => web('app/p/items/[id]/page.tsx');
+  const confirmPage = () => web('app/r/confirm/page.tsx');
+  const submit = () => web('app/r/confirm/submit/route.ts');
+
+  it('the item page allows 1200 openings an hour from one address and shows the Too many requests card', () => {
+    const src = item();
+    expect(src).toContain('const PUBLIC_ITEM_VIEWS_PER_IP_PER_HOUR = 1200;');
+    expect(src).toContain('title="Too many requests"');
+    expect(src).toContain('This page was opened too many times from your network in the last hour. Wait a while');
+    expect(src).toContain('and scan the label again.');
+    const e = entry(PAGES);
+    expect(e.whatChanged).toContain('more than 1200 times in an hour from one network');
+    expect(e.whatChanged).toContain(
+      '"This page was opened too many times from your network in the last hour. Wait a while and scan the label again."',
+    );
+  });
+
+  it('the confirm press allows 300 an hour from one address, answers its own busy card, and leaves the link unused', () => {
+    expect(submit()).toContain('`public-order-confirm:ip:${ip}`,');
+    expect(submit()).toContain('      300,');
+    expect(submit()).toContain('if (!limit.allowed) return NextResponse.redirect(`${origin}/r/confirm?e=busy`, 303);');
+    // The limit is asked before the token is hashed and handed to the database, so a refused press consumes nothing.
+    expect(submit().indexOf('public-order-confirm:ip:')).toBeLessThan(submit().indexOf("createHash('sha256').update(token)"));
+    const src = confirmPage();
+    expect(src).toContain("if (firstParam(sp.e) === 'busy') {");
+    expect(src).toContain('This page was opened too many times from your network in the last hour. Wait a while and');
+    expect(src).toContain('press the link in your email again.');
+    expect(src).toContain('Confirm order request');
+    const e = entry(PAGES);
+    expect(e.whatChanged).toContain('more than 300 presses in an hour from one network');
+    expect(e.whatChanged).toContain('Confirm order request');
+    expect(e.howItAffectsYou).toContain(
+      '"This page was opened too many times from your network in the last hour. Wait a while and press the link in your email again."',
+    );
+    expect(e.howItAffectsYou).toContain('still good and unused');
+  });
+});
+
+describe('the web release of docs/whats-new-limits-and-public-link-access: public visibility, read from the code', () => {
+  const src = () => web('server/actions/item-visibility.ts');
+
+  it('the four actions read with the member\'s own client and answer the sentences the entry quotes', () => {
+    const s = src();
+    expect(s).toContain("throw new ServiceError('not_found', 'Item not found');");
+    expect(s).toContain("throw new ServiceError('not_found', 'One or more items were not found.');");
+    expect(s).toContain("throw new ServiceError('not_found', 'Category not found');");
+    expect(s.split('const { data: before, error: readErr } = await ctx.supabase').length - 1).toBe(3);
+    // The bulk read is the fourth: its batches are read with the member's client too.
+    expect(s).toContain("ctx.supabase\n        .from('inventory_items')\n        .select('id, public_visibility')");
+    expect(s).toContain('if (reachableItems.count !== allItems.count) {');
+    const e = entry(PUBLIC);
+    expect(e.whatChanged).toContain('"Item not found"');
+    expect(e.whatChanged).toContain('"One or more items were not found."');
+    expect(e.whatChanged).toContain('"Category not found"');
+  });
+
+  it('is gated by Manage public request links, and the screens show the action\'s message', () => {
+    const perms = readFileSync(resolve(__dirname, '../../../../../packages/core/src/constants/permissions.ts'), 'utf8');
+    expect(perms).toContain("label: 'Manage public request links'");
+    expect(src()).toContain("assertPermission(ctx, 'public_links:manage');");
+    expect(web('components/inventory/public-visibility-control.tsx')).toContain('setError(res.error.message);');
+    expect(web('components/inventory/bulk-actions.tsx')).toContain('setVisibilityError(r.error.message);');
+    expect(web('components/categories/categories-manager.tsx')).toContain('setError(res.error.message);');
+    expect(entry(PUBLIC).whyItMatters).toContain('Manage public request links');
+  });
+});
