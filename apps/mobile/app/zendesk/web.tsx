@@ -1,4 +1,4 @@
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { ArrowLeft, RefreshCw } from 'lucide-react-native';
 import * as React from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
@@ -11,7 +11,18 @@ import { GlassNavSpacer } from '@/components/ui/glass/screens/po';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { IconChip } from '@/components/ui/row';
 import { Body, Eyebrow } from '@/components/ui/text';
+import { api } from '@/lib/api';
 import { useTheme } from '@/lib/use-theme';
+import {
+  connectedSubdomain,
+  zendeskAgentUri,
+  zendeskLoadDecision,
+  type ZendeskConnectionRead,
+} from '@/lib/zendesk-view';
+
+interface ConnectionResponse extends ZendeskConnectionRead {
+  canManage?: boolean;
+}
 
 /**
  * Full-screen embedded Zendesk agent UI.
@@ -52,20 +63,34 @@ export default function ZendeskWebScreen() {
   // third-party Zendesk page under it is unchanged in every appearance.
   const lg = useGlass();
   const router = useRouter();
-  const { subdomain } = useLocalSearchParams<{ subdomain: string }>();
-
   const [loading, setLoading] = React.useState(true);
   const [hasError, setHasError] = React.useState(false);
   const [reloadKey, setReloadKey] = React.useState(0);
+  // The account comes from the server, never from the link that opened this
+  // screen: whatever the link names is ignored. Until the read answers there
+  // is no address, and a workspace with no active connection (or a read that
+  // failed) falls through to the "no subdomain set" message below.
+  const [subdomain, setSubdomain] = React.useState<string | null>(null);
+  const [connectionRead, setConnectionRead] = React.useState(false);
 
-  // Re-validate the subdomain param against the same DNS-label guard the server
-  // enforces on write — the value is interpolated into the WebView host, so a
-  // deep-link like ?subdomain=evil must not retarget it off zendesk.com. An
-  // invalid value falls through to the "no subdomain set" guard message below.
-  const trimmed = subdomain?.trim() ?? '';
-  const uri = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(trimmed)
-    ? `https://${trimmed}.zendesk.com/agent`
-    : null;
+  React.useEffect(() => {
+    let live = true;
+    api<ConnectionResponse>('/api/v1/zendesk/connection')
+      .then((res) => {
+        if (live) setSubdomain(connectedSubdomain(res));
+      })
+      .catch(() => {
+        if (live) setSubdomain(null);
+      })
+      .finally(() => {
+        if (live) setConnectionRead(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const uri = zendeskAgentUri(subdomain);
 
   function handleRetry() {
     setHasError(false);
@@ -89,7 +114,11 @@ export default function ZendeskWebScreen() {
       </SafeAreaView>
 
       {/* No subdomain guard */}
-      {!uri ? (
+      {!connectionRead ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={c.ink} />
+        </View>
+      ) : !uri ? (
         <View style={styles.center}>
           <Body muted size={14} style={styles.noSubdomainText}>
             No Zendesk subdomain set — set it on the web app first.
@@ -155,6 +184,14 @@ export default function ZendeskWebScreen() {
                 sharedCookiesEnabled
                 thirdPartyCookiesEnabled
                 incognito={false}
+                // Top-level loads stay on this account's own https address;
+                // any other address opens in the system browser (zendesk-view.ts).
+                onShouldStartLoadWithRequest={(req) => {
+                  if (!subdomain) return false;
+                  const decision = zendeskLoadDecision(req, subdomain);
+                  if (decision === 'browser') Linking.openURL(req.url).catch(() => {});
+                  return decision === 'allow';
+                }}
                 // UX
                 allowsBackForwardNavigationGestures
                 onLoadStart={() => {
