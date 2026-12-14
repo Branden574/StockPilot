@@ -374,11 +374,13 @@ select is(
   'S2: the invite UPDATE rule: an admin holding members:invite, an open invite; WITH CHECK adds the INSERT rule''s three guards');
 
 -- Re-pinned by 0541: the INSERT and DELETE rules ask members:invite as well (S3), and the state before 0514 restores their earlier text (A3, A4).
+-- Re-pinned by 0624: the invite SELECT rule asks members:invite as well (S3), and the state before 0514 restores its earlier text (A3, A4).
 select is(
   pg_temp.policy_text('public.organization_invites', 'organization_invites_select') || E'\n'
   || pg_temp.policy_text('public.organization_invites', 'organization_invites_insert') || E'\n'
   || pg_temp.policy_text('public.organization_invites', 'organization_invites_delete'),
-  'r|true|authenticated|( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)|-' || E'\n'
+  'r|true|authenticated|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
+  || ' AND ( SELECT has_permission(organization_invites.organization_id, ''members:invite''::text) AS has_permission))|-' || E'\n'
   || 'a|true|authenticated|-|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
   || ' AND ( SELECT has_permission(organization_invites.organization_id, ''members:invite''::text) AS has_permission)'
   || ' AND ( SELECT warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) AS warehouse_in_org)'
@@ -1009,6 +1011,9 @@ create policy organization_invites_insert on public.organization_invites for ins
                      where not public.charter_in_org(c.id, organization_invites.organization_id)));
 drop policy organization_invites_delete on public.organization_invites;
 create policy organization_invites_delete on public.organization_invites for delete to authenticated
+  using (( select public.has_org_role(organization_invites.organization_id, 'admin') ));
+drop policy organization_invites_select on public.organization_invites;
+create policy organization_invites_select on public.organization_invites for select to authenticated
   using (( select public.has_org_role(organization_invites.organization_id, 'admin') ))$p$
 $$;
 -- The preflight run again after p_prep, ALWAYS undone: 'ok', or

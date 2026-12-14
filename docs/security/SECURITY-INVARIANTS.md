@@ -2733,6 +2733,35 @@ actually fire.
   statements) and `security_invariants.test.sql` INV-64 and INV-64b; lock
   footprint in `scripts/db-concurrency/0623_migration_lock_footprint.sh`.
 
+### INV-C40 — reading an organization's invitations asks the admin role and members:invite
+
+- **Invariant**: `organization_invites_select` (FOR SELECT, `authenticated`)
+  accepts a row only for a person who is an admin of its organization and
+  holds `members:invite`: the two terms the table's insert, update and delete
+  rules ask. The owner and an owner-level Act-as seat hold every permission by
+  role; the admin role holds `members:invite` by default; a member below
+  admin reads none, with or without the permission. The invited person's own
+  page, the sign-up and accept paths and the Perf Lab check read through the
+  service role, and the removal counts through `SECURITY DEFINER` code, none
+  of which the rule touches. No row, column, trigger, function or grant
+  changes. A page that counts open invitations asks `members:invite` before
+  it reads.
+- **Why it matters**: the app lists invitations only for a person who holds
+  `members:invite`; the database follows the app's rule instead of relying on
+  which client asked.
+- **Enforced by**: migration 0624 (one rule restated whole by drop and
+  create), behind a preflight (helper bodies, the table's five rules as the
+  catalog deparses them, the privileges and triggers, a lock-out guard on the
+  default holders of the permission; a second run stops), a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0624_pending_invitations_read_asks_the_invite_permission.test.sql`](../../supabase/tests/0624_pending_invitations_read_asks_the_invite_permission.test.sql)
+  (every default role, a person's own setting and a role's setting, the Team
+  page flow, the removal count, refusals, the rule text, mutation controls, the
+  preflight, lock prelude and post-check replayed from the recorded
+  statements) and the lock footprint in
+  `scripts/db-concurrency/0624_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
