@@ -462,7 +462,7 @@ describe("BooksImportService: the model answer behind a lookup is bounded by the
     const { allowed, keys } = await previewBound(false);
     expect(allowed).toBe(true);
     expect(keys).toEqual(['books-lookup-model-org:org-test']);
-    expect(vi.mocked(checkRateLimit).mock.calls[0]!.slice(1)).toEqual([500, 24 * 60 * 60 * 1000, 'closed']);
+    expect(vi.mocked(checkRateLimit).mock.calls[0]!.slice(1)).toEqual([5000, 24 * 60 * 60 * 1000, 'closed']);
   });
 
   it('skips the model once the organization daily cap is reached', async () => {

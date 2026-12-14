@@ -165,11 +165,11 @@ describe('GET /api/v1/books/isbn-lookup: only for a member who holds items:read'
       expect(await modelMayRun('books-lookup-model:user:')).toBe(false);
     });
 
-    it('counts against the same organization key as the web lookup, closed, 500 a day', async () => {
+    it('counts against the same organization key as the web lookup, closed, 5000 a day', async () => {
       await modelMayRun();
       const keys = vi.mocked(checkRateLimit).mock.calls.map((c) => c.slice(0, 4));
-      expect(keys).toContainEqual(['books-lookup-model:user:u-1', 10, 60_000, 'closed']);
-      expect(keys).toContainEqual(['books-lookup-model-org:org-1', 500, 24 * 60 * 60 * 1000, 'closed']);
+      expect(keys).toContainEqual(['books-lookup-model:user:u-1', 30, 60_000, 'closed']);
+      expect(keys).toContainEqual(['books-lookup-model-org:org-1', 5000, 24 * 60 * 60 * 1000, 'closed']);
     });
   });
 });

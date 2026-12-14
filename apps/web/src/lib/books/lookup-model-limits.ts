@@ -3,15 +3,16 @@ import { checkRateLimit } from '@/lib/rate-limit';
 // The model answer behind the ISBN lookup (used only when the four free
 // sources find nothing, and never cached, so each miss costs again): a limit
 // per member, and a cap per organization per day, shared by every route that
-// lets a signed-in member reach it. Only misses are counted: bulk import can
-// look up a few hundred codes in one sitting, but only a miss reaches the
-// model. Chat allows 1000 a day and the shelf scan 200. The day's count is
-// shared with the two bulk paths (bulk import preview and ISBN extraction),
-// which look up many codes at once, so it is sized for one preview of 50 rows
-// or a large extraction not using the whole day on its own.
-const MODEL_PER_MEMBER = 10;
+// lets a signed-in member reach it (the day's count is shared with the two
+// bulk paths, bulk import preview and ISBN extraction). Only misses are
+// counted. The numbers are there to stop a runaway loop or a misused account,
+// not to ration a real intake: 30 a minute is the web lookup's own per-member
+// limit, so a bulk import that stays inside that limit never loses a model
+// answer to this one, and 5000 a day leaves room for several thousand books
+// in a day (one model answer costs a fraction of a cent).
+const MODEL_PER_MEMBER = 30;
 const MODEL_PER_MEMBER_WINDOW_MS = 60_000;
-const MODEL_PER_ORG_PER_DAY = 500;
+const MODEL_PER_ORG_PER_DAY = 5000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 async function organizationMayAskModel(organizationId: string): Promise<boolean> {

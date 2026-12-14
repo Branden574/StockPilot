@@ -41,11 +41,11 @@ describe('aiExtractIsbns: the model answer behind the verification is bounded by
     const res = await aiExtractIsbns('no codes here', { organizationId: 'org-1' });
     expect(res.isbns).toEqual(['9780140449136']);
     expect(vi.mocked(checkRateLimit).mock.calls.map((c) => c[0])).toEqual(['books-lookup-model-org:org-1']);
-    expect(vi.mocked(checkRateLimit).mock.calls[0]!.slice(1)).toEqual([500, 24 * 60 * 60 * 1000, 'closed']);
+    expect(vi.mocked(checkRateLimit).mock.calls[0]!.slice(1)).toEqual([5000, 24 * 60 * 60 * 1000, 'closed']);
   });
 
   it('drops the guess as a miss once the organization daily cap is reached', async () => {
-    vi.mocked(checkRateLimit).mockResolvedValue({ allowed: false, count: 501, resetAt: Date.now() } as never);
+    vi.mocked(checkRateLimit).mockResolvedValue({ allowed: false, count: 5001, resetAt: Date.now() } as never);
     const res = await aiExtractIsbns('no codes here', { organizationId: 'org-1' });
     expect(res.isbns).toEqual([]);
   });
