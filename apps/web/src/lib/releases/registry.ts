@@ -302,8 +302,8 @@ export const RELEASES: Release[] = [
     // Moved again by docs/whats-new-phone-1214 (2026-12-14; was: '2026-12-14T06:39:00Z'): the phone release (sign-in notice, help desk view, export files) is
     // published at 2026-12-14T13:45:00Z, directly below this one, above the invitation sign-up code release, so the placeholder is that same minute.
     // Moved again by web/whats-new-gate-release (2026-12-14; was: '2026-12-14T13:45:00Z'): the web and phone release of the authenticator code being asked for first is
-    // published at 2026-12-15T06:00:00Z, directly below this one, above the phone release (sign-in notice, help desk view, export files), so the placeholder is that same minute.
-    publishedAt: '2026-12-15T06:00:00Z',
+    // published at 2026-12-14T19:32:00Z, directly below this one, above the phone release (sign-in notice, help desk view, export files), so the placeholder is that same minute.
+    publishedAt: '2026-12-14T19:32:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -391,7 +391,7 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-15T06:00:00Z: one database release, migrations 0583 to 0616, with no web or phone change of its own; the Liquid Glass placeholder above takes the same minute.
+  // PUBLISHED 2026-12-14T19:32:00Z: one database release, migrations 0583 to 0616, with no web or phone change of its own; the Liquid Glass placeholder above takes the same minute.
   // Where each sentence comes from:
   // - the web code page: app/(auth)/signin/mfa/page.tsx (title 'Two-factor authentication', description "One more step. Confirm it's you with a code from your authenticator app."), components/auth/mfa-challenge-form.tsx (label 'Authentication code', button 'Verify & continue', link 'Lost your phone? Use a recovery code'); a session that owes its code is sent there before any page reads the organization (lib/auth/session.ts).
   // - the phone code screen: components/mfa-challenge-screen.tsx in apps/mobile (heading 'Enter your code.', the line 'Open your authenticator app (Google Authenticator, 1Password, etc.) and enter the 6-digit code for StockPilot.', the buttons 'Verify' and 'Use a different account'), shown by app/_layout.tsx instead of the app.
@@ -403,7 +403,7 @@ export const RELEASES: Release[] = [
     title: 'Your authenticator code is asked for before any organization data is shown',
     summary:
       'If your account has an authenticator set up, the web shows the Two-factor authentication page and the phone shows the Enter your code screen until the 6-digit code is entered. Items, orders, files, people and settings of your organization are shown and changed only after the code. Entering the code works as it does after sign-in.',
-    publishedAt: '2026-12-15T06:00:00Z',
+    publishedAt: '2026-12-14T19:32:00Z',
     entries: [
       {
         id: 'code-asked-before-any-organization-data-is-shown',
