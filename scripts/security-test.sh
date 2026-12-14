@@ -2112,6 +2112,19 @@ PGTAP_TESTS=(
   # statements. The lock footprint is
   # scripts/db-concurrency/0585_migration_lock_footprint.sh.
   supabase/tests/0585_setup_rows_need_the_authenticator_code.test.sql
+
+  # One session rule on public.organizations (0586): RESTRICTIVE, for all
+  # commands, for authenticated, with no exception for the own organization; a
+  # request is accepted by it only when its session has met its account's
+  # sign-in factors (gate.session_meets_mfa()). The three rules the table had,
+  # its grants, triggers (the sign-in policy guard among them) and rows are as
+  # before. The matrix (kinds of session and the service role against select,
+  # update, delete and insert), the four fields a session that owes its code
+  # still gets through get_request_context(), the sign-in policy change at the
+  # second level, and the preflight and post-check replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0586_migration_lock_footprint.sh.
+  supabase/tests/0586_organization_rows_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
