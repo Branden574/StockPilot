@@ -15,6 +15,7 @@ import {
 
 import { buildReleaseList, legacyAnnouncementsFor, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by fix/email-change-follow-ups (2026-12-12; was: the phone's Email screen decides Expired from the link time alone): the screen now takes the server's expired answer first, through one helper, so the last test reads the screen for that call. Nothing is loosened.
 // Re-pinned by release-notes/tonight-1210b (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the release of printed PDF dates and count sheet parts, and the Liquid Glass placeholder minute 2026-12-10T05:03:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-10T06:28:00Z. Nothing is loosened.
 // Re-pinned by release-notes/tonight-1210 (2026-12-10; was: every pinned position two places higher, the lists of newer releases, reads and drafts without the release of Edit item, Receive items, link removal and count sheet speed and the phone draft of Touch ID, lock, tour, Unsent work and rack rows, and the Liquid Glass placeholder minute 2026-12-10T03:17:00Z): the web release is published at the top, below the Liquid Glass draft, with the phone draft under it, so every position below them moves down by two, every list of newer releases takes the published one (a draft is in no list), and the placeholder takes 2026-12-10T05:03:00Z. Nothing is loosened.
 // Re-pinned by release-notes/whats-new-f14-7 (2026-12-10; was: every pinned position two places higher, the lists of newer releases, reads and drafts without the filtered cycle counts release, and the Liquid Glass placeholder minute 2026-12-10T01:47:00Z): that release is published at the top, below the Liquid Glass draft, with the phone filtered counts draft between them, so every position below them moves down by two, every list of newer releases takes the published one (a draft is in no list), and the placeholder takes 2026-12-10T03:17:00Z.
@@ -662,11 +663,10 @@ describe('the email change release: the code the words rest on', () => {
     );
   });
 
-  it("the mobile app's Email screen decides Expired from the link time alone, as it did before", () => {
+  it("the mobile app's Email screen decides Expired from the server's answer and the link time, through one helper", () => {
     const screen = phone('app/(drawer)/settings/change-email.tsx');
     expect(screen).toContain('Settings → Email.');
-    expect(screen).toContain(
-      'const expired = status?.expiresAt ? now > new Date(status.expiresAt).getTime() : false;',
-    );
+    expect(screen).toContain('const expired = emailChangeExpired(status, now);');
+    expect(phone('src/lib/email-change-expired.ts')).toContain('status.expired === true');
   });
 });

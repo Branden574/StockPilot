@@ -1113,8 +1113,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/(drawer)/settings.tsx': '9ad098c3dfc4fdc035b4d1335f97f54c23743417ae9aecc00b69b802eb83d872',
   'app/(drawer)/settings/appearance.tsx':
     '5be7c846e7321ca0bb6176b29f9374888e0ae3cc101f13c40c2b5a1ff94bafd8',
+  // Re-pinned for S89 (Classic is meant to change: a pending email change the server calls expired shows as Expired, one that has no request time included). Before this the pin was 0b582f2e...bcc0.
+  // Re-pinned for the Email screen at the largest text sizes (Classic is meant to change: the status pill sits under the address at the accessibility text sizes). Before this the pin was 5ec6b436...5de3.
   'app/(drawer)/settings/change-email.tsx':
-    '0b582f2e6ae8bbe851b4292b7ac68b8b94cf4b44eac3025fd4d3cc464dd0bcc0',
+    'a0439999c989fa779da7415119cada8665da9b981f4ee134fec529cc965063e1',
   'app/(drawer)/settings/customize-tabs.tsx':
     'a9c807b6b4c6ac952e4acbc4bb669e7bb5f0dfd915f1a658974af35a303295e3',
   // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
