@@ -301,7 +301,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-14T06:39:00Z, directly below this one, above the invitation limits release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-1214 (2026-12-14; was: '2026-12-14T06:39:00Z'): the phone release (sign-in notice, help desk view, export files) is
     // published at 2026-12-14T13:45:00Z, directly below this one, above the invitation sign-up code release, so the placeholder is that same minute.
-    publishedAt: '2026-12-14T13:45:00Z',
+    // Moved again by web/whats-new-gate-release (2026-12-14; was: '2026-12-14T13:45:00Z'): the web and phone release of the authenticator code being asked for first is
+    // published at 2026-12-14T19:32:00Z, directly below this one, above the phone release (sign-in notice, help desk view, export files), so the placeholder is that same minute.
+    publishedAt: '2026-12-14T19:32:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -386,6 +388,37 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-14T19:32:00Z: one database release, migrations 0583 to 0616, with no web or phone change of its own; the Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from:
+  // - the web code page: app/(auth)/signin/mfa/page.tsx (title 'Two-factor authentication', description "One more step. Confirm it's you with a code from your authenticator app."), components/auth/mfa-challenge-form.tsx (label 'Authentication code', button 'Verify & continue', link 'Lost your phone? Use a recovery code'); a session that owes its code is sent there before any page reads the organization (lib/auth/session.ts).
+  // - the phone code screen: components/mfa-challenge-screen.tsx in apps/mobile (heading 'Enter your code.', the line 'Open your authenticator app (Google Authenticator, 1Password, etc.) and enter the 6-digit code for StockPilot.', the buttons 'Verify' and 'Use a different account'), shown by app/_layout.tsx instead of the app.
+  // - the list of what is answered only after the code: the table rules of migrations 0583 to 0612 and the Data API rule of 0616 (an account with no verified authenticator is not held by either).
+  {
+    id: 'authenticator-code-asked-before-any-organization-data-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Your authenticator code is asked for before any organization data is shown',
+    summary:
+      'If your account has an authenticator set up, the web shows the Two-factor authentication page and the phone shows the Enter your code screen until the 6-digit code is entered. Items, orders, files, people and settings of your organization are shown and changed only after the code. Entering the code works as it does after sign-in.',
+    publishedAt: '2026-12-14T19:32:00Z',
+    entries: [
+      {
+        id: 'code-asked-before-any-organization-data-is-shown',
+        category: 'improved',
+        area: 'Sign-in',
+        title: 'Until you enter your authenticator code, StockPilot shows only the code page and the code screen',
+        whatChanged:
+          'If your account has an authenticator set up, a signed-in session shows and changes your organization\'s data only after its 6-digit code is entered. On the web the page is Two-factor authentication: "One more step. Confirm it\'s you with a code from your authenticator app.", with the box Authentication code and the button Verify & continue. On the phone the screen reads "Enter your code." and "Open your authenticator app (Google Authenticator, 1Password, etc.) and enter the 6-digit code for StockPilot.", with the buttons Verify and Use a different account.',
+        whyItMatters:
+          'Items, stock movements, orders, purchase orders, rentals, notifications, locations, warehouses, categories, charters, cycle counts, photos, stored files, the names and memberships of the other people in your organization, and your organization\'s settings are answered only to a session that has entered its code, whichever screen asks.',
+        howItAffectsYou:
+          'After you enter the code, everything works as it does after a normal sign-in. ' +
+          'An account with no authenticator meets no code step from this.',
+        whatToDo:
+          'No action needed. When the code page or screen appears, enter the 6-digit code from your authenticator app. On the web, "Lost your phone? Use a recovery code" is on the same page.',
       },
     ],
   },

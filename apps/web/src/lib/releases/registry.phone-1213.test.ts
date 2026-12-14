@@ -14,7 +14,9 @@ import { RELEASES } from './registry';
  */
 const ID = 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12';
 const WEB = 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12';
-const NEWEST = 'joining-from-an-invitation-confirms-an-emailed-code-2026-12';
+const NEWEST = 'authenticator-code-asked-before-any-organization-data-2026-12';
+const PHONE_NOTICE = 'phone-sign-in-notice-help-desk-view-and-export-files-2026-12';
+const INVITE = 'joining-from-an-invitation-confirms-an-emailed-code-2026-12';
 const NEWER = 'invitation-limits-photo-identification-limit-and-public-link-access-2026-12';
 const rel = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (eid: string) => rel().entries.find((e) => e.id === eid)!;
@@ -32,20 +34,23 @@ const PROOF = 'phone-order-proof-of-delivery-follows-approve-fulfill-orders';
 // Re-pinned by docs/whats-new-limits-and-public-link-access (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-14T02:38:00Z): the published release invitation-limits-photo-identification-limit-and-public-link-access-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower, every list of newer releases, every read set and every seen mark takes it, the draft lists do not, and the placeholder takes 2026-12-14T04:19:00Z. Nothing is loosened.
 // Re-pinned by docs/whats-new-invited-sign-up-code (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-14T04:19:00Z): the published release joining-from-an-invitation-confirms-an-emailed-code-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower, every list of newer releases, every read set and every seen mark takes it, the draft lists do not, and the placeholder takes 2026-12-14T06:39:00Z. Nothing is loosened.
 // Re-pinned by docs/whats-new-phone-1214 (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new phone release, and the Liquid Glass placeholder minute 2026-12-14T06:39:00Z): the published release phone-sign-in-notice-help-desk-view-and-export-files-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one. Nothing is loosened.
+// Re-pinned by web/whats-new-gate-release (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-14T13:45:00Z): the published release authenticator-code-asked-before-any-organization-data-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower, every list of newer releases, every read set and every seen mark takes it, the draft lists do not, and the placeholder takes 2026-12-14T19:32:00Z. Nothing is loosened.
 describe('the phone release of docs/whats-new-phone-1213: published in its place', () => {
   // Renamed by docs/whats-new-limits-and-public-link-access (2026-12-14; was: "is held once, at revision 1, as a published release directly below the Liquid Glass draft and above the web release, and the registry validates"): the web release of 2026-12-14 is published between the draft and this release. Claim kept: held once, at revision 1, published, directly above the web release of 2026-12-12 and 2026-12-13.
   it('is held once, at revision 1, as a published release below the Liquid Glass draft and the newer web release, directly above the earlier web release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[2]!.id).toBe(NEWEST);
-    expect(RELEASES[3]!.id).toBe(NEWER);
-    expect(RELEASES[4]!.id).toBe(ID);
-    expect(RELEASES[5]!.id).toBe(WEB);
+    expect(RELEASES[1]!.id).toBe(NEWEST);
+    expect(RELEASES[2]!.id).toBe(PHONE_NOTICE);
+    expect(RELEASES[3]!.id).toBe(INVITE);
+    expect(RELEASES[4]!.id).toBe(NEWER);
+    expect(RELEASES[5]!.id).toBe(ID);
+    expect(RELEASES[6]!.id).toBe(WEB);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T02:38:00Z');
-    expect(Date.parse(RELEASES[3]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
+    expect(Date.parse(RELEASES[4]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[7]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -59,10 +64,10 @@ describe('the phone release of docs/whats-new-phone-1213: published in its place
     };
     expect(visibleReleases(RELEASES, owner).map((r) => r.id)).toContain(ID);
     const list = buildReleaseList(RELEASES, owner, [], null);
-    expect(list.releases[2]!.id).toBe(ID);
-    expect(list.latestUnread?.id).toBe('phone-sign-in-notice-help-desk-view-and-export-files-2026-12');
+    expect(list.releases[3]!.id).toBe(ID);
+    expect(list.latestUnread?.id).toBe(NEWEST);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`${'phone-sign-in-notice-help-desk-view-and-export-files-2026-12'}@1:published|${NEWEST}@1:published|${NEWER}@1:published|${ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`${NEWEST}@1:published|${PHONE_NOTICE}@1:published|${INVITE}@1:published|${NEWER}@1:published|${ID}@1:published|`)).toBe(true);
   });
 });
 
