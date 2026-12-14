@@ -48,7 +48,7 @@ function fill(value: string, confirm = value) {
 /** The whole way to the create button: details, the code step, a six-digit code. */
 async function fillAndCode(value: string, code = '123456') {
   fill(value);
-  const input = await screen.findByLabelText(/Enter the 6-digit code/);
+  const input = await screen.findByLabelText("6-digit code");
   fireEvent.change(input, { target: { value: code } });
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 }
@@ -77,8 +77,8 @@ describe('InviteSignupForm password rule', () => {
 
   it('sends a password that meets the rule, with the code, on the second step', async () => {
     fill(GOOD_VALUE);
-    await screen.findByLabelText(/Enter the 6-digit code/);
-    fireEvent.change(screen.getByLabelText(/Enter the 6-digit code/), {
+    await screen.findByLabelText("6-digit code");
+    fireEvent.change(screen.getByLabelText("6-digit code"), {
       target: { value: '123456' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
@@ -113,7 +113,7 @@ describe('InviteSignupForm password rule', () => {
 describe('InviteSignupForm code step', () => {
   it('the first press sends only the token, never the password, and the account is not asked for', async () => {
     fill(GOOD_VALUE);
-    await screen.findByLabelText(/Enter the 6-digit code/);
+    await screen.findByLabelText("6-digit code");
     expect(h.sendCode).toHaveBeenCalledTimes(1);
     expect(h.sendCode).toHaveBeenCalledWith({ token: 'invite-ref-0001' });
     expect(h.action).not.toHaveBeenCalled();
@@ -121,9 +121,14 @@ describe('InviteSignupForm code step', () => {
 
   it('shows the prompt with the address, a numeric one-time-code input, and the focus moves to it', async () => {
     fill(GOOD_VALUE);
-    const input = (await screen.findByLabelText(
-      'Enter the 6-digit code we emailed to new.member@example.test',
-    )) as HTMLInputElement;
+    const input = (await screen.findByLabelText('6-digit code')) as HTMLInputElement;
+    const ask = document.getElementById('invite-code-ask')!;
+    expect(ask.textContent).toBe(
+      'We emailed a 6-digit code to new.member@example.test. Enter it below. It works for 10 minutes.',
+    );
+    expect(ask.querySelector('span')?.textContent).toBe('new.member@example.test');
+    expect(ask.querySelector('span')?.className).toContain('font-medium');
+    expect(input.getAttribute('aria-describedby')).toBe('invite-code-ask');
     expect(input.getAttribute('autocomplete')).toBe('one-time-code');
     expect(input.getAttribute('inputmode')).toBe('numeric');
     await waitFor(() => expect(document.activeElement).toBe(input));
@@ -134,7 +139,7 @@ describe('InviteSignupForm code step', () => {
 
   it('keeps only digits, six at most, even when pasted with a space', async () => {
     fill(GOOD_VALUE);
-    const input = (await screen.findByLabelText(/Enter the 6-digit code/)) as HTMLInputElement;
+    const input = (await screen.findByLabelText("6-digit code")) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '123 456789' } });
     expect(input.value).toBe('123456');
   });
@@ -152,7 +157,7 @@ describe('InviteSignupForm code step', () => {
       .mockResolvedValueOnce({ ok: true, data: { challenge: 'v1.challenge-1', expiresAt: 1 } })
       .mockResolvedValueOnce({ ok: true, data: { challenge: 'v1.challenge-2', expiresAt: 2 } });
     fill(GOOD_VALUE);
-    const input = (await screen.findByLabelText(/Enter the 6-digit code/)) as HTMLInputElement;
+    const input = (await screen.findByLabelText("6-digit code")) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '111111' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send a new code' }));
     await waitFor(() => expect(h.sendCode).toHaveBeenCalledTimes(2));
@@ -173,23 +178,52 @@ describe('InviteSignupForm code step', () => {
     });
     fill(GOOD_VALUE);
     await waitFor(() => expect(h.error).toHaveBeenCalledWith('Too many attempts. Try again later.'));
-    expect(screen.queryByLabelText(/Enter the 6-digit code/)).toBeNull();
+    expect(screen.queryByLabelText("6-digit code")).toBeNull();
     expect(screen.getByLabelText('Choose a password')).toBeTruthy();
   });
 
-  it("shows the server's code sentence when the code is refused, and stays on the code step", async () => {
+  it.each([
+    'That code is not valid. Check the email we sent you and try again.',
+    'That code has expired. Send a new code and try again.',
+    'Too many attempts. Try again later.',
+  ])('the server sentence "%s" shows at the code field, with no toast, focus and selection back', async (message) => {
+    h.action.mockResolvedValue({ ok: false, error: { code: 'validation_error', message } });
+    await fillAndCode(GOOD_VALUE);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(message);
+    expect(h.error).not.toHaveBeenCalled();
+    const input = screen.getByLabelText('6-digit code') as HTMLInputElement;
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('invite-code-ask invite-code-error');
+    expect(alert.id).toBe('invite-code-error');
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(6);
+  });
+
+  it('another refusal at the last step still raises the toast, and no alert at the field', async () => {
     h.action.mockResolvedValue({
       ok: false,
-      error: {
-        code: 'validation_error',
-        message: 'That code has expired. Send a new code and try again.',
-      },
+      error: { code: 'validation_error', message: 'Invite has expired' },
     });
     await fillAndCode(GOOD_VALUE);
-    await waitFor(() =>
-      expect(h.error).toHaveBeenCalledWith('That code has expired. Send a new code and try again.'),
+    await waitFor(() => expect(h.error).toHaveBeenCalledWith('Invite has expired'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('Send a new code refused by the limit shows that sentence at the field, with no toast', async () => {
+    fill(GOOD_VALUE);
+    await screen.findByLabelText('6-digit code');
+    h.sendCode.mockResolvedValue({
+      ok: false,
+      error: { code: 'rate_limited', message: 'Too many attempts. Try again later.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send a new code' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Too many attempts. Try again later.',
     );
-    expect(screen.getByLabelText(/Enter the 6-digit code/)).toBeTruthy();
+    expect(h.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('6-digit code')));
   });
 
   it('Back returns to the details with the typed values kept, and sends nothing', async () => {
@@ -198,7 +232,7 @@ describe('InviteSignupForm code step', () => {
     fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value: GOOD_VALUE } });
     fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: GOOD_VALUE } });
     fireEvent.click(screen.getByRole('button', { name: 'Accept & create account' }));
-    await screen.findByLabelText(/Enter the 6-digit code/);
+    await screen.findByLabelText("6-digit code");
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('New Member');
     expect((screen.getByLabelText('Choose a password') as HTMLInputElement).value).toBe(GOOD_VALUE);

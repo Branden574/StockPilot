@@ -46,13 +46,13 @@ async function openCodeStep() {
   fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value: VALUE } });
   fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: VALUE } });
   fireEvent.click(screen.getByRole('button', { name: 'Accept & create account' }));
-  await screen.findByLabelText(/Enter the 6-digit code/);
+  await screen.findByLabelText("6-digit code");
 }
 
 /** The whole way: details, the code step, the code, the create button. */
 async function press() {
   await openCodeStep();
-  fireEvent.change(screen.getByLabelText(/Enter the 6-digit code/), { target: { value: '123456' } });
+  fireEvent.change(screen.getByLabelText("6-digit code"), { target: { value: '123456' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 }
 
@@ -116,7 +116,7 @@ describe('InviteSignupForm when the request gets no answer', () => {
         "We couldn't send the code. Check your connection and try again.",
       ),
     );
-    expect(screen.queryByLabelText(/Enter the 6-digit code/)).toBeNull();
+    expect(screen.queryByLabelText("6-digit code")).toBeNull();
     expect(action).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Accept & create account' })).toBeEnabled(),

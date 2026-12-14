@@ -15,7 +15,11 @@ import { acceptInviteWithSignupAction, sendInviteSignupCodeAction } from '@/serv
 
 import { PASSWORD_RULE_MESSAGES, passwordSchema } from '@stockpilot/core';
 
-import { INVITE_CODE_INVALID_COPY } from './invite-copy';
+import {
+  INVITE_CODE_EXPIRED_COPY,
+  INVITE_CODE_INVALID_COPY,
+  INVITE_CODE_LIMIT_COPY,
+} from './invite-copy';
 
 /**
  * The shared password rule, in the schema's own words (packages/core
@@ -43,6 +47,13 @@ const SIGNUP_UNCONFIRMED =
 function noAnswerMessage(e: unknown): string {
   return isActionOutOfDate(e) ? requestUnconfirmedMessage(e, '', '') : SIGNUP_UNCONFIRMED;
 }
+
+/** The server's answers about the code itself: shown at the field, not as a toast. */
+const CODE_SENTENCES: readonly string[] = [
+  INVITE_CODE_INVALID_COPY,
+  INVITE_CODE_EXPIRED_COPY,
+  INVITE_CODE_LIMIT_COPY,
+];
 
 /**
  * What a send of the code that got no answer says. Nothing was made: the
@@ -81,12 +92,17 @@ export function InviteSignupForm({ token, email }: InviteSignupFormProps) {
   }, [challenge]);
 
   /** Asks for a code; answers its challenge, or null when none was sent (the person was told why). */
-  async function requestCode(): Promise<string | null> {
+  async function requestCode(atField = false): Promise<string | null> {
     setSubmitting(true);
     try {
       const res = await sendInviteSignupCodeAction({ token });
       if (!res.ok) {
-        toast.error(res.error.message);
+        if (atField && CODE_SENTENCES.includes(res.error.message)) {
+          setCodeError(res.error.message);
+          focusCode();
+        } else {
+          toast.error(res.error.message);
+        }
         return null;
       }
       return res.data.challenge;
@@ -100,8 +116,16 @@ export function InviteSignupForm({ token, email }: InviteSignupFormProps) {
     }
   }
 
+  /** Focus back in the code input with its content selected, to type over it. */
+  function focusCode() {
+    window.setTimeout(() => {
+      codeRef.current?.focus();
+      codeRef.current?.select();
+    }, 0);
+  }
+
   async function sendAgain() {
-    const next = await requestCode();
+    const next = await requestCode(true);
     if (next === null) return;
     setChallenge(next);
     setCode('');
@@ -153,7 +177,12 @@ export function InviteSignupForm({ token, email }: InviteSignupFormProps) {
       setSubmitting(false);
     }
     if (!res.ok) {
-      toast.error(res.error.message);
+      if (CODE_SENTENCES.includes(res.error.message)) {
+        setCodeError(res.error.message);
+        focusCode();
+      } else {
+        toast.error(res.error.message);
+      }
       return;
     }
     toast.success('Account created. Welcome aboard.');
@@ -165,7 +194,12 @@ export function InviteSignupForm({ token, email }: InviteSignupFormProps) {
     return (
       <form onSubmit={submit} className="space-y-4" noValidate>
         <div className="space-y-2">
-          <Label htmlFor="invite-code">Enter the 6-digit code we emailed to {email}</Label>
+          <p id="invite-code-ask" className="text-muted-foreground text-[13.5px] leading-[20.25px]">
+            We emailed a 6-digit code to{' '}
+            <span className="text-foreground font-medium">{email}</span>. Enter it below. It works
+            for 10 minutes.
+          </p>
+          <Label htmlFor="invite-code">6-digit code</Label>
           <Input
             ref={codeRef}
             id="invite-code"
@@ -180,7 +214,7 @@ export function InviteSignupForm({ token, email }: InviteSignupFormProps) {
               setCodeError(null);
             }}
             aria-invalid={!!codeError}
-            aria-describedby={codeError ? 'invite-code-error' : undefined}
+            aria-describedby={codeError ? 'invite-code-ask invite-code-error' : 'invite-code-ask'}
             className="font-mono tracking-widest sm:h-10"
             required
           />
