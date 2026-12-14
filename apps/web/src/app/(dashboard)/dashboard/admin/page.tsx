@@ -16,6 +16,7 @@ import { currentUserIsPlatformAdmin } from '@/lib/auth/platform-admin';
 import { requireOrgContext } from '@/lib/auth/session';
 import { effectiveNavLabel } from '@/lib/nav-labels';
 import { createClient } from '@/lib/supabase/server';
+import { can } from '@stockpilot/core';
 
 import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass settings and administration composition (stage 4:
@@ -42,6 +43,9 @@ export default async function AdminOverviewPage() {
   const ctx = await requireOrgContext();
   const platformAdmin = await currentUserIsPlatformAdmin();
   const supabase = await createClient();
+  // The pending invitations count is for people who hold Invite members, the
+  // permission the Team page asks. Without it the table is not read at all.
+  const canSeeInvites = can(ctx, 'members:invite');
 
   const [chartersRes, warehousesRes, membersRes, invitesRes, auditRes, title] = await Promise.all([
     supabase
@@ -59,14 +63,16 @@ export default async function AdminOverviewPage() {
       .select('id', { count: 'exact', head: true })
       .eq('organization_id', ctx.organizationId)
       .not('accepted_at', 'is', null),
-    supabase
-      .from('organization_invites')
-      .select('id', { count: 'exact', head: true })
-      .eq('organization_id', ctx.organizationId)
-      .is('accepted_at', null)
-      // Withdrawn (a removal or an account deletion) is never pending.
-      .is('revoked_at', null)
-      .gt('expires_at', new Date().toISOString()),
+    canSeeInvites
+      ? supabase
+          .from('organization_invites')
+          .select('id', { count: 'exact', head: true })
+          .eq('organization_id', ctx.organizationId)
+          .is('accepted_at', null)
+          // Withdrawn (a removal or an account deletion) is never pending.
+          .is('revoked_at', null)
+          .gt('expires_at', new Date().toISOString())
+      : Promise.resolve(null),
     supabase
       .from('audit_logs')
       .select('id', { count: 'exact', head: true })
@@ -96,9 +102,11 @@ export default async function AdminOverviewPage() {
       href: '/dashboard/admin/users',
       icon: Users,
       title: 'Users & invites',
-      description: `${membersRes.count ?? 0} active · ${invitesRes.count ?? 0} pending invite${
-        (invitesRes.count ?? 0) === 1 ? '' : 's'
-      }`,
+      description: canSeeInvites
+        ? `${membersRes.count ?? 0} active · ${invitesRes?.count ?? 0} pending invite${
+            (invitesRes?.count ?? 0) === 1 ? '' : 's'
+          }`
+        : `${membersRes.count ?? 0} active`,
       count: membersRes.count ?? 0,
     },
     {
