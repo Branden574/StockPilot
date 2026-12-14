@@ -54,6 +54,7 @@
 
 begin;
 select plan(102);
+-- Re-pinned by 0596: the control also drops the rule 0596 puts on user_release_state, which record_release_state writes.
 
 \set ea  '\'a0585000-0000-4000-8000-0000000000a2\''
 \set nf  '\'a0585000-0000-4000-8000-0000000000a3\''
@@ -465,7 +466,7 @@ select is(pg_temp.run('authenticated', :ea, 'aal1', $q$select public.record_rele
   'H6: record_release_state (SECURITY INVOKER; the web calls it only after the code page) writes user_onboarding as the caller, and is refused at aal1 for want of the write');
 select is(pg_temp.run('authenticated', :ea, 'aal2', $q$select coalesce(public.record_release_state('s6d5-probe', 1, 'read')::text, 'void')$q$), '',
   'H7: and it works at aal2');
-select is(pg_temp.run('authenticated', :ea, 'aal1', $q$select coalesce(public.record_release_state('s6d5-probe', 1, 'read')::text, 'void')$q$, 'q', false), '',
+select is(pg_temp.run('authenticated', :ea, 'aal1', $q$select coalesce(public.record_release_state('s6d5-probe', 1, 'read')::text, 'void')$q$, 'q', false, 'drop policy aal2_gate on public.user_release_state'), '',
   'H8 (control): it works at aal1 with the new rules removed');
 
 -- ── PART G: the sweep ───────────────────────────────────────────────────────

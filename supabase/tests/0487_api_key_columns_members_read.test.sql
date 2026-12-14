@@ -222,7 +222,9 @@ select is(
   || ' # ' ||
   (select string_agg(t.tgname || ':' || t.tgtype::text || ':' || t.tgenabled::text, ', ' order by t.tgname collate "C")
      from pg_trigger t where t.tgrelid = 'public.api_keys'::regclass and not t.tgisinternal),
-  'api_keys_admin_all:*:true:authenticated:has_org_role(organization_id, ''admin''::text):has_org_role(organization_id, ''admin''::text)'
+  -- Re-pinned by feat/remaining-tables-need-the-authenticator-code: the session rule (aal2_gate) is now listed before the row policy.
+  'aal2_gate:*:false:authenticated:( SELECT gate.session_meets_mfa() AS session_meets_mfa):( SELECT gate.session_meets_mfa() AS session_meets_mfa), '
+  || 'api_keys_admin_all:*:true:authenticated:has_org_role(organization_id, ''admin''::text):has_org_role(organization_id, ''admin''::text)'
   || ' # trg_zz_api_keys_organization_fixed:19:O, trg_zzz_api_keys_change_rules:31:O',
   '0487/8: the row policy (an admin of the key''s organization) and the two triggers are unchanged');
 select is(

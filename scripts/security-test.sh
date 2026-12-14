@@ -2203,6 +2203,47 @@ PGTAP_TESTS=(
   # statements. The lock footprint is
   # scripts/db-concurrency/0594_migration_lock_footprint.sh.
   supabase/tests/0594_reservations_and_overrides_need_the_authenticator_code.test.sql
+
+  # 0595: the table(s) of migration 0595 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0595_quiet_rows_01_need_the_authenticator_code.test.sql
+  # 0596: the table(s) of migration 0596 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0596_quiet_rows_02_need_the_authenticator_code.test.sql
+  # 0597: the table(s) of migration 0597 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0597_quiet_rows_03_need_the_authenticator_code.test.sql
+  # 0598: the table(s) of migration 0598 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0598_quiet_rows_04_need_the_authenticator_code.test.sql
+  # 0599: the table(s) of migration 0599 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0599_quiet_rows_05_need_the_authenticator_code.test.sql
+  # 0600: the table(s) of migration 0600 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0600_quiet_rows_06_need_the_authenticator_code.test.sql
+  # 0601: the table(s) of migration 0601 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0601_quiet_rows_07_need_the_authenticator_code.test.sql
+  # 0602: the table(s) of migration 0602 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0602_quiet_rows_08_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

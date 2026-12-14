@@ -46,6 +46,7 @@
 
 begin;
 select plan(186);
+-- Re-pinned by 0601: the po_import_lines rule makes that table unchanged by the 0593 rule, so G2 and G3 do not list it.
 
 -- ── Fixture ─────────────────────────────────────────────────────────────────
 insert into auth.users (id, email, raw_user_meta_data)
@@ -574,9 +575,9 @@ create temp table sw as select s.label, pg_temp.sweep(s.label, true) as gate_on,
 
 select is((select string_agg(label, ',' order by label) from sw where gate_on = gate_off and label in ('E2', 'NF', 'UV', 'ANON', 'SVC')), 'ANON,E2,NF,SVC,UV',
   'G1: for the sessions that are not owing a code, the rows seen in every table of public are the same with and without the new rule');
-select is((select pg_temp.diff(gate_on, gate_off) from sw where label = 'E1'), 'po_import_lines,po_imports,purchase_orders,rentals',
+select is((select pg_temp.diff(gate_on, gate_off) from sw where label = 'E1'), 'po_imports,purchase_orders,rentals',
   'G2: for the session owing its code the tables whose row counts change are the ones of this file and the tables whose rules read them (pinned) [G.E1.purchase_orders]');
-select is((select pg_temp.diff(gate_on, gate_off) from sw where label = 'AD'), 'po_import_lines,po_imports,purchase_orders,rentals',
+select is((select pg_temp.diff(gate_on, gate_off) from sw where label = 'AD'), 'po_imports,purchase_orders,rentals',
   'G3: the same for the enrolled admin (pinned) [G.AD.purchase_orders]');
 select is((select (length(gate_off) - length(replace(gate_off, ',', '')))::int from sw where label = 'E2') >= 6, true,
   'G4: control, the sweep sees at least six non-empty tables at the second level');
