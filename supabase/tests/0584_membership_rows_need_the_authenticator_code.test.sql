@@ -69,6 +69,7 @@ begin;
 select plan(102);
 -- Re-pinned by 0583: user_profiles no longer differs between the 0584 rules on and off, so G2, G6 and P13 expect that.
 -- Re-pinned by 0586: the organization row needs the code, so G5, P4, P15 and P16 expect that.
+-- Re-pinned by 0591: the notifications rule adds notifications to the tables G5 lists.
 
 \set orgA '\'a0584000-0000-4000-8000-00000000000a\''
 \set orgB '\'a0584000-0000-4000-8000-00000000000b\''
@@ -505,8 +506,8 @@ select is((select pg_temp.cnt(gate_on, 'saved_views') || '/' || pg_temp.cnt(gate
           '1/1/1/1',
   'G4: the tables whose rules read this table inline for the caller''s own row (saved views, tolerance profiles) show an enrolled account at the first level the same rows with and without the new rules');
 select is((select pg_temp.diff(a.gate_on, b.gate_on) from sw a, sw b where a.label = 'E1' and b.label = 'E2'),
-          'organization_members,organizations,user_profiles',
-  'G5: the first-level sweep of the enrolled account differs from the same account''s second-level sweep in exactly those three tables');
+          'notifications,organization_members,organizations,user_profiles',
+  'G5: the first-level sweep of the enrolled account differs from the same account''s second-level sweep in exactly those four tables');
 select is((select split_part(split_part(gate_on, 'user_profiles=', 2), ',', 1) from sw where label = 'E1')
           || '/' || (select split_part(split_part(gate_off, 'user_profiles=', 2), ',', 1) from sw where label = 'E1')
           || '/' || (select split_part(split_part(gate_on, 'user_profiles=', 2), ',', 1) from sw where label = 'E2'),

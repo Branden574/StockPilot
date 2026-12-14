@@ -2136,6 +2136,73 @@ PGTAP_TESTS=(
   # and the preflight and post-check replayed from the recorded statements.
   # The lock footprint is scripts/db-concurrency/0587_migration_lock_footprint.sh.
   supabase/tests/0587_stored_files_need_the_authenticator_code.test.sql
+
+  # Live tables need the authenticator code (0589, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.inventory_items. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0589_migration_lock_footprint.sh.
+  supabase/tests/0589_inventory_items_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0590, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.stock_movements. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0590_migration_lock_footprint.sh.
+  supabase/tests/0590_stock_movements_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0591, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.notifications. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0591_migration_lock_footprint.sh.
+  supabase/tests/0591_notifications_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0592, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.order_requests. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0592_migration_lock_footprint.sh.
+  supabase/tests/0592_order_requests_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0593, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.purchase_orders, public.rentals and public.po_imports. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0593_migration_lock_footprint.sh.
+  supabase/tests/0593_purchasing_rows_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0594, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.stock_reservations, public.role_permission_overrides and public.user_permission_overrides. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0594_migration_lock_footprint.sh.
+  supabase/tests/0594_reservations_and_overrides_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
