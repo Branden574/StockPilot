@@ -37,6 +37,7 @@
 begin;
 select plan(34);
 -- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+-- Re-pinned by 0621: the read privilege of inventory_stock and putaway_moves is given back inside each undone block, and the two tables answer a member's read with a refusal.
 create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
 foreach t in array array[
   'public.import_jobs',
@@ -157,6 +158,7 @@ declare v_state text; v_msg text; v_hint text;
 begin
   begin
     perform pg_temp.s6p_gate_off();
+    grant select on table public.inventory_stock, public.putaway_moves to anon, authenticated;
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -219,8 +221,8 @@ select is(
   || '|' ||
   (select count(*) from unnest(pg_temp.tables()) t(t), unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p(p)
     where has_table_privilege('service_role', format('public.%I', t.t), p.p)),
-  '10|20',
-  'D3: both API roles keep SELECT and the server''s role keeps all four privileges on each of the five tables');
+  '6|20',
+  'D3: both API roles keep SELECT (on the three tables 0621 leaves it on) and the server''s role keeps all four privileges on each of the five tables');
 select is(
   (select array_agg(pol.polname || ':' || pol.polcmd::text order by pol.polname)
      from pg_policy pol where pol.polrelid = 'storage.objects'::regclass and pol.polname like 'size-count-training%'),
@@ -275,11 +277,11 @@ select is(
 -- ══ K. Kept working ═══════════════════════════════════════════════════════
 select is(
   pg_temp.all_tables('authenticated', :mgrA, 'select'),
-  E'import_jobs=ok:1\ninventory_stock=ok:1\nputaway_moves=ok:1\nsize_count_adjustments=ok:1\ntolerance_profiles=ok:1\n',
+  E'import_jobs=ok:1\ninventory_stock=ERR:42501:permission denied for table inventory_stock\nputaway_moves=ERR:42501:permission denied for table putaway_moves\nsize_count_adjustments=ok:1\ntolerance_profiles=ok:1\n',
   'K1: a manager reads their organization''s row of each of the five tables');
 select is(
   pg_temp.all_tables('authenticated', :stfB, 'select'),
-  E'import_jobs=ok:0\ninventory_stock=ok:0\nputaway_moves=ok:0\nsize_count_adjustments=ok:0\ntolerance_profiles=ok:0\n',
+  E'import_jobs=ok:0\ninventory_stock=ERR:42501:permission denied for table inventory_stock\nputaway_moves=ERR:42501:permission denied for table putaway_moves\nsize_count_adjustments=ok:0\ntolerance_profiles=ok:0\n',
   'K2: a member of another organization reads none');
 select is(
   pg_temp.all_tables('service_role', '', 'insert') ||

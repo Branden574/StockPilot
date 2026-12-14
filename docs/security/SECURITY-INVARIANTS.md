@@ -2654,6 +2654,27 @@ actually fire.
   and the lock footprint in
   `scripts/db-concurrency/0620_migration_lock_footprint.sh`.
 
+### INV-C37 — two tables that only the server's role uses give the API roles no privilege
+
+- **Invariant**: `inventory_stock` and `putaway_moves` give neither `anon`
+  nor `authenticated` any table or column privilege (read or write). Their
+  rules (the SELECT rule and `aal2_gate`) and row level security are as they
+  were; the server's own role keeps SELECT, INSERT, UPDATE and DELETE. The
+  put-away function (`putaway_transfer`, caller rights) is executable by the
+  server's role only. No view, no foreign key, no rule of another table and
+  no caller-rights function other than that one depends on either table.
+- **Why it matters**: nothing a member does in the web app or on the phone
+  reads or writes these tables; a privilege that no flow uses is a read path
+  that only a hand-made request could take.
+- **Enforced by**: migration 0621 (a REVOKE per table), behind a preflight
+  (the rules are the pinned ones, the census above, a lock-out guard for the
+  server's role; a second run stops) and a post-check.
+- **Tested at**:
+  [`0621_two_unused_warehouse_tables_closed_to_member_roles.test.sql`](../../supabase/tests/0621_two_unused_warehouse_tables_closed_to_member_roles.test.sql)
+  (catalog, refusals for every default role, flows that keep working, the
+  preflight and post-check replayed from the recorded statements); lock
+  footprint in `scripts/db-concurrency/0621_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
