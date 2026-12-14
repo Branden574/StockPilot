@@ -13,6 +13,7 @@ import { reportError } from '@/lib/error-reporter';
 
 import { extractIsbnsFromText } from './isbn-extract';
 import { lookupIsbn, normalizeIsbn } from './lookup';
+import { organizationModelFallbackBound } from './lookup-model-limits';
 
 /**
  * AI-augmented ISBN extraction. The deterministic regex in
@@ -235,10 +236,14 @@ async function callModelOnBuffer(
  */
 async function verifyLowConfidence(
   candidates: AiExtractCandidate[],
+  organizationId: string,
 ): Promise<Set<string>> {
   const targets = candidates.filter((c) => c.confidence === 'low');
   if (targets.length === 0) return new Set();
   const verified = new Set<string>();
+  // Only the organization's daily cap bounds the model here; at the cap the
+  // candidate stays unverified and is dropped, as a free-source miss is.
+  const modelFallback = organizationModelFallbackBound(organizationId);
   // Concurrency 4, same budget as the dashboard lookups.
   const concurrency = 4;
   let cursor = 0;
@@ -247,7 +252,7 @@ async function verifyLowConfidence(
       const idx = cursor++;
       const c = targets[idx]!;
       try {
-        const meta = await lookupIsbn(c.isbn);
+        const meta = await lookupIsbn(c.isbn, { modelFallback });
         if (meta?.title) verified.add(c.isbn);
       } catch {
         // ignore — treated as unverified
@@ -268,9 +273,10 @@ async function verifyLowConfidence(
 async function mergeRegexAndAi(
   regexHits: string[],
   aiCandidates: AiExtractCandidate[],
+  organizationId: string,
 ): Promise<AiExtractResult> {
   const regexSet = new Set(regexHits);
-  const verifiedLowConf = await verifyLowConfidence(aiCandidates);
+  const verifiedLowConf = await verifyLowConfidence(aiCandidates, organizationId);
 
   const seen = new Set<string>(regexHits);
   const finalIsbns: string[] = [...regexHits];
@@ -329,7 +335,7 @@ export async function aiExtractIsbnsFromBuffer(
     reportModelFailure(err, report, 'multimodal');
     return { isbns: [], candidates: [], notes: AI_UNAVAILABLE_NOTE };
   }
-  return mergeRegexAndAi([], aiCandidates);
+  return mergeRegexAndAi([], aiCandidates, report.organizationId);
 }
 
 export async function aiExtractIsbns(
@@ -355,5 +361,5 @@ export async function aiExtractIsbns(
       notes: AI_UNAVAILABLE_REGEX_ONLY_NOTE,
     };
   }
-  return mergeRegexAndAi(regexHits, aiCandidates);
+  return mergeRegexAndAi(regexHits, aiCandidates, report.organizationId);
 }
