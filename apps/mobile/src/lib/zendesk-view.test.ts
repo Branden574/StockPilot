@@ -38,18 +38,19 @@ describe('zendeskAgentUri', () => {
 
 describe('zendeskLoadDecision', () => {
   const req = (url: string, isTopFrame = true) => ({ url, isTopFrame });
-  it('loads any https address, blank pages, mail and phone links, and frames', () => {
+  it('loads any https address, blank pages, and https frames', () => {
     expect(zendeskLoadDecision(req('https://acme-demo.zendesk.com/agent/tickets/1'))).toBe('allow');
     expect(zendeskLoadDecision(req('https://login.example.test/sso'))).toBe('allow');
     expect(zendeskLoadDecision(req('about:blank'))).toBe('allow');
-    expect(zendeskLoadDecision(req('mailto:someone@example.test'))).toBe('allow');
-    expect(zendeskLoadDecision(req('tel:+15555550100'))).toBe('allow');
     expect(zendeskLoadDecision(req('https://static.example.test/frame', false))).toBe('allow');
   });
-  it('refuses plain http and any other scheme', () => {
+  // Mail and phone links never reach this rule: the library's default origin
+  // whitelist (http and https) hands them to the system.
+  it('refuses plain http and anything else that reaches it', () => {
     expect(zendeskLoadDecision(req('http://acme-demo.zendesk.com/agent'))).toBe('block');
     expect(zendeskLoadDecision(req('javascript:alert(1)'))).toBe('block');
     expect(zendeskLoadDecision(req('file:///etc/hosts'))).toBe('block');
+    expect(zendeskLoadDecision(req('mailto:someone@example.test'))).toBe('block');
     expect(zendeskLoadDecision(req('not a url'))).toBe('block');
   });
 });
@@ -60,6 +61,9 @@ describe('the web view screen', () => {
     expect(src).not.toContain('useLocalSearchParams');
     expect(src).toContain("api<ConnectionResponse>('/api/v1/zendesk/connection')");
     expect(src).toContain('connectedSubdomain(');
+  });
+  it('leaves the library default origin whitelist alone, so other schemes go to the system', () => {
+    expect(src).not.toContain('originWhitelist');
   });
   it('limits navigation inside the view to loads the rule allows, and opens nothing outside the app', () => {
     expect(src).toContain('onShouldStartLoadWithRequest');

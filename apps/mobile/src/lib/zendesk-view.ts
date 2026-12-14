@@ -33,10 +33,13 @@ export function zendeskAgentUri(subdomain: string | null): string | null {
 export type ZendeskLoadDecision = 'allow' | 'block';
 
 /**
- * allow: load it in the view (any https address, a blank page, a mail or phone
- * link, which the view was handed before this rule existed, or a frame inside
- * a page already shown). block: plain http, and any other scheme.
+ * allow: load it in the view (any https address, or a blank page; a frame
+ * inside a page already shown is https too). block: plain http, and anything
+ * else that reaches this rule. react-native-webview's default originWhitelist
+ * (http and https only, plus about:blank) hands every other scheme (mail and
+ * phone links included) to the system itself and never asks this rule.
  */
+// Where other hosts may load is decided in a later change.
 export function zendeskLoadDecision(req: { url: string; isTopFrame?: boolean }): ZendeskLoadDecision {
   if (req.url === 'about:blank') return 'allow';
   let parsed: URL;
@@ -45,8 +48,5 @@ export function zendeskLoadDecision(req: { url: string; isTopFrame?: boolean }):
   } catch {
     return 'block';
   }
-  if (parsed.protocol === 'https:' || parsed.protocol === 'mailto:' || parsed.protocol === 'tel:') {
-    return 'allow';
-  }
-  return 'block';
+  return parsed.protocol === 'https:' ? 'allow' : 'block';
 }
