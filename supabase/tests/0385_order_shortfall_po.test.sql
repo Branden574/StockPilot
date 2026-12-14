@@ -1051,7 +1051,8 @@ select is(
   -- line of one item sees what the first took and no line is skipped (0497 P1: removing
   -- them and putting the loop's for update of ii back gives 0496's body exactly); for
   -- an order whose items are each on one line the pick is unchanged (0497 S5).
-  'complete_picking(uuid)|3f70b04d8f684de1c162f7db2caf4ec3|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0617: the md5(prosrc) pins of complete_picking 3f70b04d->f00b10fe and partial_pick_line 9e5f2eb1->dcf9652b moved; 0617 adds the items:update check after the warehouse check to each body and nothing else (its test H2 proves it).
+  'complete_picking(uuid)|f00b10fee7f753db314532f880175ff7|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
@@ -1080,7 +1081,7 @@ select is(
   -- line out gives 0390's body); gate, columns and posture unchanged.
   'order_readiness_facts(uuid)|3939dd4a28f21d25850dd700b6d029ca|true|{"search_path=public, pg_temp"}|postgres\n'
   'order_request_in_org(uuid,uuid)|4d88c3f9eef0c34cece9d2d5bdd46b5f|true|{search_path=public}|postgres\n'
-  'partial_pick_line(uuid,numeric)|9e5f2eb13fb654a7629b2abdbe51d131|true|{search_path=public}|postgres\n'
+  'partial_pick_line(uuid,numeric)|dcf9652b8a1032b6e2e6954fe2ec5e9d|true|{search_path=public}|postgres\n'
   'po_line_items_not_orderable(uuid,uuid[])|dd3565f51edcc9b84e2b00b853ba8c2a|true|{"search_path=public, pg_temp"}|postgres\n'
   'po_over_approval_threshold(uuid,numeric)|9175487be2556e9c0fb23812e0ec6503|true|{search_path=public}|postgres\n'
   'po_status_for_line_write(uuid,uuid)|38c35a2979bbe0a924ea353155074c4c|true|{search_path=public}|postgres\n'

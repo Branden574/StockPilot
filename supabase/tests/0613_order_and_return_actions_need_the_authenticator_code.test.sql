@@ -380,14 +380,18 @@ insert into code_fn (k, sig, old_md5, new_md5, comment_md5) values
 create function pg_temp.block() returns text language sql immutable as $f$
   select E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n'
 $f$;
+-- Re-pinned by 0617: complete_picking and complete_picking_with_racks gain the items:update check 0617 adds after the warehouse check (md5 3f70b04d->f00b10fe, e451f778->bbaaee51); the helpers below take that check out where this file compares a body with 0613's (its test H2 proves it is the only change).
+create function pg_temp.b0617() returns text language sql immutable as $f$
+  select E'  -- The permission the web asks for this action: items:update, through\n  -- has_permission (a per-person or per-role setting applies), as well as\n  -- the warehouse access above.\n  if not public.has_permission(v_req.organization_id, ''items:update'') then\n    raise exception ''forbidden'' using errcode = ''42501'';\n  end if;\n'
+$f$;
 
 select is(
   (select string_agg(f.k || '=' || md5(p.prosrc), ', ' order by f.k) from code_fn f join pg_proc p on p.oid = f.sig),
-  'alvl=0619a26c2255c3ccf69bcab3162e9364, aoreq=44afdfe7c3952a7eea4a9bf39a90a203, apart=e83771e70fc3a8448f3f7a541c60eb83, aret=d3f28b100754c129381f0fa0a783ac91, cpick=3f70b04d8f684de1c162f7db2caf4ec3, cprk=e451f778cfba5b929daec7e59dd92488, cret=53174e1cc9d2afcc76c7f15e1d89adfb, rret=02a0e576963fc41002094396eefff051',
+  'alvl=0619a26c2255c3ccf69bcab3162e9364, aoreq=44afdfe7c3952a7eea4a9bf39a90a203, apart=e83771e70fc3a8448f3f7a541c60eb83, aret=d3f28b100754c129381f0fa0a783ac91, cpick=f00b10fee7f753db314532f880175ff7, cprk=bbaaee512e470117a6cc3a5509bc7bc8, cret=53174e1cc9d2afcc76c7f15e1d89adfb, rret=02a0e576963fc41002094396eefff051',
   'H1: the eight new bodies (md5)');
 select is(
   (select string_agg(f.k || '=' || (length(p.prosrc) - length(replace(p.prosrc, pg_temp.block(), '')) = length(pg_temp.block()))::text
-                     || '/' || (md5(replace(p.prosrc, pg_temp.block(), '')) = f.old_md5)::text, ', ' order by f.k)
+                     || '/' || (md5(replace(replace(p.prosrc, pg_temp.b0617(), ''), pg_temp.block(), '')) = f.old_md5)::text, ', ' order by f.k)
      from code_fn f join pg_proc p on p.oid = f.sig),
   'alvl=true/true, aoreq=true/true, apart=true/true, aret=true/true, cpick=true/true, cprk=true/true, cret=true/true, rret=true/true',
   'H2: each body holds the block exactly once and is its old body exactly (0499, 0394, 0373, md5) once the block is taken out');
@@ -485,7 +489,7 @@ create function pg_temp.before_state() returns text language plpgsql as $f$
 declare r record; v text := '';
 begin
   for r in select pg_get_functiondef(f.sig) as def from code_fn f loop
-    v := v || replace(r.def, pg_temp.block(), '') || ';' || E'\n';
+    v := v || replace(replace(r.def, pg_temp.b0617(), ''), pg_temp.block(), '') || ';' || E'\n';
   end loop;
   return v;
 end $f$;
@@ -512,7 +516,7 @@ select ok(pg_temp.try_block('$code_pre$', pg_temp.before_state()
     || 'revoke execute on function public.apply_level_delta(uuid, numeric, text) from service_role')
   ~ ('^55000:authenticator_code_preflight:authenticator_code_preflight: public\.apply_level_delta\(uuid,numeric,text\) drifted \(7fcd9e854bc09f27ce0b09dbbd05d852\|true\|v\|search_path=public\|plpgsql\|postgres\|\{postgres=X/postgres,authenticated=X/postgres\}\|' || (select md5(obj_description('public.apply_level_delta(uuid,numeric,text)'::regprocedure, 'pg_proc'))) || '\);$'),
   'A6: on that state, with service_role''s EXECUTE taken from apply_level_delta (undone), the preflight stops (55000) naming that function as drifted and showing the ACL it found');
-select is(pg_temp.try_block('$code_post$', null), 'ok',
+select is(pg_temp.try_block('$code_post$', (select string_agg(replace(pg_get_functiondef(f.sig), pg_temp.b0617(), '') || ';', E'\n') from code_fn f where f.k in ('cpick', 'cprk'))), 'ok',
   'A7: on the migrated state the post-check passes');
 select ok(
   (select count(*) from regexp_matches(pg_temp.try_block('$code_post$', pg_temp.before_state()), ' (public\.[a-z_]+)\([a-z0-9,]*\) is not the intended function \(', 'g')) = 8
@@ -555,7 +559,7 @@ select is(
   || '|' || (select string_agg(status, ',' order by status) from public.returns where organization_id = :orgA)
   || '|' || (select count(*) from public.order_requests where organization_id = :orgA)::text
   || '|' || (select md5(prosrc) from pg_proc where oid = to_regprocedure('gate.session_meets_mfa()')),
-  'alvl=0619a26c2255c3ccf69bcab3162e9364, aoreq=44afdfe7c3952a7eea4a9bf39a90a203, apart=e83771e70fc3a8448f3f7a541c60eb83, aret=d3f28b100754c129381f0fa0a783ac91, cpick=3f70b04d8f684de1c162f7db2caf4ec3, cprk=e451f778cfba5b929daec7e59dd92488, cret=53174e1cc9d2afcc76c7f15e1d89adfb, rret=02a0e576963fc41002094396eefff051|3|approved,requested,requested|4|85bf4ab1b6a710b1bb8a5595bb0ffff7',
+  'alvl=0619a26c2255c3ccf69bcab3162e9364, aoreq=44afdfe7c3952a7eea4a9bf39a90a203, apart=e83771e70fc3a8448f3f7a541c60eb83, aret=d3f28b100754c129381f0fa0a783ac91, cpick=f00b10fee7f753db314532f880175ff7, cprk=bbaaee512e470117a6cc3a5509bc7bc8, cret=53174e1cc9d2afcc76c7f15e1d89adfb, rret=02a0e576963fc41002094396eefff051|3|approved,requested,requested|4|85bf4ab1b6a710b1bb8a5595bb0ffff7',
   'Z1: every undone attempt changed nothing: the eight bodies, the helper, the returns and the orders');
 
 select * from finish();
