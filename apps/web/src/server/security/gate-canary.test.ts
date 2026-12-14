@@ -1,3 +1,4 @@
+// Re-pinned by web/gate-canary-min-all
 // Re-pinned by web/gate-canary-min-writes
 import { describe, expect, it } from 'vitest';
 
@@ -16,13 +17,13 @@ describe('MIN_GATE_STAGE', () => {
     expect(GATE_STAGES).toContain(MIN_GATE_STAGE);
   });
 
-  it('ships at writes (the deployer raises it after each database stage is pushed)', () => {
-    expect(MIN_GATE_STAGE).toBe('writes');
+  it('ships at all (the deployer raises it after each database stage is pushed)', () => {
+    expect(MIN_GATE_STAGE).toBe('all');
   });
 
-  it('the default expectation: report is below, writes and all are ok', () => {
+  it('the default expectation: report and writes are below, all is ok', () => {
     expect(classifyGateHeader('report', 200)).toEqual({ kind: 'below', stage: 'report' });
-    expect(classifyGateHeader('writes', 200)).toEqual({ kind: 'ok', stage: 'writes' });
+    expect(classifyGateHeader('writes', 200)).toEqual({ kind: 'below', stage: 'writes' });
     expect(classifyGateHeader('all', 200)).toEqual({ kind: 'ok', stage: 'all' });
   });
 });
