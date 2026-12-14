@@ -95,8 +95,6 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'public-api-ip:': { family: 'public_api', source: 'api' },
   // A shipping provider's webhook, by address, before its signature is checked.
   'easypost-webhook:': { family: 'webhook', source: 'api' },
-  // The public ISBN lookup, by address.
-  'books-lookup:': { family: 'isbn_lookup', source: 'web' },
 };
 
 const RECORDED_AT_CALL_SITE =
@@ -217,6 +215,8 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'api-key:': API_KEY,
   // Organization-wide caps.
   'ai-chat-org:': ORGANIZATION_CAP,
+  'ai-vision-org:': ORGANIZATION_CAP,
+  'books-lookup-model-org:': ORGANIZATION_CAP,
   'ai-shelf-scan-org:': ORGANIZATION_CAP,
   'size-count-scan-org:': ORGANIZATION_CAP,
   'exceptions-check-now:org:': ORGANIZATION_CAP,
@@ -229,6 +229,8 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'ai-shelf-scan:': SIGNED_IN,
   'ai-vision:': SIGNED_IN,
   'avatar:set:': SIGNED_IN,
+  'books-lookup-model:user:': SIGNED_IN,
+  'books-lookup:user:': SIGNED_IN,
   'catalog-thumbnails:user:': SIGNED_IN,
   'client-error:': SIGNED_IN,
   'customer-status:': SIGNED_IN,
