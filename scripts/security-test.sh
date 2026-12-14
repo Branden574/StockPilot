@@ -2346,6 +2346,10 @@ PGTAP_TESTS=(
   # lock prelude and post-check are replayed from the recorded statements.
   # The lock footprint is scripts/db-concurrency/0620_migration_lock_footprint.sh.
   supabase/tests/0620_organization_platform_notes_readable_by_the_platform_only.test.sql
+
+  # Two tables only the server's role uses (0621): the API roles hold no
+  # privilege on inventory_stock and putaway_moves.
+  supabase/tests/0621_two_unused_warehouse_tables_closed_to_member_roles.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

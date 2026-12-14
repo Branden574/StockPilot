@@ -36,6 +36,7 @@
 -- that is always undone. Synthetic ids and example addresses only. Namespace
 -- a0595000. begin/rollback: nothing leaks.
 
+-- Re-pinned by 0621: the grants pin and the probes of inventory_stock and putaway_moves read the state in which the API roles hold no privilege on them.
 begin;
 select plan(61);
 
@@ -261,7 +262,7 @@ select is((select string_agg(c.relname, ',' order by c.relname) from pg_class c 
   'S4: row level security is on and not forced on every table');
 
 select is((select md5(coalesce(string_agg(c.relname || ':' || coalesce(c.relacl::text, '-') || ':' || coalesce((select string_agg(a.attname || '=' || a.attacl::text, ',' order by a.attname) from pg_attribute a where a.attrelid = c.oid and a.attacl is not null), '-'), E'\n' order by c.relname), ''))
-            from pg_class c where c.oid = any (array['public.activity_logs'::regclass, 'public.approvals'::regclass, 'public.import_job_errors'::regclass, 'public.import_jobs'::regclass, 'public.inventory_stock'::regclass, 'public.item_display_groups'::regclass, 'public.org_daily_movement_stats'::regclass, 'public.org_daily_stats'::regclass, 'public.outbox_events'::regclass, 'public.putaway_moves'::regclass, 'public.size_count_adjustments'::regclass, 'public.tolerance_profiles'::regclass])), '4d6b9f37a054b77883fca58180d6e043',
+            from pg_class c where c.oid = any (array['public.activity_logs'::regclass, 'public.approvals'::regclass, 'public.import_job_errors'::regclass, 'public.import_jobs'::regclass, 'public.inventory_stock'::regclass, 'public.item_display_groups'::regclass, 'public.org_daily_movement_stats'::regclass, 'public.org_daily_stats'::regclass, 'public.outbox_events'::regclass, 'public.putaway_moves'::regclass, 'public.size_count_adjustments'::regclass, 'public.tolerance_profiles'::regclass])), '3a5e928571b1da927020557a4179ac9c',
   'S5: the grants of these tables are as before (table and column privileges, md5)');
 
 select is((select has_function_privilege('authenticated', 'gate.session_meets_mfa()', 'execute') and has_schema_privilege('authenticated', 'gate', 'usage')), true,
@@ -291,10 +292,10 @@ select is(pg_temp.probe('public.import_jobs', $q$insert into public.import_jobs 
 select is(pg_temp.probe('public.import_jobs', $q$insert into public.import_jobs (organization_id, user_id, entity, storage_path) values (gen_random_uuid(), gen_random_uuid(), 'x', 'x')$q$, $q$update public.import_jobs set id = id$q$, 'on'), 'E1=0/P/P/P E0=0/P/P/P E2=1/P/P/P NF=1/P/P/P UV=1/P/P/P SV=1/1/1/1 ',
   'R-import_jobs: the enrolled account at aal1 and with no level claim reads nothing, writes nothing and its insert is refused by aal2_gate; at aal2, with no factor, with an unverified factor and as the service role everything works');
 
-select is(pg_temp.probe('public.inventory_stock', $q$insert into public.inventory_stock (organization_id, warehouse_id, bin_id, item_id) values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid())$q$, $q$update public.inventory_stock set id = id$q$, 'off'), 'E1=1/P/P/P E0=1/P/P/P E2=1/P/P/P NF=1/P/P/P UV=1/P/P/P SV=1/1/1/1 ',
+select is(pg_temp.probe('public.inventory_stock', $q$insert into public.inventory_stock (organization_id, warehouse_id, bin_id, item_id) values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid())$q$, $q$update public.inventory_stock set id = id$q$, 'off'), 'E1=P/P/P/P E0=P/P/P/P E2=P/P/P/P NF=P/P/P/P UV=P/P/P/P SV=1/1/1/1 ',
   'K-inventory_stock: without aal2_gate the enrolled account at aal1 and with no level claim, at aal2, an account with no factor, one with an unverified factor and the service role are all as they were (control)');
 
-select is(pg_temp.probe('public.inventory_stock', $q$insert into public.inventory_stock (organization_id, warehouse_id, bin_id, item_id) values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid())$q$, $q$update public.inventory_stock set id = id$q$, 'on'), 'E1=0/P/P/P E0=0/P/P/P E2=1/P/P/P NF=1/P/P/P UV=1/P/P/P SV=1/1/1/1 ',
+select is(pg_temp.probe('public.inventory_stock', $q$insert into public.inventory_stock (organization_id, warehouse_id, bin_id, item_id) values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid())$q$, $q$update public.inventory_stock set id = id$q$, 'on'), 'E1=P/P/P/P E0=P/P/P/P E2=P/P/P/P NF=P/P/P/P UV=P/P/P/P SV=1/1/1/1 ',
   'R-inventory_stock: the enrolled account at aal1 and with no level claim reads nothing, writes nothing and its insert is refused by aal2_gate; at aal2, with no factor, with an unverified factor and as the service role everything works');
 
 select is(pg_temp.probe('public.item_display_groups', $q$insert into public.item_display_groups (organization_id, item_type, name) values (gen_random_uuid(), 'x', 'x')$q$, $q$update public.item_display_groups set id = id$q$, 'off'), 'E1=1/P/P/P E0=1/P/P/P E2=1/P/P/P NF=1/P/P/P UV=1/P/P/P SV=1/P/P/P ',
@@ -321,10 +322,10 @@ select is(pg_temp.probe('public.outbox_events', $q$insert into public.outbox_eve
 select is(pg_temp.probe('public.outbox_events', $q$insert into public.outbox_events (organization_id, topic, aggregate_type, payload) values (gen_random_uuid(), 'x', 'x', '{}')$q$, $q$update public.outbox_events set id = id$q$, 'on'), 'E1=0/P/P/P E0=0/P/P/P E2=1/P/P/P NF=1/P/P/P UV=1/P/P/P SV=1/1/1/1 ',
   'R-outbox_events: the enrolled account at aal1 and with no level claim reads nothing, writes nothing and its insert is refused by aal2_gate; at aal2, with no factor, with an unverified factor and as the service role everything works');
 
-select is(pg_temp.probe('public.putaway_moves', $q$insert into public.putaway_moves (organization_id, warehouse_id, item_id, from_bin_id, to_bin_id, qty_base, movement_type) values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 1, 'x')$q$, $q$update public.putaway_moves set id = id$q$, 'off'), 'E1=1/P/P/P E0=1/P/P/P E2=1/P/P/P NF=1/P/P/P UV=1/P/P/P SV=1/1/1/1 ',
+select is(pg_temp.probe('public.putaway_moves', $q$insert into public.putaway_moves (organization_id, warehouse_id, item_id, from_bin_id, to_bin_id, qty_base, movement_type) values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 1, 'x')$q$, $q$update public.putaway_moves set id = id$q$, 'off'), 'E1=P/P/P/P E0=P/P/P/P E2=P/P/P/P NF=P/P/P/P UV=P/P/P/P SV=1/1/1/1 ',
   'K-putaway_moves: without aal2_gate the enrolled account at aal1 and with no level claim, at aal2, an account with no factor, one with an unverified factor and the service role are all as they were (control)');
 
-select is(pg_temp.probe('public.putaway_moves', $q$insert into public.putaway_moves (organization_id, warehouse_id, item_id, from_bin_id, to_bin_id, qty_base, movement_type) values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 1, 'x')$q$, $q$update public.putaway_moves set id = id$q$, 'on'), 'E1=0/P/P/P E0=0/P/P/P E2=1/P/P/P NF=1/P/P/P UV=1/P/P/P SV=1/1/1/1 ',
+select is(pg_temp.probe('public.putaway_moves', $q$insert into public.putaway_moves (organization_id, warehouse_id, item_id, from_bin_id, to_bin_id, qty_base, movement_type) values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 1, 'x')$q$, $q$update public.putaway_moves set id = id$q$, 'on'), 'E1=P/P/P/P E0=P/P/P/P E2=P/P/P/P NF=P/P/P/P UV=P/P/P/P SV=1/1/1/1 ',
   'R-putaway_moves: the enrolled account at aal1 and with no level claim reads nothing, writes nothing and its insert is refused by aal2_gate; at aal2, with no factor, with an unverified factor and as the service role everything works');
 
 select is(pg_temp.probe('public.size_count_adjustments', $q$insert into public.size_count_adjustments (session_id, organization_id, size, previous_quantity, new_quantity, delta) values (gen_random_uuid(), gen_random_uuid(), 'x', 1, 1, 1)$q$, $q$update public.size_count_adjustments set id = id$q$, 'off'), 'E1=1/P/P/P E0=1/P/P/P E2=1/P/P/P NF=1/P/P/P UV=1/P/P/P SV=1/1/1/1 ',
