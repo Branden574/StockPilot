@@ -4,6 +4,8 @@
  * export) and the print files a scan's PDF is written to (document-scanner.ts,
  * expo-print's own folder). They go in the same step as the photo caches
  * (photo-cache-wipe.ts), so every place that clears the photos clears these.
+ * A session ended from the server side clears the photos at the next different
+ * account's first pull, but these files go at once (auth-context.tsx).
  *
  * Best-effort, and never throws: a file that cannot be deleted is reported and
  * stops nothing, least of all a sign-out. Only the folders are named here; the
