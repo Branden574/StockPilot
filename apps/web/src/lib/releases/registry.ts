@@ -293,7 +293,9 @@ export const RELEASES: Release[] = [
     // 2026-12-12T03:15:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
     // Moved again by wn/whats-new-security-1213 (2026-12-13; was: '2026-12-12T03:15:00Z'): the web release of 2026-12-12 and 2026-12-13 is published at
     // 2026-12-13T19:00:00Z, directly below this one, so the placeholder is that same minute.
-    publishedAt: '2026-12-13T19:00:00Z',
+    // Moved again by wn-phone-1214 (2026-12-14; was: '2026-12-13T19:00:00Z'): the phone release (Expired email changes, leaving a removed workspace, proof of delivery for order approvers) is
+    // published at 2026-12-14T02:38:00Z, directly below this one, above the return links release, so the placeholder is that same minute.
+    publishedAt: '2026-12-14T02:38:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -381,8 +383,8 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // DRAFT (2026-12-13): the phone update built from main after #1157 (JS only, runtime 1.5.0). Merged for it: #1157 (S89: the Email screen takes the server's expired answer, and its status label sits under the address at the largest text sizes; S60: a phone whose member was removed from the workspace it shows leaves it by itself; S59: the permission refresh runs at most once per 3 seconds), and #1148 (e1db4f208, 0576: the order screen's proof of delivery controls follow orders:approve and write access to the order's warehouse; its phone code is in 73169b906, which is NOT in the branch #1157 was written on, so it reaches phones only if the update is built from a head that has it: check `git merge-base --is-ancestor 73169b906 <build head>` before publishing, and drop the third entry if it fails).
-  // publishedAt is a PLACEHOLDER (a draft announces nothing, and the schema wants a time and releases newest first, so it is the minute of the web release below): set it at publish to the whole minute after the update reached phones, and re-pin then (the Liquid Glass placeholder takes the same minute).
+  // PUBLISHED 2026-12-14T02:38:00Z: the phone update of 2026-12-13 (JS only, runtime 1.5.0), built from main e3e5557da (update group c5c77f61-eaad-497c-9c87-150d3f95ffde, iOS update id 01a27269-aa77-70f7-b19b-6bf79165443d, created 2026-12-14T02:37:37.271Z, so publishedAt is the first whole minute after it). Merged for it: #1157 (S89: the Email screen takes the server's expired answer, and its status label sits under the address at the largest text sizes; S60: a phone whose member was removed from the workspace it shows leaves it by itself; S59: the permission refresh runs at most once per 3 seconds), and #1148 (e1db4f208, 0576: the order screen's proof of delivery controls follow orders:approve and write access to the order's warehouse; its phone code is in 73169b906, which is NOT in the branch #1157 was written on, and it is an ancestor of e3e5557da, checked before publishing).
+  // Published by wn-phone-1214 (was: a draft with publishedAt 2026-12-13T19:00:00Z, the placeholder minute of the web release below).
   // Who is told: the Email screen and the workspace change reach every signed-in member (no audience; the Settings row has no check, apps/mobile/app/(drawer)/settings.tsx). The proof of delivery entry has the web entry's audience (admin and manager: the people who lose the controls, staff who gain them are told by the same entry).
   // - phone-email-change-shows-expired-when-its-links-no-longer-work (#1157, S89): the Expired label and sentence are apps/mobile/app/(drawer)/settings/change-email.tsx (the PENDING CHANGE card: pill EXPIRED, "The verification links have expired. Send them again to continue.", buttons Resend links, Use a different address, Cancel change); the rule is emailChangeExpired (src/lib/email-change-expired.ts: the server's expired answer first, which is also true for a change whose links ended with a password change, then the link time); the stacking is shouldStackRow(fontScale) on the two address rows (src/lib/dynamic-type-layout.ts).
   // - phone-leaves-a-workspace-you-were-removed-from (#1157, S60): src/lib/membership-read-after-live-401.ts (a plain 401 that the account probe finds live asks for one membership read, MEMBERSHIP_READ_AFTER_401_MIN_INTERVAL_MS = 5 minutes for each account and workspace; the answer decides, leaveRemovedWorkspace in src/lib/use-workspace.ts; a read that fails or cannot answer changes nothing); the wiring is src/lib/use-account-gate.ts; where the app opens after leaving is src/lib/set-up-hold.ts ('removed': another workspace, or none).
@@ -391,11 +393,11 @@ export const RELEASES: Release[] = [
   {
     id: 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12',
     revision: 1,
-    status: 'draft',
+    status: 'published',
     title: 'Phone: Expired email changes, leaving a removed workspace, and proof of delivery for order approvers',
     summary:
       'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a waiting email change under Settings, Email shows as Expired when its links no longer work, the phone leaves a workspace you were removed from, and proof of delivery on an order is added and removed by people who hold Approve / fulfill orders for the order\'s warehouse.',
-    publishedAt: '2026-12-13T19:00:00Z',
+    publishedAt: '2026-12-14T02:38:00Z',
     entries: [
       {
         id: 'phone-email-change-shows-expired-when-its-links-no-longer-work',

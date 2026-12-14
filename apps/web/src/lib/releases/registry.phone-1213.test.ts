@@ -6,12 +6,11 @@ import { buildReleaseList, registryFingerprint, visibleReleases } from './logic'
 import { RELEASES } from './registry';
 
 /**
- * Added by docs/whats-new-phone-1213 (2026-12-13): the phone release `phone-email-status-workspace-removal-and-proof-of-delivery-2026-12`
- * is a DRAFT until the phone update that carries #1157 and #1148's phone code has reached phones. A draft never leaves the server. When it
- * is published: status 'published', publishedAt the whole minute after the update reached phones, the Liquid Glass placeholder to the
- * same minute, and the tests below that say "draft" edited, not loosened.
- * The sentences the entries quote are read from the phone code that shows them. The Email screen and workspace assertions read files
- * that #1157 adds, so they run once those files are on the branch.
+ * Added by docs/whats-new-phone-1213 (2026-12-13) as a draft, published by wn-phone-1214 (2026-12-14): the phone release
+ * `phone-email-status-workspace-removal-and-proof-of-delivery-2026-12` reached phones with the update group c5c77f61-eaad-497c-9c87-150d3f95ffde
+ * (runtime 1.5.0, built from main e3e5557da, iOS update created 2026-12-14T02:37:37.271Z), so its publishedAt is the whole minute after it,
+ * 2026-12-14T02:38:00Z, and the Liquid Glass placeholder takes the same minute.
+ * The sentences the entries quote are read from the phone code that shows them.
  */
 const ID = 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12';
 const WEB = 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12';
@@ -28,30 +27,33 @@ const EMAIL = 'phone-email-change-shows-expired-when-its-links-no-longer-work';
 const WORKSPACE = 'phone-leaves-a-workspace-you-were-removed-from';
 const PROOF = 'phone-order-proof-of-delivery-follows-approve-fulfill-orders';
 
-describe('the phone release of docs/whats-new-phone-1213: a draft in its place', () => {
-  it('is held once, at revision 1, as a draft directly below the Liquid Glass draft and above the web release, and the registry validates', () => {
+describe('the phone release of docs/whats-new-phone-1213: published in its place', () => {
+  it('is held once, at revision 1, as a published release directly below the Liquid Glass draft and above the web release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[1]!.id).toBe(ID);
     expect(RELEASES[2]!.id).toBe(WEB);
-    expect(rel().status).toBe('draft');
+    expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
-    expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
-    expect(rel().publishedAt).toBe(RELEASES[2]!.publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeLessThanOrEqual(Date.parse(RELEASES[0]!.publishedAt));
+    expect(rel().publishedAt).toBe('2026-12-14T02:38:00Z');
+    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
-    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11', ID]);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
 
-  it('never leaves the server: no reader is offered it, and it is not in the key /api/version serves', () => {
+  it('is offered to a reader it reaches, as the newest unread notice, and is in the key /api/version serves', () => {
     const owner: ReleaseViewer = {
       role: 'owner',
       permissions: ['orders:approve', 'items:read'],
       enabledModules: ['orders'],
     };
-    expect(visibleReleases(RELEASES, owner).map((r) => r.id)).not.toContain(ID);
-    expect(buildReleaseList(RELEASES, owner, [], null).releases.map((r) => r.id)).not.toContain(ID);
-    expect(registryFingerprint(RELEASES)).toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
+    expect(visibleReleases(RELEASES, owner).map((r) => r.id)).toContain(ID);
+    const list = buildReleaseList(RELEASES, owner, [], null);
+    expect(list.releases[0]!.id).toBe(ID);
+    expect(list.latestUnread?.id).toBe(ID);
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
   });
 });
 

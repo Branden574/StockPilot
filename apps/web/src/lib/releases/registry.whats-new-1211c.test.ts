@@ -45,7 +45,7 @@ describe('the phone release of wn/whats-new-1211c: published in its final place'
     expect(Date.parse(rel().publishedAt)).toBeLessThan(Date.parse(RELEASES[3]!.publishedAt));
     expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES.find((r) => r.id === VIDEO)!.publishedAt));
     expect(Date.parse(rel().publishedAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-11T22:13:00Z'));
-    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11', 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12']);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
 
   it('PUBLISHED TEST: is offered to every reader, entry by entry, is the newest unread notice, and is first in the key /api/version serves', () => {
@@ -80,9 +80,9 @@ describe('the phone release of wn/whats-new-1211c: published in its final place'
       expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
       const list = buildReleaseList(RELEASES, viewer, [], null);
       expect(list.releases.map((r) => r.id)).toContain(ID);
-      expect(list.latestUnread?.id).toBe(viewer === fullReader ? 'view-permission-and-charter-saves-2026-12' : ID);
+      expect(list.latestUnread?.id).toBe('phone-email-status-workspace-removal-and-proof-of-delivery-2026-12');
     }
-    expect(registryFingerprint(RELEASES).startsWith(`return-links-signature-photos-schedule-and-warehouse-limits-2026-12@1:published|view-permission-and-charter-saves-2026-12@1:published|${ID}@1:published|${VIDEO}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`phone-email-status-workspace-removal-and-proof-of-delivery-2026-12@1:published|return-links-signature-photos-schedule-and-warehouse-limits-2026-12@1:published|view-permission-and-charter-saves-2026-12@1:published|${ID}@1:published|${VIDEO}@1:published|`)).toBe(true);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
   });
 });

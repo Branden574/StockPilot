@@ -30,7 +30,8 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(RELEASES[2]!.id).toBe(ID);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
-    expect(RELEASES[0]!.publishedAt).toBe(rel().publishedAt);
+    expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
   });
 

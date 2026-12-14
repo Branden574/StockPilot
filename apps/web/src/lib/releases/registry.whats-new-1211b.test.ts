@@ -93,7 +93,7 @@ describe('the five releases of wn/whats-new-1211b: order, status, minutes and of
     const minutes = [...NEW_IDS, SINGLE].map((id) => rel(id).publishedAt);
     expect(new Set(minutes).size).toBe(6);
     expect([...minutes].sort().reverse()).toEqual(minutes);
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
   });
 
   it('are offered, are in the key /api/version serves, and the newest one is unread first', () => {
@@ -102,10 +102,10 @@ describe('the five releases of wn/whats-new-1211b: order, status, minutes and of
     }
     expect(
       registryFingerprint(RELEASES).startsWith(
-        `return-links-signature-photos-schedule-and-warehouse-limits-2026-12@1:published|view-permission-and-charter-saves-2026-12@1:published|phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12@1:published|` + NEW_IDS.map((id) => `${id}@1:published`).join('|') + `|${SINGLE}@1:published`,
+        `phone-email-status-workspace-removal-and-proof-of-delivery-2026-12@1:published|return-links-signature-photos-schedule-and-warehouse-limits-2026-12@1:published|view-permission-and-charter-saves-2026-12@1:published|phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12@1:published|` + NEW_IDS.map((id) => `${id}@1:published`).join('|') + `|${SINGLE}@1:published`,
       ),
     ).toBe(true);
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('return-links-signature-photos-schedule-and-warehouse-limits-2026-12');
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('phone-email-status-workspace-removal-and-proof-of-delivery-2026-12');
   });
 
   it('read state is keyed by the release id: reading one release leaves the others unread', () => {
@@ -117,7 +117,7 @@ describe('the five releases of wn/whats-new-1211b: order, status, minutes and of
       read_at: '2026-12-11T16:44:00Z',
     };
     const list = buildReleaseList(RELEASES, everything, [read], null);
-    expect(list.latestUnread?.id).toBe('return-links-signature-photos-schedule-and-warehouse-limits-2026-12');
+    expect(list.latestUnread?.id).toBe('phone-email-status-workspace-removal-and-proof-of-delivery-2026-12');
     const unread = list.releases.filter((r) => !r.state.read).map((r) => r.id);
     expect(unread).toEqual(expect.arrayContaining([VIDEO, PHOTOS, KEYS, PO]));
     expect(unread).not.toContain(FAILED);

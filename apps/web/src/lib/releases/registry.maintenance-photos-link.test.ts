@@ -58,7 +58,7 @@ describe('the maintenance photos link release', () => {
   it('is dated the whole minute the Liquid Glass placeholder takes, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-stock-guards (2026-12-01; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the stock entry guards release.
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
     expect(Date.parse(PLACEHOLDER_AT)).toBeLessThanOrEqual(Date.parse(RELEASES[0]!.publishedAt));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
