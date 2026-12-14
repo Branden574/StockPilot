@@ -6,8 +6,10 @@
  * it (GET /api/v1/zendesk/connection, the read the connection screen makes),
  * never a name carried by the link that opened the screen. A top-level load of
  * any other address is opened in the system browser instead, so the signed-in
- * app never shows another account's page inside itself; a sign-in that hops to
- * an identity provider completes there.
+ * app never starts on another account's page. Once the view is on its own
+ * account, a top-level https load of any host stays inside the view (the
+ * account's sign-in may go through an identity provider and must finish in
+ * the view); plain http and unknown schemes do not load.
  */
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
@@ -28,17 +30,14 @@ export function zendeskAgentUri(subdomain: string | null): string | null {
   return subdomain && LABEL.test(subdomain) ? `https://${subdomain}.zendesk.com/agent` : null;
 }
 
-export type ZendeskLoadDecision = 'allow' | 'browser' | 'block';
+export type ZendeskLoadDecision = 'allow' | 'block';
 
 /**
- * allow: load it in the view (the account's own https address, a blank page,
- * or a frame inside a page already shown). browser: another https address,
- * opened outside the app. block: plain http on any host, or any other scheme.
+ * allow: load it in the view (any https address, a blank page, a mail or phone
+ * link, which the view was handed before this rule existed, or a frame inside
+ * a page already shown). block: plain http, and any other scheme.
  */
-export function zendeskLoadDecision(
-  req: { url: string; isTopFrame?: boolean },
-  subdomain: string,
-): ZendeskLoadDecision {
+export function zendeskLoadDecision(req: { url: string; isTopFrame?: boolean }): ZendeskLoadDecision {
   if (req.url === 'about:blank') return 'allow';
   let parsed: URL;
   try {
@@ -46,10 +45,8 @@ export function zendeskLoadDecision(
   } catch {
     return 'block';
   }
-  if (parsed.protocol === 'https:') {
-    if (req.isTopFrame === false) return 'allow';
-    const own = parsed.hostname.toLowerCase() === `${subdomain.toLowerCase()}.zendesk.com`;
-    return own && (parsed.port === '' || parsed.port === '443') ? 'allow' : 'browser';
+  if (parsed.protocol === 'https:' || parsed.protocol === 'mailto:' || parsed.protocol === 'tel:') {
+    return 'allow';
   }
   return 'block';
 }

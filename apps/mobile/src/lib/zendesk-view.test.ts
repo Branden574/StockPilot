@@ -38,24 +38,19 @@ describe('zendeskAgentUri', () => {
 
 describe('zendeskLoadDecision', () => {
   const req = (url: string, isTopFrame = true) => ({ url, isTopFrame });
-  it('stays in the view for the account own https address and blank pages', () => {
-    expect(zendeskLoadDecision(req('https://acme-demo.zendesk.com/agent/tickets/1'), 'acme-demo')).toBe('allow');
-    expect(zendeskLoadDecision(req('https://ACME-DEMO.zendesk.com/auth/v2/login'), 'acme-demo')).toBe('allow');
-    expect(zendeskLoadDecision(req('about:blank'), 'acme-demo')).toBe('allow');
+  it('loads any https address, blank pages, mail and phone links, and frames', () => {
+    expect(zendeskLoadDecision(req('https://acme-demo.zendesk.com/agent/tickets/1'))).toBe('allow');
+    expect(zendeskLoadDecision(req('https://login.example.test/sso'))).toBe('allow');
+    expect(zendeskLoadDecision(req('about:blank'))).toBe('allow');
+    expect(zendeskLoadDecision(req('mailto:someone@example.test'))).toBe('allow');
+    expect(zendeskLoadDecision(req('tel:+15555550100'))).toBe('allow');
+    expect(zendeskLoadDecision(req('https://static.example.test/frame', false))).toBe('allow');
   });
-  it('lets embedded frames load', () => {
-    expect(zendeskLoadDecision(req('https://static.example.test/frame', false), 'acme-demo')).toBe('allow');
-  });
-  it('sends any other https host to the system browser', () => {
-    expect(zendeskLoadDecision(req('https://other.zendesk.com/agent'), 'acme-demo')).toBe('browser');
-    expect(zendeskLoadDecision(req('https://login.example.test/sso'), 'acme-demo')).toBe('browser');
-    expect(zendeskLoadDecision(req('https://acme-demo.zendesk.com.example.test/'), 'acme-demo')).toBe('browser');
-    expect(zendeskLoadDecision(req('https://acme-demo.zendesk.com@example.test/'), 'acme-demo')).toBe('browser');
-  });
-  it('refuses plain http on the own host and any other scheme', () => {
-    expect(zendeskLoadDecision(req('http://acme-demo.zendesk.com/agent'), 'acme-demo')).toBe('block');
-    expect(zendeskLoadDecision(req('javascript:alert(1)'), 'acme-demo')).toBe('block');
-    expect(zendeskLoadDecision(req('not a url'), 'acme-demo')).toBe('block');
+  it('refuses plain http and any other scheme', () => {
+    expect(zendeskLoadDecision(req('http://acme-demo.zendesk.com/agent'))).toBe('block');
+    expect(zendeskLoadDecision(req('javascript:alert(1)'))).toBe('block');
+    expect(zendeskLoadDecision(req('file:///etc/hosts'))).toBe('block');
+    expect(zendeskLoadDecision(req('not a url'))).toBe('block');
   });
 });
 
@@ -66,8 +61,18 @@ describe('the web view screen', () => {
     expect(src).toContain("api<ConnectionResponse>('/api/v1/zendesk/connection')");
     expect(src).toContain('connectedSubdomain(');
   });
-  it('limits navigation inside the view', () => {
+  it('limits navigation inside the view to loads the rule allows, and opens nothing outside the app', () => {
     expect(src).toContain('onShouldStartLoadWithRequest');
-    expect(src).toContain('zendeskLoadDecision(');
+    expect(src).toContain("zendeskLoadDecision(req) === 'allow'");
+    const handler = src.slice(src.indexOf('onShouldStartLoadWithRequest'), src.indexOf('onLoadStart'));
+    expect(handler).not.toContain('openURL');
+  });
+  it('a failed read shows the load error with Retry that repeats the read; not-set is for an answered read only', () => {
+    expect(src).toContain("'failed'");
+    expect(src).toMatch(/connectionState === 'failed'/);
+    expect(src).toMatch(/setConnectionState\('failed'\)/);
+    expect(src).toMatch(/function handleRetry\(\) \{[\s\S]*?setReadKey\(/);
+    const failedAt = src.indexOf("connectionState === 'failed'");
+    expect(failedAt).toBeLessThan(src.indexOf('!uri'));
   });
 });

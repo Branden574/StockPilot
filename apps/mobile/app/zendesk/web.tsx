@@ -68,35 +68,63 @@ export default function ZendeskWebScreen() {
   const [reloadKey, setReloadKey] = React.useState(0);
   // The account comes from the server, never from the link that opened this
   // screen: whatever the link names is ignored. Until the read answers there
-  // is no address, and a workspace with no active connection (or a read that
-  // failed) falls through to the "no subdomain set" message below.
+  // is no address; a read that failed shows the load error with Retry (the
+  // connection may well be there), and the "no subdomain set" message is for
+  // an answered read with no active connection.
   const [subdomain, setSubdomain] = React.useState<string | null>(null);
-  const [connectionRead, setConnectionRead] = React.useState(false);
+  const [connectionState, setConnectionState] = React.useState<'loading' | 'failed' | 'answered'>(
+    'loading',
+  );
+  const [readKey, setReadKey] = React.useState(0);
 
   React.useEffect(() => {
     let live = true;
     api<ConnectionResponse>('/api/v1/zendesk/connection')
       .then((res) => {
-        if (live) setSubdomain(connectedSubdomain(res));
+        if (!live) return;
+        setSubdomain(connectedSubdomain(res));
+        setConnectionState('answered');
       })
       .catch(() => {
-        if (live) setSubdomain(null);
-      })
-      .finally(() => {
-        if (live) setConnectionRead(true);
+        if (live) setConnectionState('failed');
       });
     return () => {
       live = false;
     };
-  }, []);
+  }, [readKey]);
 
   const uri = zendeskAgentUri(subdomain);
 
   function handleRetry() {
+    if (connectionState === 'failed') {
+      setConnectionState('loading');
+      setReadKey((k) => k + 1);
+      return;
+    }
     setHasError(false);
     setLoading(true);
     setReloadKey((k) => k + 1);
   }
+
+  const errorView = (
+    <View style={[styles.center, { backgroundColor: c.paper }]}>
+      <Body muted size={14} style={styles.errorText} accessibilityRole="alert">
+        Couldn&apos;t load Zendesk. Check your connection and try again.
+      </Body>
+      <View style={{ marginTop: 16, alignSelf: 'center' }}>
+        {/* The icon in the button's own leading slot: inside the label
+            it sat in a Text, where a View does not belong. */}
+        <Button
+          variant="outline"
+          size="sm"
+          onPress={handleRetry}
+          leading={<RefreshCw size={14} color={c.ink} />}
+        >
+          Retry
+        </Button>
+      </View>
+    </View>
+  );
 
   return (
     <View style={[styles.root, { backgroundColor: c.paper }]}>
@@ -114,10 +142,12 @@ export default function ZendeskWebScreen() {
       </SafeAreaView>
 
       {/* No subdomain guard */}
-      {!connectionRead ? (
+      {connectionState === 'loading' ? (
         <View style={styles.center}>
           <ActivityIndicator color={c.ink} />
         </View>
+      ) : connectionState === 'failed' ? (
+        errorView
       ) : !uri ? (
         <View style={styles.center}>
           <Body muted size={14} style={styles.noSubdomainText}>
@@ -135,23 +165,7 @@ export default function ZendeskWebScreen() {
 
           {/* Error state */}
           {hasError ? (
-            <View style={[styles.center, { backgroundColor: c.paper }]}>
-              <Body muted size={14} style={styles.errorText} accessibilityRole="alert">
-                Couldn&apos;t load Zendesk. Check your connection and try again.
-              </Body>
-              <View style={{ marginTop: 16, alignSelf: 'center' }}>
-                {/* The icon in the button's own leading slot: inside the label
-                    it sat in a Text, where a View does not belong. */}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onPress={handleRetry}
-                  leading={<RefreshCw size={14} color={c.ink} />}
-                >
-                  Retry
-                </Button>
-              </View>
-            </View>
+            errorView
           ) : (
             <WebViewBoundary
               fallback={
@@ -184,14 +198,8 @@ export default function ZendeskWebScreen() {
                 sharedCookiesEnabled
                 thirdPartyCookiesEnabled
                 incognito={false}
-                // Top-level loads stay on this account's own https address;
-                // any other address opens in the system browser (zendesk-view.ts).
-                onShouldStartLoadWithRequest={(req) => {
-                  if (!subdomain) return false;
-                  const decision = zendeskLoadDecision(req, subdomain);
-                  if (decision === 'browser') Linking.openURL(req.url).catch(() => {});
-                  return decision === 'allow';
-                }}
+                // Plain http and unknown schemes do not load (zendesk-view.ts).
+                onShouldStartLoadWithRequest={(req) => zendeskLoadDecision(req) === 'allow'}
                 // UX
                 allowsBackForwardNavigationGestures
                 onLoadStart={() => {
