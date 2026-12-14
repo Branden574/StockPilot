@@ -1163,7 +1163,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // to the same ISBN reader under the 10 MB limit, and its failures name the file; owner's yes to the features
   // decisions 2026-12-09). Before this the pin was 74db2c86...8772.
   'app/ai/chat.tsx': '9ef3e28c871346ecec2a69eb2ac687d21427a063a036b0d73a55ed1a2e59b60f',
-  'app/zendesk/web.tsx': '1d00e40d375eabdb833a1c39f915c14ce8e9eca03e5751f47c4ae608fb06a4e4',
+  // S153: the support view reads the workspace's own account from the server, shows a failed read as the load error, and refuses plain http
+  // (the look is unchanged). Before this the pin was 1d00e40d...a4e4.
+  'app/zendesk/web.tsx': 'f7c251c26e3980b081740ec4c59db9ab1fcb9414dcd028fc8c1f04df9a7e76a0',
 };
 
 function walk(dir: string, out: string[] = []): string[] {

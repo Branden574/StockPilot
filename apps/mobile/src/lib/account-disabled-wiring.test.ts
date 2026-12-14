@@ -423,7 +423,7 @@ describe('the paths that can raise the gate', () => {
     // SIGNED_OUT, so there is nothing to withdraw).
     expect((authContext.match(/clearSessionEnded\(\);/g) ?? []).length).toBe(1);
     const helper = authContext.slice(authContext.indexOf('async function signOutDeliberately('));
-    expect(helper.slice(0, 300)).toMatch(/if \(!error\) clearSessionEnded\(\);/);
+    expect(helper.slice(0, 500)).toMatch(/if \(!error\) \{\s*clearSessionEnded\(\);/);
     const signOutFns = authContext.slice(
       authContext.indexOf("const signOut: AuthState['signOut']"),
       authContext.indexOf("const unlock: AuthState['unlock']"),
