@@ -13,6 +13,11 @@ import { TeamService } from './team';
 // explicitly a reminder carrying the NEW expiry — from the registry
 // hello@ sender.
 
+// The invitation email limits (lib/invite-mail-limits.ts) have their own tests; here they allow.
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true, count: 1, resetAt: Date.now() + 60_000 })),
+}));
+
 vi.mock('@/lib/email/resend', () => ({
   sendEmail: vi.fn(async () => ({ ok: true, id: 'test' })),
 }));

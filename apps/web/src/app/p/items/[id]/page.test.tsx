@@ -12,6 +12,16 @@ vi.mock('@/server/services/public-items', () => ({
   getPublicItem: (id: string) => getPublicItem(id),
 }));
 
+const { headersRef } = vi.hoisted(() => ({
+  headersRef: { value: new Headers({ 'x-real-ip': '203.0.113.7' }) },
+}));
+vi.mock('next/headers', () => ({ headers: async () => headersRef.value }));
+
+const checkRateLimit = vi.fn();
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: (...args: unknown[]) => checkRateLimit(...args),
+}));
+
 class NotFound extends Error {}
 vi.mock('next/navigation', () => ({
   notFound: () => {
@@ -53,6 +63,9 @@ async function open() {
 
 beforeEach(() => {
   getPublicItem.mockReset();
+  checkRateLimit.mockReset();
+  checkRateLimit.mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 60_000 });
+  headersRef.value = new Headers({ 'x-real-ip': '203.0.113.7' });
 });
 
 describe('/p/items/[id]', () => {
@@ -169,5 +182,54 @@ describe('/p/items/[id]: an id that is not a uuid', () => {
     expect(meta.title).toBe('Item not found');
     expect(meta.robots).toEqual({ index: false, follow: false });
     expect(getPublicItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('/p/items/[id]: the per-address limit', () => {
+  it('counts a page by address, closed, before the item is read', async () => {
+    getPublicItem.mockResolvedValue(item());
+    await open();
+    expect(checkRateLimit).toHaveBeenCalledWith(
+      'public-item:ip:203.0.113.7',
+      1200,
+      60 * 60 * 1000,
+      'closed',
+    );
+  });
+
+  it('over the limit (or a limiter that could not count): the busy card, and no read', async () => {
+    checkRateLimit.mockResolvedValue({ allowed: false, count: 1200, resetAt: Date.now() + 1000 });
+    getPublicItem.mockResolvedValue(item());
+    const { container } = await open();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Too many requests' }),
+    ).toBeInTheDocument();
+    expect(container.textContent).toContain(
+      'This page was opened too many times from your network in the last hour.',
+    );
+    expect(container.textContent).not.toContain('Traffic Cones');
+    expect(getPublicItem).not.toHaveBeenCalled();
+  });
+
+  it('the page title is no read either when the address is over the limit', async () => {
+    checkRateLimit.mockResolvedValue({ allowed: false, count: 1200, resetAt: Date.now() + 1000 });
+    const meta = await generateMetadata({ params: Promise.resolve({ id: ID }) });
+    expect(meta).toMatchObject({ title: 'Too many requests', robots: { index: false } });
+    expect(getPublicItem).not.toHaveBeenCalled();
+  });
+
+  it('an address that cannot be resolved is not counted on a shared bucket', async () => {
+    headersRef.value = new Headers();
+    getPublicItem.mockResolvedValue(item());
+    await open();
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(getPublicItem).toHaveBeenCalledWith(ID);
+  });
+
+  it('a malformed id is the not-found page before any count is spent', async () => {
+    await expect(
+      PublicItemPage({ params: Promise.resolve({ id: 'not-a-uuid' }) }),
+    ).rejects.toThrow();
+    expect(checkRateLimit).not.toHaveBeenCalled();
   });
 });
