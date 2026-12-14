@@ -20,6 +20,11 @@ const { ceiling, reportError } = vi.hoisted(() => ({
   ceiling: { value: 10_000 },
   reportError: vi.fn(async (..._args: unknown[]) => {}),
 }));
+// The invitation email limits (lib/invite-mail-limits.ts) have their own tests; here they allow.
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true, count: 1, resetAt: Date.now() + 60_000 })),
+}));
+
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 // A getter, so a test can lower the ceiling: the service reads the binding on
 // every call.

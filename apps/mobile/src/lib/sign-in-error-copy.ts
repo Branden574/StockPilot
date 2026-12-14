@@ -18,3 +18,21 @@ import { CONNECTION_FAILURE_COPY } from './connection-copy';
 export function signInErrorMessage(error: { message: string; name?: string }): string {
   return error.name === 'AuthRetryableFetchError' ? CONNECTION_FAILURE_COPY : error.message;
 }
+
+/**
+ * What the authenticator-code screen says when the server judged the code
+ * wrong (S151): the sentence the web's code page shows (apps/web
+ * mfa-code-attempts.ts MFA_CODE_REFUSED, read by a test), not the provider's
+ * raw text. Decided by the error's `code` (mfa_verification_failed, the web's
+ * own rule in auth-error-classify.ts classifyMfaCodeError), never by its
+ * message; every other answer is worded as the password step words it.
+ */
+export const MFA_CODE_REFUSED = 'That code is not valid. Check your authenticator app and try again.';
+
+export function codeCheckErrorMessage(error: {
+  message: string;
+  name?: string;
+  code?: unknown;
+}): string {
+  return error.code === 'mfa_verification_failed' ? MFA_CODE_REFUSED : signInErrorMessage(error);
+}

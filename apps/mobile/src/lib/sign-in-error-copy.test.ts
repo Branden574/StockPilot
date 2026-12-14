@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { CONNECTION_FAILURE_COPY } from './connection-copy';
-import { signInErrorMessage } from './sign-in-error-copy';
+import { codeCheckErrorMessage, MFA_CODE_REFUSED, signInErrorMessage } from './sign-in-error-copy';
 
 /**
  * N15: when the gateway timed out (or the phone had no connection) the
@@ -62,7 +62,7 @@ describe('the authenticator-code step (verifyMfa) says the same sentences', () =
 
   it('words a failed challenge and a failed check through signInErrorMessage', () => {
     expect(body).toContain('signInErrorMessage(challengeErr)');
-    expect(body).toContain('return { error: signInErrorMessage(verifyErr) };');
+    expect(body).toContain('return { error: codeCheckErrorMessage(verifyErr) };');
   });
 
   it('never returns the client text as it comes', () => {
@@ -79,7 +79,7 @@ describe('the authenticator-code step (verifyMfa) says the same sentences', () =
       body.indexOf('signInErrorMessage(challengeErr)'),
     );
     expect(body.indexOf('reconcileIfFactorGone(verifyErr)')).toBeLessThan(
-      body.indexOf('signInErrorMessage(verifyErr)'),
+      body.indexOf('codeCheckErrorMessage(verifyErr)'),
     );
   });
 
@@ -100,5 +100,53 @@ describe('the authenticator-code step (verifyMfa) says the same sentences', () =
       const refused = Object.assign(new Error(message), { name: 'AuthApiError', status });
       expect(signInErrorMessage(refused)).toBe(message);
     }
+  });
+});
+
+// S151: a wrong authenticator code says the app's own sentence, the web's.
+describe('codeCheckErrorMessage', () => {
+  const answered = (message: string, code: string, status: number) =>
+    Object.assign(new Error(message), { name: 'AuthApiError', code, status });
+
+  it('is the web code page sentence, word for word', () => {
+    const web = readFileSync(
+      path.resolve(__dirname, '../../../web/src/lib/auth/mfa-code-attempts.ts'),
+      'utf8',
+    );
+    expect(web).toContain(`'${MFA_CODE_REFUSED}'`);
+    expect(MFA_CODE_REFUSED).toBe('That code is not valid. Check your authenticator app and try again.');
+  });
+
+  it('words a code the server judged wrong by its code, whatever its text says', () => {
+    expect(codeCheckErrorMessage(answered('Some other provider text', 'mfa_verification_failed', 422))).toBe(
+      MFA_CODE_REFUSED,
+    );
+    expect(codeCheckErrorMessage(answered('Invalid TOTP code entered', 'mfa_verification_failed', 400))).toBe(
+      MFA_CODE_REFUSED,
+    );
+  });
+
+  it('never words by text: the provider sentence under another code is left as it was', () => {
+    expect(codeCheckErrorMessage(answered('Invalid TOTP code entered', 'validation_failed', 400))).toBe(
+      'Invalid TOTP code entered',
+    );
+    expect(codeCheckErrorMessage(retryable('Network request failed', 0))).toBe(CONNECTION_FAILURE_COPY);
+  });
+});
+
+// The text-size policy for the sentence the code screen shows: body copy, never
+// capped and never cut to a line count, inside the shell that scrolls.
+describe('the code screen draws the refusal as uncapped, wrapping body copy', () => {
+  const src = readFileSync(
+    path.resolve(__dirname, '../components/mfa-challenge-screen.tsx'),
+    'utf8',
+  );
+  const at = src.indexOf('{error ? (');
+  const block = src.slice(at, src.indexOf(') : null}', at));
+  it('has no line limit and no size cap on the error', () => {
+    expect(at).toBeGreaterThan(-1);
+    expect(block).toContain('<Body size={13} color={c.critText}');
+    expect(block).not.toContain('numberOfLines');
+    expect(block).not.toContain('maxFontSizeMultiplier');
   });
 });

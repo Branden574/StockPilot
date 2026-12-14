@@ -28,6 +28,7 @@ import {
   type UserReadSubject,
 } from './account-disabled-sign-out';
 import { endAccountEpoch } from './account-epoch';
+import { afterUnauthorized, askForMembershipReadAfterLive401 } from './membership-read-after-live-401';
 import { holdDeviceOrderSends } from './order-storefront/services';
 import { wipeForEviction } from './db';
 import { ACCOUNT_DISABLED_REJECTION } from './drain-failure';
@@ -211,14 +212,14 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
   // here ever forces a session refresh.
   React.useEffect(() => {
     setUnauthorizedHandler((signal) => {
-      if (signal.accountDisabled && signal.userId) {
-        void signOutDisabledAccount(signal.userId);
-        return;
-      }
-      void probeNow();
+      void afterUnauthorized(signal, {
+        signOutDisabledAccount,
+        probe: runProbe,
+        askForMembershipRead: askForMembershipReadAfterLive401,
+      }).catch(() => undefined);
     });
     return () => setUnauthorizedHandler(null);
-  }, [probeNow]);
+  }, [runProbe]);
 
   // Re-probe in the BACKGROUND while the status is unreadable, instead of
   // blocking the app behind a retry screen. A GoTrue 5xx says nothing about

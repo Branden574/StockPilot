@@ -31,3 +31,17 @@ export function inviteAlreadyMemberDescription(orgName: string): string {
 }
 export const INVITE_ALREADY_MEMBER_TOAST =
   "You're already a member of this organization. Your access has not changed.";
+
+/**
+ * The invite sign-up's emailed code (lib/auth/invite-signup-code.ts). A code
+ * that is missing or does not check out reads the invalid sentence; one past
+ * its ten minutes reads the expired sentence.
+ */
+export const INVITE_CODE_INVALID_COPY =
+  'That code is not valid. Check the email we sent you and try again.';
+export const INVITE_CODE_EXPIRED_COPY = 'That code has expired. Send a new code and try again.';
+/** Too many codes sent or checked for the invite or its address. */
+export const INVITE_CODE_LIMIT_COPY = 'Too many attempts. Try again later.';
+/** The email did not go (the service refused it, or no email key is set). */
+export const INVITE_CODE_SEND_FAILED_COPY =
+  'We could not send the code. Try again in a few minutes.';
