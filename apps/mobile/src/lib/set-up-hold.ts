@@ -131,7 +131,7 @@ export function noteSavedHoldWorkspace(saved: SavedWorkspace): void {
 }
 
 /** The workspace held for this account: the one shown for it, else its saved one. */
-function holdWorkspaceFor(userId: string): string | null {
+export function holdWorkspaceFor(userId: string): string | null {
   if (shown.userId === userId && shown.orgId) return shown.orgId;
   // A sign-out since the read removed the saved workspace with the account's keys.
   if (!savedRead || savedRead.forgetCount !== setUpInputsForgetCount()) return null;

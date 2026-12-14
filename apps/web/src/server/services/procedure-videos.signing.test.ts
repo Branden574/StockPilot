@@ -41,7 +41,10 @@ describe('ProcedureVideosService.signedUrls', () => {
         ? { data: null, error: { message: 'Bad Gateway' } }
         : { data: { signedUrl: `https://signed/${path}` }, error: null };
     });
-    const paths = Array.from({ length: 120 }, (_, i) => `org-1/procedures/p${i}/poster${i}.jpg`);
+    const paths = Array.from({ length: 120 }, (_, i) => ({
+      procedureId: `proc-${i}`,
+      path: `org-1/proc-${i}/poster${i}.jpg`,
+    }));
 
     const map = await new ProcedureVideosService(ctx).signedUrls(paths);
 
@@ -61,8 +64,66 @@ describe('ProcedureVideosService.signedUrls', () => {
       data: { signedUrl: `https://signed/${path}` },
       error: null,
     }));
-    const map = await new ProcedureVideosService(ctx).signedUrls(['org-1/a.jpg', 'org-1/b.jpg']);
+    const map = await new ProcedureVideosService(ctx).signedUrls([
+      { procedureId: 'proc-1', path: 'org-1/proc-1/a.jpg' },
+      { procedureId: 'proc-1', path: 'org-1/proc-1/b.jpg' },
+    ]);
     expect(map.size).toBe(2);
     expect(reportError).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProcedureVideosService signs only the member\'s own workspace paths', () => {
+  const sign = async (path: string, procedureId = 'proc-1') => {
+    createSignedUrl.mockImplementation(async (p: string) => ({
+      data: { signedUrl: `https://signed/${p}` },
+      error: null,
+    }));
+    const svc = new ProcedureVideosService(ctx);
+    return { map: await svc.signedUrls([{ procedureId, path }]), svc };
+  };
+
+  it('signs a path of its own organization and procedure', async () => {
+    const { map } = await sign('org-1/proc-1/clip.mp4');
+    expect(map.get('org-1/proc-1/clip.mp4')).toBe('https://signed/org-1/proc-1/clip.mp4');
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another organization', 'org-2/proc-1/clip.mp4', 'proc-1'],
+    ['another procedure of the same organization', 'org-1/proc-9/clip.mp4', 'proc-1'],
+    ['a path outside the procedure shape', 'org-1/proc-1/sub/clip.mp4', 'proc-1'],
+    ['a path with a parent segment', 'org-1/proc-1/../../org-2/proc-1/clip.mp4', 'proc-1'],
+  ])('does not sign a path from %s and reports the skip once', async (_label, path, procedureId) => {
+    const { map } = await sign(path, procedureId);
+    expect(createSignedUrl).not.toHaveBeenCalled();
+    expect(map.size).toBe(0);
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const context = reportError.mock.calls[0]![1] as { tag: string; organizationId: string; extra: object };
+    expect(context.tag).toBe('procedure_videos.sign_skipped');
+    expect(context.organizationId).toBe('org-1');
+    expect(JSON.stringify(context)).not.toContain('org-2');
+  });
+
+  it('reports one skip for the whole call and still signs the paths that belong', async () => {
+    createSignedUrl.mockImplementation(async (p: string) => ({
+      data: { signedUrl: `https://signed/${p}` },
+      error: null,
+    }));
+    const map = await new ProcedureVideosService(ctx).signedUrls([
+      { procedureId: 'proc-1', path: 'org-1/proc-1/a.mp4' },
+      { procedureId: 'proc-1', path: 'org-2/proc-1/b.mp4' },
+      { procedureId: 'proc-2', path: 'org-3/proc-2/c.mp4' },
+    ]);
+    expect([...map.keys()]).toEqual(['org-1/proc-1/a.mp4']);
+    expect(createSignedUrl).toHaveBeenCalledTimes(1);
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError.mock.calls[0]![1]).toMatchObject({ extra: { requested: 3, skipped: 2 } });
+  });
+
+  it('answers the single-path signer with nothing for a path that does not belong', async () => {
+    const svc = new ProcedureVideosService(ctx);
+    expect(await svc.signedUrlFor('proc-1', 'org-2/proc-1/clip.mp4')).toBeNull();
+    expect(createSignedUrl).not.toHaveBeenCalled();
   });
 });

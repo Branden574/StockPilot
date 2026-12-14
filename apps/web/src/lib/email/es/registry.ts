@@ -322,6 +322,29 @@ export const ES_EMAILS: readonly EsEmailDefinition[] = [
     motionAsset: null,
     footer: 'ess',
   }),
+  // Outside the design package (2026-12-14): the code that confirms an invite
+  // sign-up, sent to the invited address. The code is in the body only, never
+  // in the subject or the preheader (a dry-run send logs the subject).
+  d({
+    id: 'invite-signup-code',
+    family: 'security',
+    name: 'Invite Sign-up Code',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'A person with an invite asks for the code that confirms creating their account',
+    to: 'The invited address',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'Your StockPilot sign-up code',
+    preheader: (p: { codeExpiry: string }) =>
+      `Enter this code to create your account. It works for ${p.codeExpiry}. If you did not ask to join, ignore this email.`,
+    badge: { variant: 'sec', label: () => 'Sign-up code' },
+    cta: 'Contact support',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
   // Outside the design package (2026-11-21, passkeys, plan 2.8): a passkey
   // added to or removed from the account. Never the member's name for the
   // passkey (review 1 F5): "a passkey" and the kind of device our server read.

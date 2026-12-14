@@ -203,6 +203,11 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       'Joins the organization a single-use invitation names. It returns no organization data, and every page after it asks for the code.',
   },
+  'server/actions/team.ts#sendInviteSignupCodeAction': {
+    kind: 'before-the-code',
+    reason:
+      'Emails a sign-up code to the invited address of a live invitation, signed out: no session, no organization data in the answer.',
+  },
   'server/actions/team.ts#acceptInviteWithSignupAction': {
     kind: 'before-the-code',
     reason: 'Creates the invited account and joins it: a new account has no authenticator.',

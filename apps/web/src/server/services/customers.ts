@@ -36,6 +36,7 @@ import {
 import { audit } from './audit';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { readInActiveOrg } from './lib/in-active-org';
+import { assertInviteMailAllowed } from './lib/invite-mail-limits';
 
 // ── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -656,6 +657,8 @@ export class CustomersService {
         'That email belongs to a team member of this organization — portal customers must use a separate account.',
       );
     }
+
+    await assertInviteMailAllowed(this.ctx);
 
     // Mint the link: 'invite' creates a brand-new auth user; for an existing
     // user it fails, so fall back to 'magiclink'. generateLink's response
