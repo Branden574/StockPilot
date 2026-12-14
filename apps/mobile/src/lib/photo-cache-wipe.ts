@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 
 import { forgetSignedImageUrls } from './image-cache';
+import { clearSessionFiles } from './session-files-wipe';
 
 /**
  * WHEN AN ACCOUNT LEAVES THE DEVICE: forget the photos it saw.
@@ -53,6 +54,12 @@ import { forgetSignedImageUrls } from './image-cache';
  * Best-effort: a cache that cannot be cleared is reported and never stops the
  * sign-out or the pull.
  *
+ * THE FILES GO IN THE SAME STEP (S154). The last report export and a scan's
+ * print files sit in the phone's cache folder; clearPhotoCaches empties both
+ * folders too (session-files-wipe.ts), so every place that clears the photos
+ * clears them. A file that cannot be deleted is warned about and changes
+ * neither the answer below nor the sign-out.
+ *
  * AND IT SAYS WHETHER IT WORKED (B18 reviews of 43256f0da and 254fb9c72). It
  * answered nothing, so a pull recorded whose cache this is after a clear that
  * had failed (expo-image answering false, or rejecting), every later pull
@@ -78,6 +85,8 @@ export async function clearPhotoCaches(
   // called (a native module missing from the binary) is a rejection like any
   // other and never escapes: the pull that clears photos with no SQLite wipe
   // is never skipped by a throw here (sync.ts).
+  // Never throws (session-files-wipe.ts): a leftover file is not a failed photo clear.
+  const files = clearSessionFiles(warn);
   const results = await Promise.allSettled([
     (async () => Image.clearMemoryCache())(),
     (async () => Image.clearDiskCache())(),
@@ -92,6 +101,7 @@ export async function clearPhotoCaches(
       warn(`[auth] could not clear the photo ${which} cache`, null);
     }
   });
+  await files;
   return cleared;
 }
 

@@ -1,4 +1,6 @@
 // @vitest-environment node
+// Re-pinned by web/gate-canary-min-writes
+// Re-pinned by web/gate-canary-min-all
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -85,7 +87,7 @@ beforeEach(() => {
   h.rpc.mockReset();
   h.rpc.mockResolvedValue({ error: null });
   h.admin.mockClear();
-  answers = [{ status: 200, header: 'report' }];
+  answers = [{ status: 200, header: 'all' }];
   seen = [];
   stubFetch();
 });
@@ -131,12 +133,29 @@ describe('the request', () => {
 });
 
 describe('every header state', () => {
-  it.each(['report', 'writes', 'all'])('the expected word or later (%s): nothing reported, 200', async (word) => {
+  it.each(['all'])('the expected word or later (%s): nothing reported, 200', async (word) => {
     answers = [{ status: 200, header: word }];
     const { res, body } = await run();
     expect(res.status).toBe(200);
     expect(body.status).toBe('ok');
     expect(h.report).not.toHaveBeenCalled();
+    expect(h.admin).not.toHaveBeenCalled();
+    expect(seen).toHaveLength(1);
+  });
+
+  it.each(['report', 'writes'])('%s: a stage below the expected all is reported as an error, 503, no reload', async (word) => {
+    answers = [{ status: 200, header: word }];
+    const { res, body } = await run();
+    expect(res.status).toBe(503);
+    expect(body.status).toBe('alarm');
+    expect(body.state).toBe('below');
+    expect(body.min).toBe('all');
+    expect(reports()).toEqual([
+      {
+        message: `Security gate canary: stage below the expected all (${word})`,
+        ctx: expect.objectContaining({ tag: 'cron.gate-canary', level: 'error' }),
+      },
+    ]);
     expect(h.admin).not.toHaveBeenCalled();
     expect(seen).toHaveLength(1);
   });
@@ -216,7 +235,7 @@ describe('the header is absent', () => {
   it('asks for one reload, waits three seconds, looks again; back: reports healed (a warning), 200', async () => {
     answers = [
       { status: 200, header: null },
-      { status: 200, header: 'report' },
+      { status: 200, header: 'all' },
     ];
     const p = GET(request(`Bearer ${CRON_VALUE}`));
     await vi.advanceTimersByTimeAsync(2_900);

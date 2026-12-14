@@ -205,12 +205,6 @@ const NON_SESSION: Record<string, NonSession> = {
     reason:
       "Liquid Glass (REVISION-DEFAULT R6): sets only the caller's own sp_style cookie to a validated Design, for 400 days. Same-origin browser headers and x-sp-appearance required. No session, no database.",
   },
-  'api/books/lookup/route.ts': {
-    methods: ['GET'],
-    auth: 'none',
-    reason:
-      'The public ISBN lookup: book metadata from public catalogues, limited per IP (fail closed). Nothing of any organization is read.',
-  },
   'api/csp-report/route.ts': {
     methods: ['POST'],
     auth: 'none',

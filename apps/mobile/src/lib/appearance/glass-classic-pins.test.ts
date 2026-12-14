@@ -1113,8 +1113,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/(drawer)/settings.tsx': '9ad098c3dfc4fdc035b4d1335f97f54c23743417ae9aecc00b69b802eb83d872',
   'app/(drawer)/settings/appearance.tsx':
     '5be7c846e7321ca0bb6176b29f9374888e0ae3cc101f13c40c2b5a1ff94bafd8',
+  // Re-pinned for S89 (Classic is meant to change: a pending email change the server calls expired shows as Expired, one that has no request time included). Before this the pin was 0b582f2e...bcc0.
+  // Re-pinned for the Email screen at the largest text sizes (Classic is meant to change: the status pill sits under the address at the accessibility text sizes). Before this the pin was 5ec6b436...5de3.
   'app/(drawer)/settings/change-email.tsx':
-    '0b582f2e6ae8bbe851b4292b7ac68b8b94cf4b44eac3025fd4d3cc464dd0bcc0',
+    'a0439999c989fa779da7415119cada8665da9b981f4ee134fec529cc965063e1',
   'app/(drawer)/settings/customize-tabs.tsx':
     'a9c807b6b4c6ac952e4acbc4bb669e7bb5f0dfd915f1a658974af35a303295e3',
   // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
@@ -1161,7 +1163,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // to the same ISBN reader under the 10 MB limit, and its failures name the file; owner's yes to the features
   // decisions 2026-12-09). Before this the pin was 74db2c86...8772.
   'app/ai/chat.tsx': '9ef3e28c871346ecec2a69eb2ac687d21427a063a036b0d73a55ed1a2e59b60f',
-  'app/zendesk/web.tsx': '1d00e40d375eabdb833a1c39f915c14ce8e9eca03e5751f47c4ae608fb06a4e4',
+  // S153: the support view reads the workspace's own account from the server, shows a failed read as the load error, and refuses plain http
+  // (the look is unchanged). Before this the pin was 1d00e40d...a4e4.
+  'app/zendesk/web.tsx': 'f7c251c26e3980b081740ec4c59db9ab1fcb9414dcd028fc8c1f04df9a7e76a0',
 };
 
 function walk(dir: string, out: string[] = []): string[] {

@@ -164,16 +164,28 @@ export async function POST(req: NextRequest) {
     match = (data as MatchableShipment | null) ?? null;
   }
   if (!match && trackingCode) {
+    // Two rows is as many as it takes to know the code is not one shipment's.
     const { data, error } = await admin
       .from('carrier_shipments')
       .select('id, organization_id, connection_id')
       .eq('tracking_code', trackingCode)
-      .maybeSingle();
+      .limit(2);
     if (error) {
       void reportError(new Error(error.message), { tag: 'api.webhooks.easypost.lookup' });
       return new NextResponse('Lookup failed', { status: 500 });
     }
-    match = (data as MatchableShipment | null) ?? null;
+    const rows = (data as MatchableShipment[] | null) ?? [];
+    if (rows.length > 1) {
+      // More than one shipment holds this code (two organizations can): no
+      // row is this event's, so no secret is resolved and nothing is updated.
+      // Answered as an event with nothing to do, so EasyPost does not retry it.
+      void reportError(new Error('tracking code held by more than one shipment'), {
+        tag: 'api.webhooks.easypost.ambiguous',
+        level: 'warning',
+      });
+      return NextResponse.json({ received: true, ignored: 'no_shipment_match' });
+    }
+    match = rows[0] ?? null;
   }
 
   // Unknown shipment -> 200 no-op. We don't leak whether a row exists, and we
