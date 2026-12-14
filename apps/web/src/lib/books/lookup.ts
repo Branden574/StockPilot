@@ -363,14 +363,18 @@ function pickFirst<T>(
  * null when no source returned data. Caller decides what to do with
  * a partial-but-titled result.
  *
- * `allowModelFallback` is asked only when the four free sources found
- * nothing, just before the model would be called; answering false skips the
- * model and the lookup ends as a miss. Without it the model is always tried,
- * as it has been for every other caller.
+ * `modelFallback` must be given by every caller, so none is unbounded by
+ * forgetting it: a callback (lib/books/lookup-model-limits.ts) asked only when
+ * the four free sources found nothing, just before the model would be called
+ * (false skips the model and the lookup ends as a miss), or 'caller-bounded'
+ * when the caller's own limits already bound the model calls, named in a
+ * comment at the call.
  */
+export type ModelFallback = (() => Promise<boolean>) | 'caller-bounded';
+
 export async function lookupIsbn(
   rawIsbn: string,
-  options: { allowModelFallback?: () => Promise<boolean> } = {},
+  options: { modelFallback: ModelFallback },
 ): Promise<BookMetadata | null> {
   const isbn = normalizeIsbn(rawIsbn);
   if (!isbn) return null;
@@ -399,7 +403,7 @@ export async function lookupIsbn(
   // a last resort. The dynamic import keeps this path off the hot
   // module graph so the public lookup endpoint doesn't pay for the
   // Gemini SDK on every successful 4-source hit.
-  if (hits.length === 0 && (!options.allowModelFallback || (await options.allowModelFallback()))) {
+  if (hits.length === 0 && (options.modelFallback === 'caller-bounded' || (await options.modelFallback()))) {
     const { fetchGeminiBookMetadata } = await import('./lookup-gemini');
     const aiHit = await fetchGeminiBookMetadata(isbn);
     if (aiHit) hits.push(aiHit);

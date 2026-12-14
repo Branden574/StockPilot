@@ -81,7 +81,7 @@ describe('GET /api/books/lookup: the model answer is bounded', () => {
     const member = hoisted.calls.find((c) => c.key === 'books-lookup-model:user:u-1');
     const org = hoisted.calls.find((c) => c.key === 'books-lookup-model-org:org-1');
     expect(member).toMatchObject({ windowMs: 60_000, mode: 'closed' });
-    expect(org).toMatchObject({ limit: 300, windowMs: 24 * 60 * 60 * 1000, mode: 'closed' });
+    expect(org).toMatchObject({ limit: 500, windowMs: 24 * 60 * 60 * 1000, mode: 'closed' });
   });
 
   it('does not ask the model once the member limit is reached, and answers from the free sources', async () => {

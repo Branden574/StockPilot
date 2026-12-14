@@ -131,4 +131,45 @@ describe('GET /api/v1/books/isbn-lookup: only for a member who holds items:read'
       expect(res.status).toBe(200);
     },
   );
+  describe('the model answer behind the lookup is bounded', () => {
+    /** The callback the route hands lookupIsbn, run the way lookupIsbn runs it. */
+    async function modelMayRun(refuse?: string): Promise<boolean> {
+      vi.mocked(withApiContext).mockResolvedValue(ctxOf('staff', false));
+      vi.mocked(lookupIsbn).mockResolvedValueOnce(null);
+      await GET(request());
+      const options = vi.mocked(lookupIsbn).mock.calls[0]?.[1];
+      expect(options?.modelFallback).toBeTypeOf('function');
+      const bound = options!.modelFallback as () => Promise<boolean>;
+      vi.mocked(checkRateLimit).mockImplementation((async (key: string) => ({
+        allowed: !(refuse && key.startsWith(refuse)),
+        count: 1,
+        resetAt: Date.now() + 60_000,
+      })) as never);
+      return bound();
+    }
+
+    it('asks the model when the member and the organization are under their limits', async () => {
+      expect(await modelMayRun()).toBe(true);
+    });
+
+    it('does not ask the model once the organization daily cap is reached, and a miss is a normal not-found answer', async () => {
+      expect(await modelMayRun('books-lookup-model-org:')).toBe(false);
+      vi.mocked(lookupIsbn).mockResolvedValueOnce(null);
+      vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 60_000 });
+      const res = await GET(request());
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ isbn: ISBN, existingItem: null, metadata: null });
+    });
+
+    it('does not ask the model once the member limit is reached', async () => {
+      expect(await modelMayRun('books-lookup-model:user:')).toBe(false);
+    });
+
+    it('counts against the same organization key as the web lookup, closed, 500 a day', async () => {
+      await modelMayRun();
+      const keys = vi.mocked(checkRateLimit).mock.calls.map((c) => c.slice(0, 4));
+      expect(keys).toContainEqual(['books-lookup-model:user:u-1', 10, 60_000, 'closed']);
+      expect(keys).toContainEqual(['books-lookup-model-org:org-1', 500, 24 * 60 * 60 * 1000, 'closed']);
+    });
+  });
 });
