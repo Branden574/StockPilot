@@ -2387,6 +2387,14 @@ PGTAP_TESTS=(
   # recorded statements and kills its mutation controls. The lock footprint is
   # scripts/db-concurrency/0625_migration_lock_footprint.sh.
   supabase/tests/0625_two_upload_rules_ask_the_feature_permission.test.sql
+
+  # The limiter's counting step (0627): every request is answered and counted,
+  # including requests that are the first of their key and arrive together; the
+  # cap and the window hold; the grants are as before (service_role only). The
+  # file replays the preflight and post-check from the recorded statements and
+  # kills its mutation controls. The real-session check is
+  # scripts/db-concurrency/0627_rate_limit_first_requests_race.sh.
+  supabase/tests/0627_rate_limit_counts_concurrent_first_requests.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
