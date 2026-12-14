@@ -47,12 +47,8 @@ describe('GET /r/confirm (page render)', () => {
     // scanners follow GET/HEAD but don't submit forms.
     expect(form!.getAttribute('method')).toBe('post');
     expect(form!.getAttribute('action')).toBe('/r/confirm/submit');
-    expect(
-      (container.querySelector('input[name="id"]') as HTMLInputElement).value,
-    ).toBe(ID);
-    expect(
-      (container.querySelector('input[name="t"]') as HTMLInputElement).value,
-    ).toBe(TOKEN);
+    expect((container.querySelector('input[name="id"]') as HTMLInputElement).value).toBe(ID);
+    expect((container.querySelector('input[name="t"]') as HTMLInputElement).value).toBe(TOKEN);
     expect(getByText('Confirm order request')).toBeTruthy();
   });
 
@@ -76,6 +72,20 @@ describe('GET /r/confirm (page render)', () => {
 
     expect(createAdminClientMock).not.toHaveBeenCalled();
     expect(getByText(/invalid, expired, or already used/)).toBeTruthy();
+  });
+
+  it('renders the busy panel for ?e=busy, with no claim that the link is invalid, and keeps the old panel for ?e=1', async () => {
+    const busy = await renderPage({ e: 'busy' });
+    expect(busy.getByRole('heading', { level: 1, name: 'Too many requests' })).toBeTruthy();
+    expect(
+      busy.getByText(
+        'This page was opened too many times from your network in the last hour. Wait a while and press the link in your email again.',
+      ),
+    ).toBeTruthy();
+    expect(busy.container.textContent).not.toMatch(/invalid|already used/);
+    busy.unmount();
+    const old = await renderPage({ e: '1' });
+    expect(old.getByText(/invalid, expired, or already used/)).toBeTruthy();
   });
 
   it('offers Track as one plain link on the confirmed and invalid panels (never a button nested in a link)', async () => {

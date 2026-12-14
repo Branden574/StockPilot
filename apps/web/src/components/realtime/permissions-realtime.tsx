@@ -76,6 +76,12 @@ export function permissionChangeMessage(
  */
 export function PermissionsRealtime({ organizationId, userId, role }: Props) {
   const router = useRouter();
+  // The latest refresh, for the join note: the effect below does not re-run
+  // when the router changes.
+  const refreshRef = React.useRef<() => void>(() => {});
+  React.useEffect(() => {
+    refreshRef.current = () => router.refresh();
+  }, [router]);
   const supabaseRef = React.useRef<ReturnType<typeof createClient> | null>(null);
   if (supabaseRef.current === null) {
     try {
@@ -154,7 +160,7 @@ export function PermissionsRealtime({ organizationId, userId, role }: Props) {
           announce(permissionChangeMessage(p.permission, p.granted));
         }
       });
-      channel.subscribe((status) => noteJoinStatus('perms', status));
+      channel.subscribe((status, err) => noteJoinStatus('perms', status, err, refreshRef.current));
     }
     // Fail-silent: realtime unavailable, manual refresh still works.
     void start().catch(() => {});

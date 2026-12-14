@@ -82,7 +82,7 @@ function makeApproveStub(
      *  race: the row moved on between the status read and the commit. */
     staleHeader?: boolean;
     /** The commit raises, the way prod can (the database rolls back with it). */
-    commitError?: { message: string; code?: string };
+    commitError?: { message: string; code?: string; hint?: string };
     /** The commit reports success but hands back no PO id. */
     commitReturnsNoId?: boolean;
   } = {},
@@ -306,5 +306,32 @@ describe('PoImportsService.approve — the commit result is checked (SP-024)', (
     });
     expect(approvalAudits()).toHaveLength(0);
     expect(createdFromStamps(stub)).toHaveLength(0);
+  });
+});
+
+describe('PoImportsService.approve: the authenticator-code refusal', () => {
+  it('maps a 42501 with the hint aal2_required to the step-up refusal, and nothing downstream runs', async () => {
+    const { svc, stub } = makeApproveStub({
+      commitError: {
+        message: 'Enter your authenticator code to continue.',
+        code: '42501',
+        hint: 'aal2_required',
+      },
+    });
+    await expect(svc.approve(APPROVE_INPUT as never)).rejects.toMatchObject({
+      code: 'forbidden',
+      details: { reason: 'aal2_required' },
+    });
+    expect(approvalAudits()).toHaveLength(0);
+    expect(createdFromStamps(stub)).toHaveLength(0);
+  });
+
+  it('keeps today\'s answer for a 42501 without the hint', async () => {
+    const { svc } = makeApproveStub({
+      commitError: { message: 'Enter your authenticator code to continue.', code: '42501' },
+    });
+    const e = await svc.approve(APPROVE_INPUT as never).catch((x: unknown) => x);
+    expect(e).toMatchObject({ code: 'internal_error' });
+    expect((e as { details?: unknown }).details).toBeUndefined();
   });
 });

@@ -4,6 +4,7 @@ import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
 import { apiContextGate } from '@/server/lib/api-context-gate';
 import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
+import { refusalReasonDetails } from '@/server/lib/refusal-reason';
 import { ServiceError } from '@/server/services/context';
 import { RentalsService } from '@/server/services/rentals';
 
@@ -117,7 +118,12 @@ export async function POST(req: NextRequest) {
                 : e.code === 'unauthenticated'
                   ? 401
                   : 500;
-      return NextResponse.json({ error: e.code, message: e.message }, { status });
+      // A reason that is a fixed word (aal2_required: enter the code, then
+      // send again) travels with the refusal; nothing else of `details` does.
+      return NextResponse.json(
+        { error: e.code, message: e.message, ...refusalReasonDetails(e) },
+        { status },
+      );
     }
     // assertWarehouseAccess throws this, not a ServiceError — without the arm
     // a warehouse-scoped refusal would surface as an opaque 500. Answered by

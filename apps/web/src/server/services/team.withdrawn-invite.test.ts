@@ -32,6 +32,11 @@ import { createAdminClient } from '@/lib/supabase/admin';
 
 import { acceptInviteWithToken, TeamService } from './team';
 
+// The invitation email limits (lib/invite-mail-limits.ts) have their own tests; here they allow.
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true, count: 1, resetAt: Date.now() + 60_000 })),
+}));
+
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(),
 }));
