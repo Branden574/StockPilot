@@ -510,6 +510,11 @@ const REGISTRY: Record<string, Entry> = {
     'takes_org',
     'Passes the active organization.',
   ],
+  // The Team page's Authenticator set-up list (migration 0628).
+  'server/services/team.ts::members_without_authenticator': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
   // Policy sign-off (security tools part 8, migration 0482).
   'server/services/policies.ts::org_policies_for_member': [
     'takes_org',

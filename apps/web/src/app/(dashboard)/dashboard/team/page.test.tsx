@@ -63,6 +63,8 @@ vi.mock('@/server/services/team', () => ({
     forCurrentUser: vi.fn(async () => ({
       listMembers: async () => members,
       listPendingInvites: async () => [],
+      // Re-pinned by 0628 (S131): the page also reads the Authenticator set-up list.
+      listMembersWithoutAuthenticator: async () => ({ kind: 'ok', rows: [] }),
     })),
   },
 }));
@@ -303,5 +305,45 @@ describe('Team page: who is signed in', () => {
     const props = managerProps.mock.calls.at(-1)?.[0] as Record<string, unknown>;
     expect(props.currentUserId).toBe('u1');
     expect(props.currentUserRole).toBe('admin');
+  });
+});
+
+describe('Team page: Authenticator set-up list', () => {
+  it('hands the list read to the manager as it came, beside the members and the invitations', async () => {
+    const state = {
+      kind: 'ok',
+      rows: [{ memberId: 'm-3', userId: viewerId(3), role: 'viewer', acceptedAt: null, asked: false }],
+    };
+    const { TeamService } = await import('@/server/services/team');
+    vi.mocked(TeamService.forCurrentUser).mockResolvedValueOnce({
+      listMembers: async () => members,
+      listPendingInvites: async () => [],
+      listMembersWithoutAuthenticator: async () => state,
+    } as never);
+    stubRef.current = makeSupabaseStub({
+      'organizations.select': { data: { terminology: null }, error: null },
+      'categories.select': { data: [], error: null },
+      'user_category_assignments.select': { data: [], error: null },
+    }).client;
+    render(await TeamPage());
+    const props = managerProps.mock.calls.at(-1)?.[0] as { authenticatorSetUp: unknown };
+    expect(props.authenticatorSetUp).toEqual(state);
+  });
+
+  it('a failed read is handed on as a failed state and the page still renders', async () => {
+    const { TeamService } = await import('@/server/services/team');
+    vi.mocked(TeamService.forCurrentUser).mockResolvedValueOnce({
+      listMembers: async () => members,
+      listPendingInvites: async () => [],
+      listMembersWithoutAuthenticator: async () => ({ kind: 'failed' }),
+    } as never);
+    stubRef.current = makeSupabaseStub({
+      'organizations.select': { data: { terminology: null }, error: null },
+      'categories.select': { data: [], error: null },
+      'user_category_assignments.select': { data: [], error: null },
+    }).client;
+    render(await TeamPage());
+    const props = managerProps.mock.calls.at(-1)?.[0] as { authenticatorSetUp: unknown };
+    expect(props.authenticatorSetUp).toEqual({ kind: 'failed' });
   });
 });
