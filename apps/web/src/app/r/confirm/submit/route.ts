@@ -48,18 +48,18 @@ export async function POST(request: NextRequest) {
   }
 
   // A per-address limit, closed: a press the limiter refuses or could not
-  // count lands on the same ambiguous panel as any other miss, and the token
-  // is not consumed. An address that cannot be resolved is not counted: one
+  // count lands on its own busy panel (the link is good), and the token is
+  // not consumed. An address that cannot be resolved is not counted: one
   // shared bucket would let a single such visitor stop everyone else's.
   const ip = clientIpFromRequest(request);
   if (ip !== 'unknown') {
     const limit = await checkRateLimit(
       `public-order-confirm:ip:${ip}`,
-      30,
+      300,
       60 * 60 * 1000,
       'closed',
     );
-    if (!limit.allowed) return NextResponse.redirect(`${origin}/r/confirm?e=1`, 303);
+    if (!limit.allowed) return NextResponse.redirect(`${origin}/r/confirm?e=busy`, 303);
   }
 
   // Hash before the RPC so the plaintext only ever lives in the URL /

@@ -257,21 +257,25 @@ describe('POST /r/confirm/submit: the per-address limit', () => {
 
     expect(checkRateLimit).toHaveBeenCalledWith(
       'public-order-confirm:ip:203.0.113.7',
-      30,
+      300,
       60 * 60 * 1000,
       'closed',
     );
     expect(stub.rpcCalls.some((c) => c.name === 'confirm_public_order_request')).toBe(true);
   });
 
-  it('a press over the limit (or a limiter that could not count) never reaches the confirm and lands on the ambiguous panel', async () => {
-    checkRateLimit.mockResolvedValueOnce({ allowed: false, count: 30, resetAt: Date.now() + 1000 });
+  it('a press over the limit (or a limiter that could not count) never reaches the confirm and lands on the busy panel, not the invalid one', async () => {
+    checkRateLimit.mockResolvedValueOnce({
+      allowed: false,
+      count: 300,
+      resetAt: Date.now() + 1000,
+    });
     const stub = wireRpc('org-1');
 
     const res = await route.POST(buildPost({ id: ID, t: TOKEN }));
 
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe('https://test.local/r/confirm?e=1');
+    expect(res.headers.get('location')).toBe('https://test.local/r/confirm?e=busy');
     expect(stub.rpcCalls).toEqual([]);
     expect(createAdminClientMock).not.toHaveBeenCalled();
   });

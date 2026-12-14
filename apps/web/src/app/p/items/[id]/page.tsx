@@ -46,7 +46,7 @@ export const dynamic = 'force-dynamic';
  * be resolved is not counted: one shared bucket would let a single such
  * visitor stop everyone else's scans.
  */
-const PUBLIC_ITEM_VIEWS_PER_IP_PER_HOUR = 300;
+const PUBLIC_ITEM_VIEWS_PER_IP_PER_HOUR = 1200;
 const viewAllowed = cache(async (): Promise<boolean> => {
   const ip = clientIpFromHeaders(await headers());
   if (ip === 'unknown') return true;

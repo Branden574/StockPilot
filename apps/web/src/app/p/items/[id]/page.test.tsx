@@ -191,14 +191,14 @@ describe('/p/items/[id]: the per-address limit', () => {
     await open();
     expect(checkRateLimit).toHaveBeenCalledWith(
       'public-item:ip:203.0.113.7',
-      300,
+      1200,
       60 * 60 * 1000,
       'closed',
     );
   });
 
   it('over the limit (or a limiter that could not count): the busy card, and no read', async () => {
-    checkRateLimit.mockResolvedValue({ allowed: false, count: 300, resetAt: Date.now() + 1000 });
+    checkRateLimit.mockResolvedValue({ allowed: false, count: 1200, resetAt: Date.now() + 1000 });
     getPublicItem.mockResolvedValue(item());
     const { container } = await open();
     expect(
@@ -212,7 +212,7 @@ describe('/p/items/[id]: the per-address limit', () => {
   });
 
   it('the page title is no read either when the address is over the limit', async () => {
-    checkRateLimit.mockResolvedValue({ allowed: false, count: 300, resetAt: Date.now() + 1000 });
+    checkRateLimit.mockResolvedValue({ allowed: false, count: 1200, resetAt: Date.now() + 1000 });
     const meta = await generateMetadata({ params: Promise.resolve({ id: ID }) });
     expect(meta).toMatchObject({ title: 'Too many requests', robots: { index: false } });
     expect(getPublicItem).not.toHaveBeenCalled();

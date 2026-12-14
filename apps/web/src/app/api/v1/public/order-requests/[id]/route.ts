@@ -1,11 +1,10 @@
-import { timingSafeEqual } from 'node:crypto';
-
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { clientIpFromRequest } from '@/lib/client-ip';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { secretsEqual } from '@/lib/secrets-equal';
 import { sha256Hex } from '@/lib/token-hash';
 import { readOrderSecrets, resolveReturnToken } from '@/server/lib/order-secrets';
 
@@ -13,17 +12,6 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
-
-/**
- * Constant-time string compare, as the cron routes do it: a plain `===`
- * stops at the first differing byte, and timingSafeEqual compares every byte.
- */
-function secretsEqual(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ab.length !== bb.length) return false;
-  return timingSafeEqual(ab, bb);
-}
 
 /**
  * Public order-request status read.
@@ -47,10 +35,7 @@ function secretsEqual(a: string, b: string): boolean {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
@@ -197,11 +182,7 @@ export async function GET(
          item:inventory_items!item_id (name)`,
       )
       .eq('order_request_id', id),
-    admin
-      .from('warehouses')
-      .select('name')
-      .eq('id', h.warehouse_id)
-      .maybeSingle(),
+    admin.from('warehouses').select('name').eq('id', h.warehouse_id).maybeSingle(),
   ]);
 
   type LineRow = {
@@ -210,14 +191,11 @@ export async function GET(
     quantity_fulfilled: number | string;
     /** 0153: units applied against closed returns (the requester made them). */
     returned_quantity: number | string | null;
-    item:
-      | { name?: string }
-      | { name?: string }[]
-      | null;
+    item: { name?: string } | { name?: string }[] | null;
   };
   const lines = ((linesRes.data ?? []) as LineRow[]).map((row) => {
     const itemField = row.item;
-    const item = Array.isArray(itemField) ? itemField[0] ?? null : itemField;
+    const item = Array.isArray(itemField) ? (itemField[0] ?? null) : itemField;
     return {
       itemName: item?.name ?? 'Item',
       quantityRequested: Number(row.quantity_requested) || 0,
@@ -228,8 +206,7 @@ export async function GET(
     };
   });
 
-  const warehouseName =
-    (whRes.data as { name?: string } | null)?.name ?? null;
+  const warehouseName = (whRes.data as { name?: string } | null)?.name ?? null;
 
   // I9: don't leak the manager-typed `denied_reason` to the public
   // requester. The reason often contains internal-only context
@@ -240,8 +217,7 @@ export async function GET(
   // Future enhancement: per-request `share_denied_reason_with_requester`
   // opt-in flag on the manager actions panel — until then, default
   // private.
-  const sanitizedDeniedReason =
-    h.status === 'denied' ? 'Your request was not approved.' : null;
+  const sanitizedDeniedReason = h.status === 'denied' ? 'Your request was not approved.' : null;
 
   // Returns-access Unit A: surface the requester's own self-service return
   // link on the tracking page. Only when the order is terminal-fulfilled —

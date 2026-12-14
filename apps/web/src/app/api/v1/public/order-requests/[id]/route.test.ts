@@ -190,6 +190,19 @@ describe('public tracker: the request track token, side table first', () => {
   });
 });
 
+describe('public tracker live location: the request token is compared in constant time', () => {
+  it('the own token opens it through timingSafeEqual; a token of another length is unavailable', async () => {
+    world({ sideTrack: SIDE_TRACK });
+    timingSafeEqualSpy.mockClear();
+    expect((await locate(SIDE_TRACK)).available).toBe(true);
+    expect(timingSafeEqualSpy).toHaveBeenCalledTimes(1);
+    const [given, stored] = timingSafeEqualSpy.mock.calls[0] as [Buffer, Buffer];
+    expect(given.toString()).toBe(SIDE_TRACK);
+    expect(stored.toString()).toBe(SIDE_TRACK);
+    expect(await locate('a'.repeat(63))).toEqual({ available: false });
+  });
+});
+
 describe("public tracker: the requester's return link, side table first", () => {
   it('the side token; a value left in the order column is never handed out (0392)', async () => {
     world({ sideTrack: SIDE_TRACK, sideReturn: SIDE_RETURN, columnReturn: COLUMN_RETURN });
