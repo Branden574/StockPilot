@@ -2594,6 +2594,33 @@ actually fire.
   `security_invariants.test.sql` INV-60 and INV-60b; lock footprint in
   `scripts/db-concurrency/0613_migration_lock_footprint.sh`.
 
+### INV-C35 — customer-portal rows name rows of their own organization
+
+- **Invariant**: a customer's price list, the item of a price list item and
+  the item of a customer catalog entry belong to the organization of the row
+  they are written on (the customer's, the price list's, the customer's). The
+  new row of every insert and update is judged by this in the `WITH CHECK` of
+  `customers_write`, `price_list_items_write` and `customer_catalog_write`;
+  holding the right to write in two organizations does not allow a row of one to
+  name a row of the other. `USING` is as it was, so a row that already names
+  another organization can still be read and removed by the people who could
+  before; a change to it is judged by the new terms. `customer_users_write` is
+  unchanged (its only reference is the customer it sits under, and 0568 left
+  the member-facing roles no insert or update privilege on it).
+- **Why it matters**: the references are single-column foreign keys, so the
+  database alone does not tie them to one organization.
+- **Enforced by**: migration 0619, behind a preflight (helper bodies, the rules
+  as they were, grants, triggers, the default permission, and a count of the
+  rows that already name another organization, which must be zero) and a
+  post-check (the new rule text, the comments, the helpers, grants and triggers).
+- **Tested at**:
+  [`0619_portal_rows_reference_own_organization.test.sql`](../../supabase/tests/0619_portal_rows_reference_own_organization.test.sql)
+  (every default role over nine write shapes, the refused shapes for one
+  organization and for a manager of both, legacy rows, mutation controls, the
+  preflight, lock prelude and post-check replayed from the recorded statements)
+  and `security_invariants.test.sql` INV-61 and INV-61b; lock footprint in
+  `scripts/db-concurrency/0619_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure

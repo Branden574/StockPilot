@@ -82,7 +82,7 @@ begin;
 -- Re-pinned by 0578: the plan counts INV-58 and INV-58b.
 -- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
 -- Re-pinned by 0613: the plan counts INV-60 and INV-60b.
-select plan(102);
+select plan(104);
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -4208,6 +4208,33 @@ $b$, '') as src
              from pg_proc p where p.oid = 'public.complete_picking(uuid)'::regprocedure) x),
   'false',
   'INV-60b control: a complete_picking body without the check is seen as not starting with it'
+);
+
+-- INV-61. A customer, a price and a catalog entry name rows of their own
+-- organization (0619): the WITH CHECK of the three write rules carries the
+-- price list term (customers) and item_in_org (price_list_items and
+-- customer_catalog), each against the organization of the row's parent.
+select is(
+  (select string_agg(pol.polname || '=' || (
+            case pol.polname
+              when 'customers_write' then pg_get_expr(pol.polwithcheck, pol.polrelid) like '%pl.organization_id = customers.organization_id%'
+              when 'price_list_items_write' then pg_get_expr(pol.polwithcheck, pol.polrelid) like '%item_in_org(price_list_items.item_id, pl.organization_id)%'
+              else pg_get_expr(pol.polwithcheck, pol.polrelid) like '%item_in_org(customer_catalog.item_id, cu.organization_id)%'
+            end)::text, ', ' order by pol.polname collate "C")
+     from pg_policy pol
+    where pol.polrelid in ('public.customers'::regclass, 'public.price_list_items'::regclass, 'public.customer_catalog'::regclass)
+      and pol.polname in ('customers_write', 'price_list_items_write', 'customer_catalog_write')),
+  'customer_catalog_write=true, customers_write=true, price_list_items_write=true',
+  'INV-61: the three customer-portal write rules ask that the item or price list a row names is the organization''s own'
+);
+
+-- INV-61b. VACUITY + MUTATION CONTROL for INV-61: the same read on the text of
+-- the price rule before 0619 sees the term missing.
+select is(
+  ('(EXISTS ( SELECT 1 FROM price_lists pl WHERE ((pl.id = price_list_items.price_list_id) AND (( SELECT has_org_role(pl.organization_id, ''manager''::text) AS has_org_role)))))'
+     like '%item_in_org(price_list_items.item_id, pl.organization_id)%')::text,
+  'false',
+  'INV-61b control: a price rule without the item term is seen as missing it'
 );
 
 select * from finish();
