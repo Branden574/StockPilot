@@ -81,8 +81,8 @@ import {
 } from './set-up-hold';
 import { forgetPoliciesState } from './policies-state';
 import { forgetSetUpInputs } from './set-up-inputs';
-import { signInErrorMessage } from './sign-in-error-copy';
-import { clearSignInNotice } from './sign-in-notice';
+import { codeCheckErrorMessage, signInErrorMessage } from './sign-in-error-copy';
+import { clearSignInNotice, noteSessionEndedNotice } from './sign-in-notice';
 import {
   runFallbackSignOut,
   runSignOutFlow,
@@ -529,6 +529,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (involuntary) markSessionEnded();
         if (involuntary) void removeOrderCachesAtRest(AsyncStorage);
         if (involuntary) void forgetSetUpInputs();
+        // Said on the sign-in form (sign-in-notice.ts), as the web says it.
+        if (involuntary) noteSessionEndedNotice();
         // Deliberately does NOT clear the account gate. The eviction's own
         // local sign-out fires SIGNED_OUT, so clearing it here would unmount
         // the disabled screen the instant it appeared and hand the user back
@@ -743,7 +745,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     if (verifyErr) {
       reconcileIfFactorGone(verifyErr);
-      return { error: signInErrorMessage(verifyErr) };
+      return { error: codeCheckErrorMessage(verifyErr) };
     }
     // verify() stored the aal2 session and emitted MFA_CHALLENGE_VERIFIED
     // before it returned (handled in onAuthStateChange): the gate reads that
@@ -978,7 +980,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
  */
 async function signOutDeliberately(scope: SignOutScope): Promise<{ error: unknown }> {
   const { error } = await supabase.auth.signOut({ scope });
-  if (!error) clearSessionEnded();
+  if (!error) {
+    clearSessionEnded();
+    // The sentence for a forced sign-out goes with the latch: this one was chosen.
+    clearSignInNotice();
+  }
   return { error };
 }
 
