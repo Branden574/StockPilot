@@ -82,7 +82,7 @@ begin;
 -- Re-pinned by 0578: the plan counts INV-58 and INV-58b.
 -- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
 -- Re-pinned by 0613: the plan counts INV-60 and INV-60b.
-select plan(104);
+select plan(106);
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -4235,6 +4235,25 @@ select is(
      like '%item_in_org(price_list_items.item_id, pl.organization_id)%')::text,
   'false',
   'INV-61b control: a price rule without the item term is seen as missing it'
+);
+
+-- INV-62. A price list stays in its organization (0622): for the API roles
+-- an update that changes organization_id is refused by tg_organization_id_fixed,
+-- bound BEFORE UPDATE FOR EACH ROW on public.price_lists, only when
+-- organization_id changes.
+select is(
+  (select pg_get_triggerdef(t.oid) from pg_trigger t
+    where t.tgrelid = 'public.price_lists'::regclass and t.tgname = 'trg_zz_price_lists_organization_fixed' and t.tgenabled = 'O'),
+  'CREATE TRIGGER trg_zz_price_lists_organization_fixed BEFORE UPDATE ON public.price_lists FOR EACH ROW WHEN ((new.organization_id IS DISTINCT FROM old.organization_id)) EXECUTE FUNCTION tg_organization_id_fixed(''price list'')',
+  'INV-62: public.price_lists carries the organization-fixed trigger, enabled'
+);
+
+-- INV-62b. VACUITY + MUTATION CONTROL for INV-62: the trigger list of the
+-- table before 0622 is seen as missing it.
+select is(
+  ('trg_price_lists_updated_at:O' like '%trg_zz_price_lists_organization_fixed:O%')::text,
+  'false',
+  'INV-62b control: a trigger list without the organization-fixed trigger is seen as missing it'
 );
 
 select * from finish();

@@ -2677,6 +2677,34 @@ actually fire.
 
 ---
 
+### INV-C38 — a price list stays in its organization
+
+- **Invariant**: for the API roles (`authenticated`, `anon`) an update that
+  changes `organization_id` of a row of `public.price_lists` is refused with
+  `42501` ("A price list cannot be moved to another organization."), whatever
+  the person's rank in either organization, by an update, an upsert or a
+  bulk update. An update that leaves `organization_id` as it is (a rename, the
+  same value sent again), an insert and a delete are as before for every
+  default role. The service role, a `SECURITY DEFINER` body owned by the
+  database owner and foreign key actions are not held (as for customers, 0463);
+  no application code and no SQL function changes the column.
+- **Why it matters**: the organization of a price list is the fact that its
+  prices and the customers naming it are judged against (0619); the write rule
+  asks for rights in the row's organization and does not itself keep the column
+  fixed, so a rule on the column is what holds it.
+- **Enforced by**: migration 0622 (`tg_organization_id_fixed` of 0462, bound
+  `BEFORE UPDATE FOR EACH ROW ... WHEN (new.organization_id IS DISTINCT FROM
+  old.organization_id)`), behind a preflight (the function's body and
+  privileges, the table's one trigger, no second run) and a post-check.
+- **Tested at**:
+  [`0622_price_list_keeps_its_organization.test.sql`](../../supabase/tests/0622_price_list_keeps_its_organization.test.sql)
+  (every persona over the move, the upsert and the bulk move, the kept shapes
+  for every default role, the web's whole flow, the roles the guard does not
+  hold, the catalog, mutation controls, the preflight, lock prelude and
+  post-check replayed from the recorded statements) and
+  `security_invariants.test.sql` INV-62 and INV-62b; lock footprint in
+  `scripts/db-concurrency/0622_migration_lock_footprint.sh`.
+
 ## 4. Storage — path shape and bucket exposure
 
 ### The mechanism (HI-8)

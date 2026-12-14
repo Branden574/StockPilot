@@ -2336,6 +2336,16 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0619_migration_lock_footprint.sh.
   supabase/tests/0619_portal_rows_reference_own_organization.test.sql
 
+  # A price list stays in its organization (0622): for the API roles an
+  # update that changes organization_id is refused (42501) by
+  # tg_organization_id_fixed, bound on price_lists the way 0463 binds it on
+  # customers; renames, inserts and deletes are as before for every default
+  # role; the service role and definer bodies are not held. The file replays
+  # the preflight, lock prelude and post-check from the recorded statements
+  # and kills its mutation controls. The lock footprint is
+  # scripts/db-concurrency/0622_migration_lock_footprint.sh.
+  supabase/tests/0622_price_list_keeps_its_organization.test.sql
+
   # Three columns of organizations are read through the service role only
   # (0620): authenticated holds SELECT on the other 31 columns by name and no
   # whole-table SELECT, so a select naming billing_notes, custom_price_cents or
