@@ -2762,6 +2762,39 @@ actually fire.
   statements) and the lock footprint in
   `scripts/db-concurrency/0624_migration_lock_footprint.sh`.
 
+### INV-C41 — the upload rules of the maintenance-photos and exception-evidence buckets ask what their feature asks
+
+- **Invariant**: `maintenance-photos org write` and `exception-evidence org write`
+  (FOR INSERT, `authenticated`, on `storage.objects`) accept an object only
+  when the first folder of its name is an organization in which the caller
+  holds what the feature that owns the bucket asks, and the account is not
+  disabled. Maintenance photos: `maintenance_requests:submit` and the
+  `maintenance_requests` module being on. Exception photos: `items:read` and
+  `stock:adjust` (no module: exceptions belong to the core inventory module;
+  no warehouse term: that check stays with the server), and the whole name is
+  still `{uuid}/{uuid}/{uuid}.(jpg|jpeg|png|webp)`. The first folder is
+  compared as text in both, so a first folder that is not a uuid is a plain
+  refusal. The restrictive session rule `aal2_gate` is untouched and ANDed.
+  No select, update or delete rule names either bucket; the server reads and
+  writes with the service role. No row, object, bucket, grant, trigger or
+  function changes.
+- **Why it matters**: the services that mint the upload addresses ask these
+  terms; the database asks the same ones.
+- **Enforced by**: migration 0625 (each rule restated whole by drop and
+  create, policy statements last), behind a preflight (both rules pinned by
+  md5 of the catalog's text, no other rule names either bucket, the session
+  rule present, the five helpers pinned, a lock-out guard on the default
+  holders of the three permissions; a second run stops), a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0625_two_upload_rules_ask_the_feature_permission.test.sql`](../../supabase/tests/0625_two_upload_rules_ask_the_feature_permission.test.sql)
+  (every default role, per-person and per-role settings, a module-off
+  organization, an expired Act-as seat, a disabled and a pending account,
+  foreign and non-uuid folders, the rule text, mutation controls, the
+  preflight, lock prelude and post-check replayed from the recorded
+  statements) and the lock footprint in
+  `scripts/db-concurrency/0625_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
