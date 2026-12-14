@@ -116,6 +116,10 @@
     {
       "path": "/api/cron/release-api-key-pauses",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/gate-canary",
+      "schedule": "*/5 * * * *"
     }
   ],
   "functions": {

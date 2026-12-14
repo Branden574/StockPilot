@@ -11,6 +11,7 @@ import { sendEmail } from '@/lib/email/resend';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
+import { assertInviteMailAllowed } from '@/server/services/lib/invite-mail-limits';
 import { fetchAllRowsByIds } from '@/server/services/lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING } from '@/server/services/lib/lookup-ceiling';
 import { inviteIsClosed } from '@/lib/people/invite-closed';
@@ -356,6 +357,8 @@ export class TeamService {
       throw new ServiceError('conflict', 'An active invite already exists for that email.');
     }
 
+    await assertInviteMailAllowed(this.ctx);
+
     // 16 bytes = 22 base64url chars (~128 bits of entropy). Matches the
     // 256-bit standard used elsewhere (order-requests public_request_token)
     // and removes the brute-forceable narrowness of an 8-byte token. Still
@@ -533,6 +536,8 @@ export class TeamService {
     if (invite.revoked_at) {
       throw new ServiceError('conflict', WITHDRAWN_INVITE_MESSAGE);
     }
+
+    await assertInviteMailAllowed(this.ctx);
 
     // Refresh the expiry so a recipient who acts on a re-sent email
     // doesn't immediately hit "invite expired". The reminder email states

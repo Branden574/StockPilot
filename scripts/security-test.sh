@@ -2402,6 +2402,11 @@ WEB_TESTS=(
   # holds every route handler under src/app to the rule or to a reviewed list
   # (core's stepUpOwed truth table is in MANIFEST 4).
   src/lib/auth/api-context.step-up.test.ts
+  # A session that owes its authenticator code makes only the Data API calls the
+  # database's request function lets through, and no member-client call is
+  # reachable from a route that answers before the code, except the reviewed
+  # allowlist.
+  src/lib/auth/aal-gate-allowlist.guard.test.ts
   # The factor list is read before the organization's policy: a list that
   # cannot be read throws before any organization read.
   src/lib/auth/api-context.factor-list-order.test.ts
@@ -2641,6 +2646,11 @@ WEB_TESTS=(
   # files carry the "Security invariant" marker.
   src/test/api-key-platform-pause.guard.test.ts
   src/app/api/cron/release-api-key-pauses/route.test.ts
+  # The gate canary: reads the stage word the Data API's pre-request
+  # function sets on a signed-out request and reports a word below the minimum.
+  # The cron secret fails closed.
+  src/server/security/gate-canary.test.ts
+  src/app/api/cron/gate-canary/route.test.ts
   src/lib/auth/access-predicate.test.ts
   src/lib/auth/account-status.test.ts
   src/server/services/context.mfa.test.ts

@@ -406,6 +406,10 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
     count: 1,
     why: "around the read of the account's own factor list alone: an unreadable list refuses the transfer",
   },
+  'team.ts#sendInviteSignupCodeAction': {
+    count: 1,
+    why: 'around creating the service client alone: only a server without its key throws there',
+  },
   'team.ts#acceptInviteWithSignupAction': {
     count: 1,
     why: 'around creating the service client alone: only a server without its key throws there',
