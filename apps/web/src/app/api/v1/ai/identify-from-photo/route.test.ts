@@ -218,7 +218,7 @@ describe('POST /api/v1/ai/identify-from-photo (SP-138)', () => {
       await POST(jsonRequest(photoBody()));
       const calls = vi.mocked(checkRateLimit).mock.calls;
       expect(calls[0]).toEqual(['ai-vision:u-1', 30, 60_000, 'closed']);
-      expect(calls[1]).toEqual(['ai-vision-org:org-1', 500, 24 * 60 * 60 * 1000, 'closed']);
+      expect(calls[1]).toEqual(['ai-vision-org:org-1', 2000, 24 * 60 * 60 * 1000, 'closed']);
     });
 
     it('refuses with the organization-limit answer once the day is used up, before any model call', async () => {

@@ -28,9 +28,10 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const VISION_MAX_BYTES = 6 * 1024 * 1024;
-// Photos an organization may identify in a day (chat allows 1000, the shelf
-// scan 200): a quick-lookup call, used by every member on the phone.
-const VISION_PER_ORG_PER_DAY = 500;
+// Photos an organization may identify in a day. It stops a runaway loop or a
+// misused account; it is not meant to ration a real intake day, when every
+// member on the phone may identify many items.
+const VISION_PER_ORG_PER_DAY = 2000;
 const VISION_ORG_LIMIT_MESSAGE =
   'Your organization has hit its daily photo identification limit. It resets in 24 hours.';
 
