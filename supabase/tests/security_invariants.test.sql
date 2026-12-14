@@ -81,7 +81,8 @@ begin;
 
 -- Re-pinned by 0578: the plan counts INV-58 and INV-58b.
 -- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
-select plan(100);
+-- Re-pinned by 0613: the plan counts INV-60 and INV-60b.
+select plan(102);
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -4158,6 +4159,56 @@ select is(
   'INV-59b control: a planted EXECUTE grant to anon on a session function is seen'
 );
 revoke execute on function public.revoke_my_session(uuid) from anon;
+
+-- INV-60. Order, return and stock-level actions start with the session check
+-- (0613): the first statement of approve_order_request, approve_partial,
+-- complete_picking, complete_picking_with_racks, approve_return,
+-- receive_return, create_return_request and apply_level_delta,
+-- straight after the one begin of the body, is
+--   if not gate.session_meets_mfa() then raise exception ... 42501 ... aal2_required
+-- so a later restatement of any of them that drops or moves it fails here.
+select is(
+  (select string_agg(p.proname || '=' ||
+            (substr(p.prosrc, position(E'\nbegin\n' in p.prosrc) + 7,
+                    length($b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)) = $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)::text, ', ' order by p.proname)
+     from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and p.proname in ('approve_order_request', 'approve_partial', 'complete_picking', 'complete_picking_with_racks',
+                        'approve_return', 'receive_return', 'create_return_request', 'apply_level_delta')),
+  'apply_level_delta=true, approve_order_request=true, approve_partial=true, approve_return=true, complete_picking=true, complete_picking_with_racks=true, create_return_request=true, receive_return=true',
+  'INV-60: the eight order, return and stock-level functions each start with the session check (42501, hint aal2_required)'
+);
+
+-- INV-60b. VACUITY + MUTATION CONTROL for INV-60: the same read on a body
+-- with the check taken out sees it missing.
+select is(
+  (select (substr(x.src, position(E'\nbegin\n' in x.src) + 7,
+                  length($b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)) = $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)::text
+     from (select replace(p.prosrc, $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$, '') as src
+             from pg_proc p where p.oid = 'public.complete_picking(uuid)'::regprocedure) x),
+  'false',
+  'INV-60b control: a complete_picking body without the check is seen as not starting with it'
+);
 
 select * from finish();
 rollback;

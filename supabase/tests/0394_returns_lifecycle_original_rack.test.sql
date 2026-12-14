@@ -1778,7 +1778,8 @@ select is(
        -- stockpilot.pick_local around each line's draw and cap a one-click batch at what is here (0496 P2); the RMA picks here stay in one warehouse.
        -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a): lines tagged -- same-item lock the
        -- items before the line loop and re-read on hand per one-click line (0497 P1); an RMA pick, one line an item, is unchanged.
-       ('public.complete_picking(uuid)',                              '5fa9ac1daa95f6d803287baf478c3f79'),
+       -- Re-pinned by 0613: the md5(prosrc) pins of approve_partial 155e9e79->e83771e7, complete_picking 5fa9ac1d->3f70b04d moved; 0613 adds the session check first to each body and nothing else (its test H2 proves it).
+       ('public.complete_picking(uuid)',                              '3f70b04d8f684de1c162f7db2caf4ec3'),
        -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver
        -- branch also requires a member with Orders on (0395 R3); the hand-over
        -- accounting is unchanged.
@@ -1801,7 +1802,7 @@ select is(
        -- anything (0416 R2: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. The replacement issuer calls it only after asking write
        -- access to the original order's warehouse itself, where it places the replacement.
-       ('public.approve_partial(uuid)',                               '155e9e7985033b6030248760261a6a9c'),
+       ('public.approve_partial(uuid)',                               'e83771e70fc3a8448f3f7a541c60eb83'),
        -- Re-pinned by 0395 (was 47cabcd1fe4f52fb7b2b6b6b64b68da1): the requester's
        -- window and the restock link (0395 R1); the linked restocks are 'return'
        -- movements, which the pick reads ('transfer', quantity < 0) never match.
