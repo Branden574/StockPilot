@@ -1,0 +1,121 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by web/whats-new-invitations-read (2026-12-14): the release
+ * `pending-invitations-shown-to-people-who-hold-invite-members-2026-12` covers the Admin overview line (#1166) and
+ * migration 0624. It is published at the minute set on release night (the first whole minute at or after
+ * migration 0624 is live), and the Liquid Glass placeholder takes the same minute. Every quoted word is read
+ * from the code that holds it.
+ */
+const ID = 'pending-invitations-shown-to-people-who-hold-invite-members-2026-12';
+const ENTRY = 'pending-invitations-shown-to-people-who-hold-invite-members';
+const PREVIOUS = 'authenticator-code-asked-before-any-organization-data-2026-12';
+const rel = () => RELEASES.find((r) => r.id === ID)!;
+const entry = () => rel().entries.find((e) => e.id === ENTRY)!;
+const web = (path: string) => readFileSync(resolve(__dirname, `../../${path}`), 'utf8');
+const core = (path: string) => readFileSync(resolve(__dirname, `../../../../../packages/core/src/${path}`), 'utf8');
+const texts = () => [
+  rel().title,
+  rel().summary,
+  ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
+];
+
+describe('the release of web/whats-new-invitations-read: where it sits', () => {
+  it('is held once, at revision 1, published directly below the Liquid Glass draft and above the authenticator code release, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]!.id).toBe(ID);
+    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(rel().status).toBe('published');
+    expect(rel().revision).toBe(1);
+    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+  });
+
+  it('is offered to every owner and admin, with or without Invite members, and to no manager, staff member or viewer, and is first in the key /api/version serves', () => {
+    for (const role of ['owner', 'admin'] as const) {
+      for (const permissions of [['members:invite'] as const, []] as const) {
+        const viewer: ReleaseViewer = { role, permissions: [...permissions], enabledModules: [] };
+        expect(visibleReleases(RELEASES, viewer).map((r) => r.id), `${role} ${permissions.length}`).toContain(ID);
+        const list = buildReleaseList(RELEASES, viewer, [], null);
+        expect(list.releases[0]!.id).toBe(ID);
+        expect(list.latestUnread?.id).toBe(ID);
+      }
+    }
+    for (const role of ['manager', 'staff', 'viewer'] as const) {
+      for (const permissions of [['members:invite'] as const, []] as const) {
+        const viewer: ReleaseViewer = { role, permissions: [...permissions], enabledModules: [] };
+        expect(visibleReleases(RELEASES, viewer).map((r) => r.id), `${role} ${permissions.length}`).not.toContain(ID);
+        expect(buildReleaseList(RELEASES, viewer, [], null).latestUnread?.id).toBe(PREVIOUS);
+      }
+    }
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
+  });
+
+  it('has the one entry, with no link, told to the owner and admin roles', () => {
+    expect(rel().entries.map((e) => e.id)).toEqual([ENTRY]);
+    expect(entry().link).toBeUndefined();
+    expect(entry().audience).toEqual({ roles: ['owner', 'admin'] });
+    expect(entry().category).toBe('improved');
+    expect(entry().area).toBe('Invitations');
+  });
+});
+
+describe('the release of web/whats-new-invitations-read: the words, read from the code', () => {
+  it('names the permission by its label and the Admin overview card by its title', () => {
+    expect(core('constants/permissions.ts')).toContain("'members:invite': {\n    group: 'Members',\n    label: 'Invite members',");
+    const page = web('app/(dashboard)/dashboard/admin/page.tsx');
+    expect(page).toContain("const canSeeInvites = can(ctx, 'members:invite');");
+    expect(page).toContain("title: 'Users & invites',");
+    expect(page).toContain('`${membersRes.count ?? 0} active`');
+    const t = entry().whatChanged;
+    expect(t).toContain('the permission Invite members');
+    expect(t).toContain('Users & invites card');
+    expect(t).toContain('"7 active"');
+  });
+
+  it('the Team page and its list ask the same permission, and the list is titled as the entry says', () => {
+    expect(web('app/(dashboard)/dashboard/team/page.tsx')).toContain("if (!can(ctx, 'members:invite')) {");
+    expect(web('server/services/team.ts')).toContain("assertPermission(this.ctx, 'members:invite');");
+    expect(web('components/team/team-manager.tsx')).toContain('`Pending invites (${pendingInvites.length})`');
+    expect(entry().whatChanged).toContain('Pending invites list');
+  });
+
+  it('the owner and the admin role hold the permission by default, and the screen is named as the entry says', () => {
+    const perms = core('constants/permissions.ts');
+    expect(perms).toContain('owner: ALL_PERMISSIONS,');
+    expect(perms).toContain("(p) => p !== 'billing:manage' && p !== 'maintenance_requests:configure',");
+    const roles = web('app/(dashboard)/dashboard/settings/roles/page.tsx');
+    expect(roles).toContain('title="Roles & permissions"');
+    expect(entry().whatToDo).toContain('Settings, Roles & permissions');
+    expect(rel().summary).toContain('Roles & permissions');
+  });
+});
+
+describe('the release of web/whats-new-invitations-read: wording', () => {
+  it('says only what the app asks from now on: no word of what was possible before, no book, no emoji', () => {
+    const all = texts().join('\n');
+    expect(all).not.toMatch(/\bbook\b/i);
+    expect(all).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+    expect(all).not.toMatch(
+      /\b(previously|used to|before this|no longer|bypass|vulnerab|gap|fix|fixed|leak|leaked|security|misuse|abuse|hole|anyone could|wrong)\b/i,
+    );
+  });
+
+  it('stays inside the schema limits', () => {
+    const e = entry();
+    expect(rel().title.length).toBeLessThanOrEqual(120);
+    expect(rel().summary.length).toBeLessThanOrEqual(500);
+    expect(e.title.length).toBeLessThanOrEqual(120);
+    for (const s of [e.whatChanged, e.whyItMatters, e.howItAffectsYou]) expect(s.length).toBeLessThanOrEqual(600);
+    expect(e.whatToDo.length).toBeLessThanOrEqual(400);
+  });
+});
