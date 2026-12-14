@@ -2492,6 +2492,38 @@ actually fire.
   the recorded statements); lock footprint in
   `scripts/db-concurrency/0584_migration_lock_footprint.sh`.
 
+### INV-C32 — a session that owes its authenticator code reads only its own set-up rows and writes none
+
+- **Invariant**: `public.user_onboarding`, `public.user_appearance` and
+  `public.push_tokens` each carry four `RESTRICTIVE` rules for `authenticated`,
+  `aal2_gate_select`, `aal2_gate_insert`, `aal2_gate_update` and
+  `aal2_gate_delete`. Each asks `gate.session_meets_mfa()` (true with no
+  account on the request, at the second level, or for an account with no
+  verified factor). The select rules also let through a row whose `user_id` is
+  the caller's own, and so does the `push_tokens` delete rule (a phone that
+  signs out while it owes its code removes its own device token). No other
+  write rule has such a term. So a session that owes its code reads its own
+  rows, inserts and updates nothing, and deletes nothing but its own push
+  token rows; every other session is unchanged. The seven rules the tables
+  already carry are not touched, and the SECURITY DEFINER functions that name
+  the tables (`register_push_token`, the push dispatch trigger) run as the
+  tables' owner, to which row level security does not apply.
+- **Why it matters**: a person who holds only the password of an account with
+  an authenticator should not change that account's saved look, tour progress
+  or push token bindings.
+- **Enforced by**: migration 0585, behind a preflight, a lock prelude and a
+  post-check. A permissive rule added later cannot widen what these rules
+  refuse (they combine with it by AND); only a change to these twelve rules
+  can.
+- **Tested at**:
+  [`0585_setup_rows_need_the_authenticator_code.test.sql`](../../supabase/tests/0585_setup_rows_need_the_authenticator_code.test.sql)
+  (the rule sets pinned by md5, every cell for each kind of session compared
+  with the tables without the twelve rules, the push token delete the phone
+  sends, the functions that name the tables, a sweep of every table readable
+  by a role, mutation controls, the preflight, lock prelude and post-check
+  replayed from the recorded statements); lock footprint in
+  `scripts/db-concurrency/0585_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
