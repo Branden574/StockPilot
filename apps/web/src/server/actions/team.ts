@@ -3,12 +3,19 @@
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 
-import { INVITE_ACCOUNT_EXISTS_COPY } from '@/app/invite/[token]/invite-copy';
+import {
+  INVITE_ACCOUNT_EXISTS_COPY,
+  INVITE_CODE_EXPIRED_COPY,
+  INVITE_CODE_INVALID_COPY,
+  INVITE_CODE_LIMIT_COPY,
+  INVITE_CODE_SEND_FAILED_COPY,
+} from '@/app/invite/[token]/invite-copy';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import {
   assertCurrentAal2,
   assertPermission,
   mfaGateError,
+  ServiceError,
   withContext,
 } from '@/server/services/context';
 import { audit } from '@/server/services/audit';
@@ -27,6 +34,10 @@ import { inviteIsClosed } from '@/lib/people/invite-closed';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
+import {
+  confirmInviteSignupCode,
+  sendInviteSignupCode,
+} from '@/server/lib/invite-signup-credential';
 import {
   actionErrorResult,
   NOT_SET_UP_MESSAGE,
@@ -60,6 +71,14 @@ import { z } from 'zod';
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
+  // An invitation email limit (services/lib/invite-mail-limits.ts): the typed
+  // rate_limited refusal, with its own sentence.
+  if (
+    error instanceof ServiceError &&
+    (error.details as { reason?: string } | undefined)?.reason === 'rate_limited'
+  ) {
+    return err('rate_limited', error.message);
+  }
   return actionErrorResult(error, 'actions.team');
 }
 
@@ -589,30 +608,172 @@ const acceptInviteWithSignupSchema = z.object({
   // change: the invite form checks the same schema before it sends.
   password: passwordSchema,
   fullName: z.string().min(1).max(120).optional(),
+  // The emailed sign-up code and the challenge that came with it
+  // (lib/auth/invite-signup-code.ts). Left unparsed here: a missing or
+  // malformed one answers the invalid-code sentence, as a wrong one does.
+  code: z.unknown().optional(),
+  challenge: z.unknown().optional(),
 });
+
+type InviteSignupStart =
+  | { ok: false; result: ActionResult<never> }
+  | {
+      ok: true;
+      invite: { id: string; organization_id: string };
+      /** The invite's address, lowercase. */
+      email: string;
+    };
+
+/**
+ * The checks before an invite sign-up does anything, shared by the action
+ * that sends the code and the one that makes the account, so both answer the
+ * same way in the same order:
+ *   1. Validates the invite token, expiry, and `accepted_at`, and refuses an
+ *      address that already has an account or is on the platform-admin
+ *      allowlist (the same answer for both).
+ * Nothing is created, sent or counted here.
+ */
+async function checkInviteForSignup(
+  admin: ReturnType<typeof createAdminClient>,
+  token: string,
+): Promise<InviteSignupStart> {
+  // Validate the invite first so we never create an auth user we'll have
+  // to clean up later.
+  const { data: invite, error: inviteErr } = await admin
+    .from('organization_invites')
+    .select('id, organization_id, email, accepted_at, expires_at, revoked_at')
+    .eq('token', token)
+    .maybeSingle();
+  if (inviteErr) {
+    return { ok: false, result: unexpectedActionError(inviteErr, 'actions.team.invite_signup') };
+  }
+  if (!invite) return { ok: false, result: err('not_found', 'Invite not found') };
+  if (invite.accepted_at) return { ok: false, result: err('conflict', 'Invite already accepted') };
+  // Withdrawn (revoked_at) or past its expiry: both answer as expired
+  // (inviteIsClosed), before any account is created.
+  if (inviteIsClosed(invite)) {
+    return { ok: false, result: err('validation_error', 'Invite has expired') };
+  }
+
+  const email = (invite.email as string).toLowerCase();
+
+  // Check if an auth user already exists for this email. If so, this is
+  // actually the "I have an account, sign me in" path — return a clear
+  // error directing them to the invite page's Sign in link.
+  //
+  // Implemented via the SECURITY DEFINER function
+  // `public.auth_user_exists_by_email` (migration 0097), which does a single
+  // indexed lookup against `auth.users`. Replaces the previous O(n) paginated
+  // `listUsers` loop that scanned up to 100k users per invite acceptance.
+  const { data: existsData, error: existsErr } = await admin.rpc(
+    'auth_user_exists_by_email',
+    { p_email: email },
+  );
+  if (existsErr) {
+    return {
+      ok: false,
+      result: unexpectedActionError(existsErr, 'actions.team.invite_signup', {
+        organizationId: invite.organization_id as string,
+      }),
+    };
+  }
+  const alreadyExists = existsData === true;
+  if (alreadyExists) {
+    return { ok: false, result: err('conflict', INVITE_ACCOUNT_EXISTS_COPY) };
+  }
+
+  // Never create the account of a platform admin. The allowlist gives the
+  // Platform console, and creating workspaces, to whoever holds an account
+  // with that verified email, and the sign-up creates one confirmed, with a
+  // password the token holder chooses. The token is not proof of the mailbox:
+  // TeamService.invite returns it to the inviter and the Team page lists it
+  // under Pending invites. So any workspace admin could invite an allowlisted
+  // address that has no account yet and claim it here. An allowlisted
+  // address gets its account from the operator before it goes on the list.
+  // The answer is the existing-account answer, word for word, so the token
+  // holder cannot tell an allowlisted address from one that has an account.
+  // An existing account still accepts an invite through acceptInviteAction.
+  if (isPlatformAdmin(email)) {
+    void reportError(new Error('Invite sign-up refused for a platform-admin address'), {
+      tag: 'team.invite_signup.platform_admin_address',
+      level: 'warning',
+      organizationId: invite.organization_id as string,
+    });
+    return { ok: false, result: err('conflict', INVITE_ACCOUNT_EXISTS_COPY) };
+  }
+
+  return {
+    ok: true,
+    invite: { id: invite.id as string, organization_id: invite.organization_id as string },
+    email,
+  };
+}
+
+const sendInviteSignupCodeSchema = z.object({ token: z.string().min(1) });
+
+/**
+ * Sends the six-digit code that confirms an invite sign-up to the invite's
+ * address, and answers the challenge that goes with it. The invite is checked
+ * as acceptInviteWithSignupAction checks it, in the same order with the same
+ * answers, and no code is sent for an invite it refuses; then the send limits;
+ * then the email. The answer says nothing the invite page does not (the
+ * address is on the page already). The code is in the email only.
+ */
+export async function sendInviteSignupCodeAction(input: {
+  token: string;
+}): Promise<ActionResult<{ challenge: string; expiresAt: number }>> {
+  const parsed = sendInviteSignupCodeSchema.safeParse(input);
+  if (!parsed.success) {
+    return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
+  }
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch (e) {
+    return unexpectedActionError(e, 'actions.team.invite_signup', {
+      message: NOT_SET_UP_MESSAGE,
+      level: 'warning',
+    });
+  }
+
+  const start = await checkInviteForSignup(admin, parsed.data.token);
+  if (!start.ok) return start.result;
+
+  const sent = await sendInviteSignupCode({ admin, invite: start.invite, email: start.email });
+  if (!sent.ok) {
+    return sent.kind === 'rate_limited'
+      ? err('rate_limited', INVITE_CODE_LIMIT_COPY)
+      : err('internal_error', INVITE_CODE_SEND_FAILED_COPY);
+  }
+  return ok({ challenge: sent.challenge, expiresAt: sent.expiresAt });
+}
 
 /**
  * Combined sign-up + invite-acceptance flow.
  *
  * Public signup is disabled. A brand-new auth user is created in this app in
- * three places, each gated: here (a single-use invite token), Platform >
- * Provision (createOrgForCustomerAction in actions/platform-admin.ts, platform
+ * three places, each gated: here (a single-use invite token AND the code
+ * emailed to the invited address), Platform > Provision
+ * (createOrgForCustomerAction in actions/platform-admin.ts, platform
  * admins only) and the B2B portal invite (CustomersService.inviteUser in
  * services/customers.ts, customers:manage). The action:
- *   1. Validates the invite token, expiry, and `accepted_at`, and refuses an
- *      address that already has an account or is on the platform-admin
- *      allowlist (the same answer for both).
- *   2. Creates a Supabase auth user via the admin client (bypasses the
+ *   1. Checks the invite (checkInviteForSignup).
+ *   2. Checks the emailed code for this invite and this invite's address
+ *      (sendInviteSignupCodeAction sends it), before any account is made.
+ *   3. Creates a Supabase auth user via the admin client (bypasses the
  *      org-level `enable_signup=false` setting because invites are gated by
- *      a single-use token only the inviter could have provided).
- *   3. Signs that user in via password (so the cookie session is set).
- *   4. Calls acceptInviteWithToken to add the membership + warehouse
+ *      a single-use token and the mailbox's code).
+ *   4. Signs that user in via password (so the cookie session is set).
+ *   5. Calls acceptInviteWithToken to add the membership + warehouse
  *      assignment + audit log.
  */
 export async function acceptInviteWithSignupAction(input: {
   token: string;
   password: string;
   fullName?: string;
+  code?: string;
+  challenge?: string;
 }): Promise<ActionResult<{ organizationId: string }>> {
   const parsed = acceptInviteWithSignupSchema.safeParse(input);
   if (!parsed.success) {
@@ -631,64 +792,24 @@ export async function acceptInviteWithSignupAction(input: {
     });
   }
 
-  // 1. Validate the invite first so we never create an auth user we'll have
-  //    to clean up later.
-  const { data: invite, error: inviteErr } = await admin
-    .from('organization_invites')
-    .select('id, organization_id, email, accepted_at, expires_at, revoked_at')
-    .eq('token', parsed.data.token)
-    .maybeSingle();
-  if (inviteErr) return unexpectedActionError(inviteErr, 'actions.team.invite_signup');
-  if (!invite) return err('not_found', 'Invite not found');
-  if (invite.accepted_at) return err('conflict', 'Invite already accepted');
-  // Withdrawn (revoked_at) or past its expiry: both answer as expired
-  // (inviteIsClosed), before any account is created.
-  if (inviteIsClosed(invite)) {
-    return err('validation_error', 'Invite has expired');
-  }
+  // 1. The invite.
+  const start = await checkInviteForSignup(admin, parsed.data.token);
+  if (!start.ok) return start.result;
+  const { invite, email } = start;
 
-  const email = (invite.email as string).toLowerCase();
-
-  // 2. Check if an auth user already exists for this email. If so, this is
-  //    actually the "I have an account, sign me in" path — return a clear
-  //    error directing them to the invite page's Sign in link.
-  //
-  //    Implemented via the SECURITY DEFINER function
-  //    `public.auth_user_exists_by_email` (migration 0097), which does a single
-  //    indexed lookup against `auth.users`. Replaces the previous O(n) paginated
-  //    `listUsers` loop that scanned up to 100k users per invite acceptance.
-  const { data: existsData, error: existsErr } = await admin.rpc(
-    'auth_user_exists_by_email',
-    { p_email: email },
-  );
-  if (existsErr) {
-    return unexpectedActionError(existsErr, 'actions.team.invite_signup', {
-      organizationId: invite.organization_id as string,
-    });
-  }
-  const alreadyExists = existsData === true;
-  if (alreadyExists) {
-    return err('conflict', INVITE_ACCOUNT_EXISTS_COPY);
-  }
-
-  // Never create the account of a platform admin. The allowlist gives the
-  // Platform console, and creating workspaces, to whoever holds an account
-  // with that verified email, and step 3 creates one confirmed, with a
-  // password the token holder chooses. The token is not proof of the mailbox:
-  // TeamService.invite returns it to the inviter and the Team page lists it
-  // under Pending invites. So any workspace admin could invite an allowlisted
-  // address that has no account yet and claim it here. An allowlisted
-  // address gets its account from the operator before it goes on the list.
-  // The answer is the existing-account answer, word for word, so the token
-  // holder cannot tell an allowlisted address from one that has an account.
-  // An existing account still accepts an invite through acceptInviteAction.
-  if (isPlatformAdmin(email)) {
-    void reportError(new Error('Invite sign-up refused for a platform-admin address'), {
-      tag: 'team.invite_signup.platform_admin_address',
-      level: 'warning',
-      organizationId: invite.organization_id as string,
-    });
-    return err('conflict', INVITE_ACCOUNT_EXISTS_COPY);
+  // 2. The emailed code, before any account is made.
+  const confirmed = await confirmInviteSignupCode({
+    inviteId: invite.id,
+    email,
+    code: parsed.data.code,
+    challenge: parsed.data.challenge,
+  });
+  if (!confirmed.ok) {
+    if (confirmed.kind === 'rate_limited') return err('rate_limited', INVITE_CODE_LIMIT_COPY);
+    return err(
+      'validation_error',
+      confirmed.kind === 'expired' ? INVITE_CODE_EXPIRED_COPY : INVITE_CODE_INVALID_COPY,
+    );
   }
 
   // 3. Create the auth user (admin path bypasses enable_signup=false).

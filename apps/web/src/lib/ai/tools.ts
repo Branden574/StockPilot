@@ -1308,7 +1308,10 @@ const lookupIsbnTool: ToolExecutor = {
     if (!rl.allowed) {
       throw new Error('Rate limit reached for ISBN lookups. Try again in a moment.');
     }
-    const meta = await lookupIsbnLib(isbn);
+    // The chat route bounds the model calls: its own per-member limit and
+    // per-organization daily cap (ai-chat, ai-chat-org) hold every turn that
+    // reaches this tool, and this tool has its own per-member limit above.
+    const meta = await lookupIsbnLib(isbn, { modelFallback: 'caller-bounded' });
     if (!meta) {
       return { found: false, isbn };
     }
