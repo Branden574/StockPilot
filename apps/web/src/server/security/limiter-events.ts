@@ -102,6 +102,8 @@ const RECOVERY_RECORDED_AT_CALL_SITE =
 const SIGNED_IN = "A signed-in member's own limit: a fast worker is not an attack.";
 const ORGANIZATION_CAP = "An organization's own daily cap, reached by its signed-in members.";
 const ALERT_PACING = 'Paces an alert this server sends, not a request anyone made.';
+const INVITE_TOKEN_HOLDER =
+  "A holder of a live invite's own limit (per invite and per invited address): not an anonymous public endpoint, so its refusals are not counted as automated traffic.";
 const PLATFORM_ADMIN = "A platform admin's own limit.";
 const API_KEY = "A working API key's own per-key limit: the organization's own integration.";
 
@@ -154,6 +156,12 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'account-delete-password:': SIGNED_IN,
   'account-delete-code-send:': SIGNED_IN,
   'account-delete-code-check:': SIGNED_IN,
+  // The invite sign-up's emailed code (server/lib/invite-signup-credential.ts):
+  // sends and checks, per invite and per invited address. Signed out, but it
+  // needs a live invite token, and a refusal only means the person asked for
+  // or tried too many codes.
+  'invite-signup-send:': INVITE_TOKEN_HOLDER,
+  'invite-signup-check:': INVITE_TOKEN_HOLDER,
   'auth-note:in:': SIGNED_IN,
   'auth-note:out:': SIGNED_IN,
   'auth-note:user:': SIGNED_IN,
