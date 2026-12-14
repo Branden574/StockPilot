@@ -350,6 +350,9 @@ declare v_state text; v_msg text; v_hint text;
 begin
   begin
     perform pg_temp.s6p_gate_off();
+    if p_tag = '$post_s11d$' then
+      perform pg_temp.s138_back();
+    end if;
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -369,6 +372,27 @@ begin
          || coalesce((select string_agg(m[1] || ' ' || m[2], ', ' order by m[1] collate "C")
                         from regexp_matches(v_msg, '([^ ;]+) (drifted|missing|exists|unexpected)', 'g') m), v_msg);
 end $$;
+
+-- Re-pinned by 0623: the two video rules and their comments are put back to the text of 0573 inside the undone blocks that read the post-check's pins.
+create function pg_temp.s138_back() returns void language plpgsql as $s138$ begin
+  alter policy procedure_videos_insert on public.procedure_videos
+    with check (
+      procedure_videos.organization_id in (select public.rls_orgs_with_permission('categories:manage'))
+      and procedure_videos.organization_id in (select public.rls_orgs_with_module('procedures'))
+      and exists (select 1 from public.procedures p
+         where p.id = procedure_videos.procedure_id and p.organization_id = procedure_videos.organization_id));
+  alter policy procedure_videos_update on public.procedure_videos
+    using (
+      procedure_videos.organization_id in (select public.rls_orgs_with_permission('categories:manage'))
+      and procedure_videos.organization_id in (select public.rls_orgs_with_module('procedures')))
+    with check (
+      procedure_videos.organization_id in (select public.rls_orgs_with_permission('categories:manage'))
+      and procedure_videos.organization_id in (select public.rls_orgs_with_module('procedures'))
+      and exists (select 1 from public.procedures p
+         where p.id = procedure_videos.procedure_id and p.organization_id = procedure_videos.organization_id));
+  comment on policy procedure_videos_insert on public.procedure_videos is 'S11-D: a member who holds categories:manage adds a procedure video while the procedures module is on; the procedure named is the organization''s.';
+  comment on policy procedure_videos_update on public.procedure_videos is 'S11-D: a member who holds categories:manage changes a procedure video while the procedures module is on; the changed row names a procedure of the organization.';
+end $s138$;
 
 -- The table locks this backend holds on the public, auth, storage and
 -- realtime tables after p_sql, ALWAYS undone.
@@ -603,7 +627,7 @@ select is(
   'E/E',
   'C2: a procedure naming another organization''s authoring warehouse is refused, on insert and on update');
 select is(
-  pg_temp.sh('authenticated', :u_mab, format($q$insert into public.procedure_videos (procedure_id, organization_id, storage_path, order_idx) values (%L, %L, 'x/y.mp4', 7)$q$, md5('c11d-p1-' || :orgB::text)::uuid, :orgA))
+  pg_temp.sh('authenticated', :u_mab, format($q$insert into public.procedure_videos (procedure_id, organization_id, storage_path, order_idx) values (%L, %L, %L, 7)$q$, md5('c11d-p1-' || :orgB::text)::uuid, :orgA, :orgA::text || '/' || md5('c11d-p1-' || :orgB::text)::uuid || '/y.mp4'))
   || '/' || pg_temp.sh('authenticated', :u_mab, format($q$update public.procedure_videos set procedure_id = %L where id = %L$q$, md5('c11d-p1-' || :orgB::text)::uuid, md5('c11d-v1-' || :orgA::text)::uuid)),
   'E/E',
   'C3: a video naming another organization''s procedure is refused, on insert and on update');
@@ -634,7 +658,7 @@ select is(
   '6',
   'C8: the rules of every other bucket are untouched (the number of other rules on storage.objects is what the base had)');
 select is(
-  pg_temp.sh('authenticated', :u_m1, format($q$insert into public.procedure_videos (procedure_id, organization_id, storage_path, order_idx) values (%L, %L, 'a/b.mp4', 8)$q$, md5('c11d-p2-' || :orgA::text)::uuid, :orgA)),
+  pg_temp.sh('authenticated', :u_m1, format($q$insert into public.procedure_videos (procedure_id, organization_id, storage_path, order_idx) values (%L, %L, %L, 8)$q$, md5('c11d-p2-' || :orgA::text)::uuid, :orgA, :orgA::text || '/' || md5('c11d-p2-' || :orgA::text)::uuid || '/b.mp4')),
   '1',
   'C9: a video of the organization''s own procedure lands (the same-organization term does not refuse the app''s own insert)');
 
@@ -737,7 +761,7 @@ select is(
 select is(
   (select count(*)::text from pg_policy pol
     where pol.polrelid in ('public.bins'::regclass, 'public.tags'::regclass, 'public.procedures'::regclass, 'public.procedure_videos'::regclass, 'public.procedure_comments'::regclass)
-      and obj_description(pol.oid, 'pg_policy') like 'S11-D:%'),
+      and (obj_description(pol.oid, 'pg_policy') like 'S11-D:%' or obj_description(pol.oid, 'pg_policy') like 'S138:%')),
   '13',
   'T8: the thirteen new rules carry their comments');
 select is(
@@ -1104,13 +1128,13 @@ select is(
   'E/1',
   'W4: a manager of both organizations cannot move a procedure into one whose procedures module is off; with the module on the same move lands');
 select is(
-  pg_temp.sh_after(format($p$insert into public.user_permission_overrides (organization_id, user_id, permission, granted) values (%L, %L, 'categories:manage', false)$p$, :orgB, :u_mab), 'authenticated', :u_mab, format($q$update public.procedure_videos set organization_id = %L, procedure_id = %L, order_idx = 5 where id = %L$q$, :orgB, pg_temp.id('p1', :orgB), pg_temp.id('v2', :orgA)))
-  || '/' || pg_temp.sh('authenticated', :u_mab, format($q$update public.procedure_videos set organization_id = %L, procedure_id = %L, order_idx = 5 where id = %L$q$, :orgB, pg_temp.id('p1', :orgB), pg_temp.id('v2', :orgA))),
+  pg_temp.sh_after(format($p$insert into public.user_permission_overrides (organization_id, user_id, permission, granted) values (%L, %L, 'categories:manage', false)$p$, :orgB, :u_mab), 'authenticated', :u_mab, format($q$update public.procedure_videos set organization_id = %L, procedure_id = %L, storage_path = %L, order_idx = 5 where id = %L$q$, :orgB, pg_temp.id('p1', :orgB), :orgB::text || '/' || pg_temp.id('p1', :orgB) || '/two.mp4', pg_temp.id('v2', :orgA)))
+  || '/' || pg_temp.sh('authenticated', :u_mab, format($q$update public.procedure_videos set organization_id = %L, procedure_id = %L, storage_path = %L, order_idx = 5 where id = %L$q$, :orgB, pg_temp.id('p1', :orgB), :orgB::text || '/' || pg_temp.id('p1', :orgB) || '/two.mp4', pg_temp.id('v2', :orgA))),
   'E/1',
   'W5: the same for a video: moving it with its procedure into an organization where the permission is revoked is refused');
 select is(
-  pg_temp.sh_after(format($p$update public.organization_modules set enabled = false where organization_id = %L and module_id = 'procedures'$p$, :orgB), 'authenticated', :u_mab, format($q$update public.procedure_videos set organization_id = %L, procedure_id = %L, order_idx = 5 where id = %L$q$, :orgB, pg_temp.id('p1', :orgB), pg_temp.id('v2', :orgA)))
-  || '/' || pg_temp.sh('authenticated', :u_mab, format($q$update public.procedure_videos set organization_id = %L, procedure_id = %L, order_idx = 5 where id = %L$q$, :orgB, pg_temp.id('p1', :orgB), pg_temp.id('v2', :orgA))),
+  pg_temp.sh_after(format($p$update public.organization_modules set enabled = false where organization_id = %L and module_id = 'procedures'$p$, :orgB), 'authenticated', :u_mab, format($q$update public.procedure_videos set organization_id = %L, procedure_id = %L, storage_path = %L, order_idx = 5 where id = %L$q$, :orgB, pg_temp.id('p1', :orgB), :orgB::text || '/' || pg_temp.id('p1', :orgB) || '/two.mp4', pg_temp.id('v2', :orgA)))
+  || '/' || pg_temp.sh('authenticated', :u_mab, format($q$update public.procedure_videos set organization_id = %L, procedure_id = %L, storage_path = %L, order_idx = 5 where id = %L$q$, :orgB, pg_temp.id('p1', :orgB), :orgB::text || '/' || pg_temp.id('p1', :orgB) || '/two.mp4', pg_temp.id('v2', :orgA))),
   'E/1',
   'W6: the same for a video into an organization whose procedures module is off');
 select is(

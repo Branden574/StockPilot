@@ -2360,6 +2360,15 @@ PGTAP_TESTS=(
   # Two tables only the server's role uses (0621): the API roles hold no
   # privilege on inventory_stock and putaway_moves.
   supabase/tests/0621_two_unused_warehouse_tables_closed_to_member_roles.test.sql
+
+  # A procedure video row holds the paths of its own organization and
+  # procedure (0623): the insert and update rules of procedure_videos ask that
+  # the video path and the poster path are {organization}/{procedure}/{file}
+  # of the row; reads, deletes, every grant and the constraints are as before.
+  # The file replays the preflight, lock prelude and post-check from the
+  # recorded statements and kills its mutation controls. The lock footprint is
+  # scripts/db-concurrency/0623_migration_lock_footprint.sh.
+  supabase/tests/0623_procedure_video_rows_name_paths_of_their_own_procedure.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
