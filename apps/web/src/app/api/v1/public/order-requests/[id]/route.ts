@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto';
+
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { clientIpFromRequest } from '@/lib/client-ip';
@@ -11,6 +13,17 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Constant-time string compare, as the cron routes do it: a plain `===`
+ * stops at the first differing byte, and timingSafeEqual compares every byte.
+ */
+function secretsEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  if (ab.length !== bb.length) return false;
+  return timingSafeEqual(ab, bb);
+}
 
 /**
  * Public order-request status read.
@@ -138,7 +151,7 @@ export async function GET(
   const tokenHash = sha256Hex(token);
   // Whether the caller holds the request's OWN credential (not a catalog or
   // link token many people share): only then is the return link handed out.
-  const byOwnTrackToken = trackToken !== null && token === trackToken;
+  const byOwnTrackToken = trackToken !== null && secretsEqual(token, trackToken);
   let authorized = byOwnTrackToken;
   if (!authorized) {
     const { data: orgMatch } = await admin

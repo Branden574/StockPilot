@@ -1,10 +1,18 @@
 import { Sparkles } from 'lucide-react';
+import { headers } from 'next/headers';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 
-import { ExternalEyebrow, ExternalShell } from '@/components/auth/external-shell';
+import {
+  ExternalEyebrow,
+  ExternalShell,
+  ExternalStatusCard,
+} from '@/components/auth/external-shell';
 import { KeyValueList, KeyValueRow } from '@/components/patterns/key-value-row';
 import { Badge } from '@/components/ui/badge';
+import { clientIpFromHeaders } from '@/lib/client-ip';
+import { checkRateLimit } from '@/lib/rate-limit';
 import { cn } from '@/lib/utils';
 import { notFoundUnlessUuid } from '@/server/lib/path-id';
 import { getPublicItem } from '@/server/services/public-items';
@@ -31,10 +39,33 @@ export const dynamic = 'force-dynamic';
  * adding tests in public-items.test.ts.
  */
 
+/**
+ * A per-address limit on the page, closed (a limiter that cannot count
+ * refuses): an address over it is shown the busy card and nothing is read.
+ * The title and the page share one count per request. An address that cannot
+ * be resolved is not counted: one shared bucket would let a single such
+ * visitor stop everyone else's scans.
+ */
+const PUBLIC_ITEM_VIEWS_PER_IP_PER_HOUR = 300;
+const viewAllowed = cache(async (): Promise<boolean> => {
+  const ip = clientIpFromHeaders(await headers());
+  if (ip === 'unknown') return true;
+  const limit = await checkRateLimit(
+    `public-item:ip:${ip}`,
+    PUBLIC_ITEM_VIEWS_PER_IP_PER_HOUR,
+    60 * 60 * 1000,
+    'closed',
+  );
+  return limit.allowed;
+});
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // A malformed id (a mistyped or cut-off link) is "Item not found" with no
   // read, so no null is cached under it either (B63).
+  if (isUuid(id) && !(await viewAllowed())) {
+    return { title: 'Too many requests', robots: { index: false, follow: false } };
+  }
   const item = isUuid(id) ? await getPublicItem(id) : null;
   // F8: noindex the public item page. The page is intentionally public
   // (anyone with a QR scan can land here) but should NOT be a crawled,
@@ -67,6 +98,22 @@ export default async function PublicItemPage({ params }: { params: Promise<{ id:
   // A malformed id (a mistyped or cut-off link) is Page not found before
   // anything is read with it (B63).
   notFoundUnlessUuid(id);
+  if (!(await viewAllowed())) {
+    return (
+      <ExternalShell glassPage="links" width="md">
+        <ExternalStatusCard
+          eyebrow="Item details"
+          title="Too many requests"
+          body={
+            <>
+              This page was opened too many times from your network in the last hour. Wait a while
+              and scan the label again.
+            </>
+          }
+        />
+      </ExternalShell>
+    );
+  }
   const item = await getPublicItem(id);
   if (!item) notFound();
 

@@ -9,6 +9,7 @@ import {
   assertCurrentAal2,
   assertPermission,
   mfaGateError,
+  ServiceError,
   withContext,
 } from '@/server/services/context';
 import { audit } from '@/server/services/audit';
@@ -60,6 +61,14 @@ import { z } from 'zod';
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
+  // An invitation email limit (services/lib/invite-mail-limits.ts): the typed
+  // rate_limited refusal, with its own sentence.
+  if (
+    error instanceof ServiceError &&
+    (error.details as { reason?: string } | undefined)?.reason === 'rate_limited'
+  ) {
+    return err('rate_limited', error.message);
+  }
   return actionErrorResult(error, 'actions.team');
 }
 

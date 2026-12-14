@@ -46,6 +46,8 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'public-order-read:ip:': { family: 'public_order', source: 'web' },
   'public-order-read:token:': { family: 'public_order', source: 'web' },
   'public-order-location:ip:': { family: 'public_order', source: 'web' },
+  // The confirm press of an order request, by address.
+  'public-order-confirm:ip:': { family: 'public_order', source: 'web' },
   // The public return request form and its page.
   'public-return-request:': { family: 'public_return', source: 'web' },
   'public-return-request:token:': { family: 'public_return', source: 'web' },
@@ -62,6 +64,8 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'maintenance:share:token:': { family: 'share_link', source: 'web' },
   'maintenance:share:ip:': { family: 'share_link', source: 'web' },
   'order-sign:': { family: 'share_link', source: 'web' },
+  // The item page a printed label's code opens, by address.
+  'public-item:ip:': { family: 'share_link', source: 'web' },
   // Unsubscribe links from email.
   'unsubscribe:link:': { family: 'unsubscribe', source: 'web' },
   'unsubscribe:ip:': { family: 'unsubscribe', source: 'web' },
@@ -141,6 +145,10 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   // member in the organization, and per acting admin.
   'pwreset-admin:': SIGNED_IN,
   'pwreset-admin-by:': SIGNED_IN,
+  // An admin's invitation emails (team invite, resend, portal customer
+  // invite): the acting admin's own count, and the organization's.
+  'invite-mail-admin-by:': SIGNED_IN,
+  'invite-mail-org:': ORGANIZATION_CAP,
   'emailchange:': SIGNED_IN,
   'emailchange-target:': SIGNED_IN,
   'emailchange-resend:': SIGNED_IN,

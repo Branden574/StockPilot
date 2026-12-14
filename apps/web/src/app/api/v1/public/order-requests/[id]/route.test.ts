@@ -14,6 +14,16 @@ import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
  * table), and a value left in an order column authorizes nothing.
  */
 
+const { timingSafeEqualSpy } = vi.hoisted(() => ({ timingSafeEqualSpy: vi.fn() }));
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>();
+  const wrapped = (a: Parameters<typeof actual.timingSafeEqual>[0], b: Parameters<typeof actual.timingSafeEqual>[1]) => {
+    timingSafeEqualSpy(a, b);
+    return actual.timingSafeEqual(a, b);
+  };
+  return { ...actual, default: { ...actual, timingSafeEqual: wrapped }, timingSafeEqual: wrapped };
+});
+
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn(async () => ({ allowed: true })) }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
 vi.mock('@/lib/client-ip', () => ({ clientIpFromRequest: () => '203.0.113.9' }));
@@ -166,6 +176,17 @@ describe('public tracker: the request track token, side table first', () => {
     world({ sideTrack: SIDE_TRACK });
     expect(await track('c'.repeat(64))).toEqual({ status: 404, json: { error: 'not_found' } });
     expect(await locate('c'.repeat(64))).toEqual({ available: false });
+  });
+
+  it("the request's own token is compared in constant time, and a token of another length is the same 404", async () => {
+    world({ sideTrack: SIDE_TRACK });
+    timingSafeEqualSpy.mockClear();
+    expect((await track(SIDE_TRACK)).status).toBe(200);
+    expect(timingSafeEqualSpy).toHaveBeenCalledTimes(1);
+    const [given, stored] = timingSafeEqualSpy.mock.calls[0] as [Buffer, Buffer];
+    expect(given.toString()).toBe(SIDE_TRACK);
+    expect(stored.toString()).toBe(SIDE_TRACK);
+    expect(await track('a'.repeat(63))).toEqual({ status: 404, json: { error: 'not_found' } });
   });
 });
 
