@@ -52,10 +52,12 @@ vi.mock('@/lib/books/lookup', async () => {
   };
 });
 
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 
 import { lookupIsbn } from '@/lib/books/lookup';
 import { reportError } from '@/lib/error-reporter';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 import { BooksImportService } from './books-import';
 import { ServiceError } from './context';
@@ -439,5 +441,38 @@ describe('BooksImportService.execute: the charter must be one the person works i
 
     await svc.execute([ISBN_A], { warehouseId: WAREHOUSE_ID, charterId: 'ch-x', defaultQuantity: 0 });
     expect(stub.chainsAll.has('inventory_items.insert')).toBe(true);
+  });
+});
+
+describe("BooksImportService: the model answer behind a lookup is bounded by the organization's day only", () => {
+  async function previewBound(refuseOrg: boolean) {
+    vi.mocked(checkRateLimit).mockImplementation((async (key: string) => ({
+      allowed: !(refuseOrg && key.startsWith('books-lookup-model-org:')),
+      count: 1,
+      resetAt: Date.now() + 1000,
+    })) as never);
+    vi.mocked(lookupIsbn).mockImplementation(async () => null);
+    const svc = new BooksImportService(makeServiceContext(execStub().client));
+    await svc.preview([ISBN_A]);
+    const bound = vi.mocked(lookupIsbn).mock.calls[0]![1].modelFallback as () => Promise<boolean>;
+    return { allowed: await bound(), keys: vi.mocked(checkRateLimit).mock.calls.map((c) => c[0]) };
+  }
+
+  it('asks the organization daily cap, closed, and no per-member limit', async () => {
+    const { allowed, keys } = await previewBound(false);
+    expect(allowed).toBe(true);
+    expect(keys).toEqual(['books-lookup-model-org:org-test']);
+    expect(vi.mocked(checkRateLimit).mock.calls[0]!.slice(1)).toEqual([5000, 24 * 60 * 60 * 1000, 'closed']);
+  });
+
+  it('skips the model once the organization daily cap is reached', async () => {
+    expect((await previewBound(true)).allowed).toBe(false);
+  });
+
+  it('a row whose lookup found nothing is the same not-found row whatever the cap said', async () => {
+    vi.mocked(lookupIsbn).mockImplementation(async () => null);
+    const svc = new BooksImportService(makeServiceContext(execStub().client));
+    const { rows } = await svc.preview([ISBN_A]);
+    expect(rows[0]).toMatchObject({ status: 'lookup_failed', error: 'No metadata found across sources.' });
   });
 });

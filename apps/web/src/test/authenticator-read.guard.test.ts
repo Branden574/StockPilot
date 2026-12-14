@@ -197,11 +197,6 @@ const OPEN_READS: Record<string, Open> = {
     reason:
       'An operator tool behind its own bearer secret (BACKFILL_ADMIN_SECRET); the GET says what the build accepts and reads no session.',
   },
-  'app/api/books/lookup/route.ts': {
-    kind: 'no-session',
-    reason:
-      'Book facts from public sources by ISBN, limited per address: no session is read and no organization data is served.',
-  },
   'app/api/health/route.ts': {
     kind: 'no-session',
     reason: 'The health check for the host and monitors: no session is read and no data is served.',

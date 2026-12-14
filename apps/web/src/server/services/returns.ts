@@ -63,6 +63,7 @@ import {
   type ReturnListQuery,
   type ReturnWorkbench,
 } from './returns-workbench';
+import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
 
 /**
  * Returns / RMA service (returns RX-1, migration 0394).
@@ -443,6 +444,9 @@ export function returnRpcError(
   error: { code?: string | null; hint?: string | null; message?: string | null; details?: string | null },
   opts: { action?: ReturnRefusalAction | null } = {},
 ): ServiceError {
+  // A session that owes its authenticator code: the step-up refusal.
+  const owesCode = aal2DatabaseRefusal(error);
+  if (owesCode) return owesCode;
   const mapped = mapReturnError(error, opts);
   if (mapped.code === 'internal_error') {
     return new ServiceError('internal_error', error.message ?? 'return rpc failed', { reason: 'failed' });

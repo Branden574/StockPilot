@@ -7,6 +7,7 @@ import { reportError } from '@/lib/error-reporter';
 import { broadcastSessionsRevoked } from '@/lib/realtime/broadcast';
 
 import { ServiceError, withContext, type ServiceContext } from './context';
+import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
 
 export interface SessionInfo {
   id: string;
@@ -99,7 +100,7 @@ export class SessionsService {
     const { data, error } = await this.ctx.supabase.rpc('revoke_my_session', {
       p_session_id: sessionId,
     });
-    if (error) throw new ServiceError('internal_error', error.message);
+    if (error) throw aal2DatabaseRefusal(error) ?? new ServiceError('internal_error', error.message);
     if (typeof data === 'number' && data === 0) {
       throw new ServiceError('not_found', 'That device is already signed out.');
     }
@@ -109,7 +110,7 @@ export class SessionsService {
     const { error } = await this.ctx.supabase.rpc('revoke_my_other_sessions', {
       p_keep_session_id: keepSessionId,
     });
-    if (error) throw new ServiceError('internal_error', error.message);
+    if (error) throw aal2DatabaseRefusal(error) ?? new ServiceError('internal_error', error.message);
   }
 }
 
