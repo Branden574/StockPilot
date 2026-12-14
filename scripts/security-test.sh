@@ -2244,6 +2244,60 @@ PGTAP_TESTS=(
   # refused per command, and the second level, no factor and the service role
   # keep working; the preflight, lock prelude and post-check are replayed.
   supabase/tests/0602_quiet_rows_08_need_the_authenticator_code.test.sql
+  # 0603: the table(s) of migration 0603 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0603_charters_need_the_authenticator_code.test.sql
+  # 0604: the table(s) of migration 0604 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0604_cycle_counts_need_the_authenticator_code.test.sql
+  # 0605: the table(s) of migration 0605 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0605_order_request_lines_need_the_authenticator_code.test.sql
+  # 0606: the table(s) of migration 0606 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0606_item_images_need_the_authenticator_code.test.sql
+  # 0607: the table(s) of migration 0607 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0607_categories_need_the_authenticator_code.test.sql
+  # 0608: the table(s) of migration 0608 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0608_item_stock_levels_need_the_authenticator_code.test.sql
+  # 0609: the table(s) of migration 0609 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0609_locations_need_the_authenticator_code.test.sql
+  # 0610: the table(s) of migration 0610 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0610_user_warehouse_assignments_need_the_authenticator_code.test.sql
+  # 0611: the table(s) of migration 0611 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0611_organization_modules_need_the_authenticator_code.test.sql
+  # 0612: the table(s) of migration 0612 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0612_warehouses_need_the_authenticator_code.test.sql
+  # The guard: every reachable table has the session rule or is listed as left out.
+  supabase/tests/aal2_gate_catalog.test.sql
+  # The callers: views, functions, triggers, cron and the service role keep working.
+  supabase/tests/aal2_gate_callers.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
