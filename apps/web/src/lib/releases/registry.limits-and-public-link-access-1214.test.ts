@@ -14,6 +14,7 @@ import { RELEASES } from './registry';
  */
 const ID = 'invitation-limits-photo-identification-limit-and-public-link-access-2026-12';
 const NEWEST = 'authenticator-code-asked-before-any-organization-data-2026-12';
+const WN_INVITATIONS = 'pending-invitations-shown-to-people-who-hold-invite-members-2026-12';
 const PHONE_NOTICE = 'phone-sign-in-notice-help-desk-view-and-export-files-2026-12';
 const INVITE = 'joining-from-an-invitation-confirms-an-emailed-code-2026-12';
 const PHONE = 'phone-email-status-workspace-removal-and-proof-of-delivery-2026-12';
@@ -34,21 +35,23 @@ const PUBLIC = 'public-visibility-changes-apply-to-items-you-can-see';
 // Re-pinned by docs/whats-new-invited-sign-up-code (2026-12-14; was: this release at RELEASES[1], the phone release at RELEASES[2], the Liquid Glass placeholder at this release's own minute 2026-12-14T04:19:00Z, this release the newest unread notice and the first in the list and the key): the web release joining-from-an-invitation-confirms-an-emailed-code-2026-12 is published at RELEASES[1], directly below the Liquid Glass draft, so this release is one place lower, the placeholder takes that release's minute 2026-12-14T06:39:00Z, and that release is the newest unread notice. Nothing is loosened.
 // Re-pinned by docs/whats-new-phone-1214 (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new phone release, and the Liquid Glass placeholder minute 2026-12-14T06:39:00Z): the published release phone-sign-in-notice-help-desk-view-and-export-files-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one. Nothing is loosened.
 // Re-pinned by web/whats-new-gate-release (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-14T13:45:00Z): the published release authenticator-code-asked-before-any-organization-data-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower, every list of newer releases, every read set and every seen mark takes it, the draft lists do not, and the placeholder takes 2026-12-14T19:32:00Z. Nothing is loosened.
+// Re-pinned by web/whats-new-invitations-read (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-14T19:32:00Z): the published release pending-invitations-shown-to-people-who-hold-invite-members-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower, every list of newer releases, every read set and every seen mark takes it, the draft lists do not, and the placeholder takes 2026-12-14T22:17:00Z. The release has an audience (the owner and admin roles, with or without Invite members), so a reader outside it is offered what they were offered before. Nothing is loosened.
 describe('the web release of docs/whats-new-limits-and-public-link-access: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the phone release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(NEWEST);
-    expect(RELEASES[2]!.id).toBe(PHONE_NOTICE);
-    expect(RELEASES[3]!.id).toBe(INVITE);
-    expect(RELEASES[4]!.id).toBe(ID);
-    expect(RELEASES[5]!.id).toBe(PHONE);
+    expect(RELEASES[1]!.id).toBe(WN_INVITATIONS);
+    expect(RELEASES[2]!.id).toBe(NEWEST);
+    expect(RELEASES[3]!.id).toBe(PHONE_NOTICE);
+    expect(RELEASES[4]!.id).toBe(INVITE);
+    expect(RELEASES[5]!.id).toBe(ID);
+    expect(RELEASES[6]!.id).toBe(PHONE);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T04:19:00Z');
     expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);
-    expect(Date.parse(RELEASES[3]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
+    expect(Date.parse(RELEASES[4]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[7]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -61,10 +64,10 @@ describe('the web release of docs/whats-new-limits-and-public-link-access: where
     };
     expect(visibleReleases(RELEASES, admin).map((r) => r.id)).toContain(ID);
     const list = buildReleaseList(RELEASES, admin, [], null);
-    expect(list.releases[3]!.id).toBe(ID);
-    expect(list.latestUnread?.id).toBe(NEWEST);
+    expect(list.releases[4]!.id).toBe(ID);
+    expect(list.latestUnread?.id).toBe(WN_INVITATIONS);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`${NEWEST}@1:published|${PHONE_NOTICE}@1:published|${INVITE}@1:published|${ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${PHONE_NOTICE}@1:published|${INVITE}@1:published|${ID}@1:published|`)).toBe(true);
   });
 });
 

@@ -303,7 +303,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-14T13:45:00Z, directly below this one, above the invitation sign-up code release, so the placeholder is that same minute.
     // Moved again by web/whats-new-gate-release (2026-12-14; was: '2026-12-14T13:45:00Z'): the web and phone release of the authenticator code being asked for first is
     // published at 2026-12-14T19:32:00Z, directly below this one, above the phone release (sign-in notice, help desk view, export files), so the placeholder is that same minute.
-    publishedAt: '2026-12-14T19:32:00Z',
+    // Moved again by web/whats-new-invitations-read (2026-12-14; was: '2026-12-14T19:32:00Z'): the web and database release of the pending invitations being shown to people who hold Invite members is
+    // published at 2026-12-14T22:17:00Z, directly below this one, above the authenticator code release, so the placeholder is that same minute.
+    publishedAt: '2026-12-14T22:17:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -388,6 +390,40 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-14T22:17:00Z: the first whole minute at or after migration 0624 is live; the Liquid Glass placeholder above takes the same minute. One web change, #1166 (5cfb558933), live before this release, and one database change, migration 0624.
+  // Where each sentence comes from:
+  // - the Admin overview line: app/(dashboard)/dashboard/admin/page.tsx (canSeeInvites = can(ctx, 'members:invite'); the card titled 'Users & invites' shows `${members} active` alone, and with the permission `${members} active · ${n} pending invite(s)`); the label 'Invite members' is PERMISSION_META['members:invite'].label in packages/core/src/constants/permissions.ts.
+  // - the Team page: app/(dashboard)/dashboard/team/page.tsx (redirects to /dashboard without members:invite), TeamService.listPendingInvites in server/services/team.ts (assertPermission members:invite), the list 'Pending invites' in components/team/team-manager.tsx, the sidebar entry Team (requires members:invite) in packages/core/src/modules/registry.ts.
+  // - the database sentence: migration 0624 (organization_invites_select asks the admin role and members:invite, as the insert, update and delete rules do).
+  // - the defaults: ROLE_PERMISSIONS in packages/core/src/constants/permissions.ts (owner holds every permission; admin holds every permission but billing:manage and maintenance_requests:configure, so it holds members:invite).
+  // - where it is switched: Settings, Roles & permissions (app/(dashboard)/dashboard/settings/roles/page.tsx, title 'Roles & permissions', for a role or an individual member).
+  // - audience: the owner and admin roles, whether or not they hold members:invite (an admin whose Invite members is switched off sees the Users & invites card read differently).
+  {
+    id: 'pending-invitations-shown-to-people-who-hold-invite-members-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Pending invitations are shown to people who hold Invite members',
+    summary:
+      'The pending invitations on the Admin overview and the Pending invites list on the Team page are shown to people who hold the permission Invite members. The owner and the admin role hold it by default, and an organization can switch it on or off for a role or a person in Roles & permissions.',
+    publishedAt: '2026-12-14T22:17:00Z',
+    entries: [
+      {
+        id: 'pending-invitations-shown-to-people-who-hold-invite-members',
+        category: 'improved',
+        area: 'Invitations',
+        title: 'Pending invitations are shown to people who hold Invite members',
+        whatChanged:
+          'The pending invitations count on the Admin overview, in the Users & invites card, and the Pending invites list on the Team page are shown to a person who holds the permission Invite members. Without it, the Users & invites card shows only the number of active members, as in "7 active". The database asks the same: an organization\'s pending invitations are read for the admin role together with Invite members, as creating, changing and removing an invitation ask.',
+        whyItMatters:
+          'Seeing who has been invited and inviting people follow one permission, so a role or a person without Invite members does not see the people an organization has invited.',
+        howItAffectsYou:
+          'The owner and the admin role hold Invite members by default, so owners and admins see the pending invitations as they do now. If the permission is switched off for an admin, the Users & invites card shows only the active members and the Team page does not open for them.',
+        whatToDo:
+          'No action needed. An owner or admin can grant or revoke Invite members for a role or for an individual member in Settings, Roles & permissions.',
+        audience: { roles: ['owner', 'admin'] },
       },
     ],
   },
