@@ -1052,6 +1052,98 @@ export function renderAccountDeleteCodeEmail(params: AccountDeleteCodeEmailParam
   return { id: def.id, subject, preheader, html, text, from: def.from };
 }
 
+// ── invite-signup-code ──────────────────────────────────────────────
+
+/** The line that tells the reader nothing happens without the code. */
+export const INVITE_SIGNUP_CODE_IGNORE_COPY =
+  'If you did not ask to join, ignore this email. No account is made without this code.';
+
+export interface InviteSignupCodeEmailParams {
+  /** Recipient: the invited address. */
+  email: string;
+  /** Six digits. In the body only: never in the subject or the preheader. */
+  code: string;
+  /** The workspace the invite is for, by its name. */
+  workspaceName: string;
+  /** How long the code works, human phrase. */
+  codeExpiry?: string;
+  appUrl?: string;
+}
+
+/**
+ * The code that confirms an invite sign-up (server/lib/invite-signup-credential.ts).
+ * Says the code, the workspace, how long it works, and that nothing happens
+ * unless it is used.
+ */
+export function renderInviteSignupCodeEmail(params: InviteSignupCodeEmailParams): RenderedEsEmail {
+  const def = esEmailById('invite-signup-code');
+  const codeExpiry = params.codeExpiry ?? '10 minutes';
+  const appUrl = params.appUrl ?? DEFAULT_APP_URL;
+  const urls = marketingUrls(appUrl);
+  const email = escapeHtml(params.email);
+  const code = escapeHtml(params.code);
+  const workspace = escapeHtml(params.workspaceName);
+
+  const subject = def.subject({});
+  const preheader = def.preheader({ codeExpiry });
+
+  const styles = { darkPills: ['sec' as const], darkCards: '.card' };
+  const html = emailShell({
+    title: escapeHtml(subject),
+    preheader: def.preheader({ codeExpiry: escapeHtml(codeExpiry) }),
+    preheaderPad: 6,
+    styles,
+    rows: [
+      brandStrip({ tag: def.tag }),
+      section(
+        '36px 36px 24px',
+        [
+          statusPill({ variant: 'sec', label: 'Security &middot; Sign-up code' }),
+          headline({ lead: 'Your sign-up code.', turn: 'Enter it in StockPilot.' }),
+          bodyText(
+            `Someone is creating a StockPilot account for <strong class="ink" style="font-weight:600;color:${L.ink}">${email}</strong> to join <strong class="ink" style="font-weight:600;color:${L.ink}">${workspace}</strong>. If that is you, enter this code where you were asked for it.`,
+          ),
+        ].join('\n      '),
+      ),
+      section(
+        '0 36px 24px',
+        card(
+          `<div class="ink" style="font-family:${ES_MONO_INLINE};font-size:30px;font-weight:600;letter-spacing:0.3em;color:${L.ink};text-align:center">${code}</div>
+        <div class="ink3" style="font-size:12px;color:${L.ink3};text-align:center;margin-top:8px">This code works for <strong class="ink2" style="font-weight:600;color:${L.ink2}">${escapeHtml(codeExpiry)}</strong>.</div>`,
+          { pad: '20px 20px' },
+        ),
+      ),
+      section(
+        '0 36px 30px',
+        infoCard({
+          titleHtml: 'Didn&rsquo;t ask to join?',
+          bodyHtml: `${escapeHtml(INVITE_SIGNUP_CODE_IGNORE_COPY)} Do not share the code with anyone. Questions? <a class="ink2" href="${escapeAttr(urls.support)}" style="color:${L.ink2}">Contact support</a>.`,
+        }),
+      ),
+      footer({
+        kind: 'ess',
+        reasonHtml: `Sent to <span class="ink2" style="color:${L.ink2};text-decoration:underline">${email}</span> because a sign-up code for this address was requested.`,
+        urls,
+      }),
+    ].join('\n    '),
+  });
+  assertEmailWeight(html);
+
+  const text = [
+    'Your StockPilot sign-up code.',
+    '',
+    `Someone is creating a StockPilot account for ${params.email} to join ${params.workspaceName}. If that is you, enter this code where you were asked for it:`,
+    '',
+    params.code,
+    '',
+    `This code works for ${codeExpiry}.`,
+    '',
+    `${INVITE_SIGNUP_CODE_IGNORE_COPY} Do not share the code with anyone. Questions? Contact support: ${urls.support}`,
+  ].join('\n');
+
+  return { id: def.id, subject, preheader, html, text, from: def.from };
+}
+
 // ── passkey-added / passkey-removed ─────────────────────────────────
 
 export interface PasskeyAddedEmailParams {

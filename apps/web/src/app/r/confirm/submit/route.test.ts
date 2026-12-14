@@ -28,15 +28,27 @@ vi.mock('@/lib/supabase/admin', () => ({
 const { reportError } = vi.hoisted(() => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
+const { checkRateLimit } = vi.hoisted(() => ({
+  checkRateLimit: vi.fn(async (..._args: unknown[]) => ({
+    allowed: true,
+    count: 1,
+    resetAt: Date.now() + 60_000,
+  })),
+}));
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit }));
+
 import * as route from './route';
 
 const ID = '11111111-2222-3333-4444-555555555555';
 const TOKEN = 'ab'.repeat(32);
 
-function buildPost(fields: Record<string, string>) {
+function buildPost(fields: Record<string, string>, ip: string | null = '203.0.113.7') {
   return new Request('https://test.local/r/confirm/submit', {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      ...(ip ? { 'x-real-ip': ip } : {}),
+    },
     body: new URLSearchParams(fields).toString(),
   }) as unknown as Parameters<typeof route.POST>[0];
 }
@@ -229,5 +241,51 @@ describe('POST /r/confirm/submit: the support-ticket event (S70)', () => {
       failed,
       expect.objectContaining({ tag: 'outbox.publish', organizationId: 'org-1' }),
     );
+  });
+});
+
+describe('POST /r/confirm/submit: the per-address limit', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    adminHolder.client = null;
+  });
+
+  it('counts each press by address, closed, before the confirm runs', async () => {
+    const stub = wireRpc('org-1');
+
+    await route.POST(buildPost({ id: ID, t: TOKEN }));
+
+    expect(checkRateLimit).toHaveBeenCalledWith(
+      'public-order-confirm:ip:203.0.113.7',
+      300,
+      60 * 60 * 1000,
+      'closed',
+    );
+    expect(stub.rpcCalls.some((c) => c.name === 'confirm_public_order_request')).toBe(true);
+  });
+
+  it('a press over the limit (or a limiter that could not count) never reaches the confirm and lands on the busy panel, not the invalid one', async () => {
+    checkRateLimit.mockResolvedValueOnce({
+      allowed: false,
+      count: 300,
+      resetAt: Date.now() + 1000,
+    });
+    const stub = wireRpc('org-1');
+
+    const res = await route.POST(buildPost({ id: ID, t: TOKEN }));
+
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('https://test.local/r/confirm?e=busy');
+    expect(stub.rpcCalls).toEqual([]);
+    expect(createAdminClientMock).not.toHaveBeenCalled();
+  });
+
+  it('a press with no resolvable address is not counted on a shared bucket', async () => {
+    wireRpc('org-1');
+
+    const res = await route.POST(buildPost({ id: ID, t: TOKEN }, null));
+
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(res.headers.get('location')).toBe(`https://test.local/r/confirm?done=${ID}`);
   });
 });

@@ -46,6 +46,8 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'public-order-read:ip:': { family: 'public_order', source: 'web' },
   'public-order-read:token:': { family: 'public_order', source: 'web' },
   'public-order-location:ip:': { family: 'public_order', source: 'web' },
+  // The confirm press of an order request, by address.
+  'public-order-confirm:ip:': { family: 'public_order', source: 'web' },
   // The public return request form and its page.
   'public-return-request:': { family: 'public_return', source: 'web' },
   'public-return-request:token:': { family: 'public_return', source: 'web' },
@@ -62,6 +64,8 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'maintenance:share:token:': { family: 'share_link', source: 'web' },
   'maintenance:share:ip:': { family: 'share_link', source: 'web' },
   'order-sign:': { family: 'share_link', source: 'web' },
+  // The item page a printed label's code opens, by address.
+  'public-item:ip:': { family: 'share_link', source: 'web' },
   // Unsubscribe links from email.
   'unsubscribe:link:': { family: 'unsubscribe', source: 'web' },
   'unsubscribe:ip:': { family: 'unsubscribe', source: 'web' },
@@ -91,8 +95,6 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'public-api-ip:': { family: 'public_api', source: 'api' },
   // A shipping provider's webhook, by address, before its signature is checked.
   'easypost-webhook:': { family: 'webhook', source: 'api' },
-  // The public ISBN lookup, by address.
-  'books-lookup:': { family: 'isbn_lookup', source: 'web' },
 };
 
 const RECORDED_AT_CALL_SITE =
@@ -102,6 +104,8 @@ const RECOVERY_RECORDED_AT_CALL_SITE =
 const SIGNED_IN = "A signed-in member's own limit: a fast worker is not an attack.";
 const ORGANIZATION_CAP = "An organization's own daily cap, reached by its signed-in members.";
 const ALERT_PACING = 'Paces an alert this server sends, not a request anyone made.';
+const INVITE_TOKEN_HOLDER =
+  "A holder of a live invite's own limit (per invite and per invited address): not an anonymous public endpoint, so its refusals are not counted as automated traffic.";
 const PLATFORM_ADMIN = "A platform admin's own limit.";
 const API_KEY = "A working API key's own per-key limit: the organization's own integration.";
 
@@ -141,6 +145,10 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   // member in the organization, and per acting admin.
   'pwreset-admin:': SIGNED_IN,
   'pwreset-admin-by:': SIGNED_IN,
+  // An admin's invitation emails (team invite, resend, portal customer
+  // invite): the acting admin's own count, and the organization's.
+  'invite-mail-admin-by:': SIGNED_IN,
+  'invite-mail-org:': ORGANIZATION_CAP,
   'emailchange:': SIGNED_IN,
   'emailchange-target:': SIGNED_IN,
   'emailchange-resend:': SIGNED_IN,
@@ -154,6 +162,12 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'account-delete-password:': SIGNED_IN,
   'account-delete-code-send:': SIGNED_IN,
   'account-delete-code-check:': SIGNED_IN,
+  // The invite sign-up's emailed code (server/lib/invite-signup-credential.ts):
+  // sends and checks, per invite and per invited address. Signed out, but it
+  // needs a live invite token, and a refusal only means the person asked for
+  // or tried too many codes.
+  'invite-signup-send:': INVITE_TOKEN_HOLDER,
+  'invite-signup-check:': INVITE_TOKEN_HOLDER,
   'auth-note:in:': SIGNED_IN,
   'auth-note:out:': SIGNED_IN,
   'auth-note:user:': SIGNED_IN,
@@ -209,6 +223,8 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'api-key:': API_KEY,
   // Organization-wide caps.
   'ai-chat-org:': ORGANIZATION_CAP,
+  'ai-vision-org:': ORGANIZATION_CAP,
+  'books-lookup-model-org:': ORGANIZATION_CAP,
   'ai-shelf-scan-org:': ORGANIZATION_CAP,
   'size-count-scan-org:': ORGANIZATION_CAP,
   'exceptions-check-now:org:': ORGANIZATION_CAP,
@@ -221,6 +237,8 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'ai-shelf-scan:': SIGNED_IN,
   'ai-vision:': SIGNED_IN,
   'avatar:set:': SIGNED_IN,
+  'books-lookup-model:user:': SIGNED_IN,
+  'books-lookup:user:': SIGNED_IN,
   'catalog-thumbnails:user:': SIGNED_IN,
   'client-error:': SIGNED_IN,
   'customer-status:': SIGNED_IN,

@@ -39,14 +39,18 @@ const h = vi.hoisted(() => ({
   adminClient: null as unknown,
 }));
 
-vi.mock('@/lib/env', () => ({
-  env: {
-    NEXT_PUBLIC_APP_URL: 'https://app.example.com',
-    get STOCKPILOT_PLATFORM_ADMIN_EMAILS() {
-      return h.allowlist;
+vi.mock('@/lib/env', async () => {
+  const { INVITE_CODE_TEST_SIGNER } = await import('@/test/invite-signup-code');
+  return {
+    env: {
+      NEXT_PUBLIC_APP_URL: 'https://app.example.com',
+      SUPABASE_SERVICE_ROLE_KEY: INVITE_CODE_TEST_SIGNER,
+      get STOCKPILOT_PLATFORM_ADMIN_EMAILS() {
+        return h.allowlist;
+      },
     },
-  },
-}));
+  };
+});
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => h.adminClient),
 }));
@@ -89,13 +93,16 @@ vi.mock('@/server/services/context', () => {
 vi.mock('@/server/services/audit', () => ({ audit: vi.fn(async () => {}) }));
 vi.mock('@/lib/auth/password-reset-email', () => ({ sendPasswordResetEmail: vi.fn() }));
 vi.mock('@/lib/auth/verify-password', () => ({ verifyPasswordSideChannel: vi.fn() }));
-vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn() }));
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true, count: 1, resetAt: 0 })),
+}));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { reportError } from '@/lib/error-reporter';
 import { createClient } from '@/lib/supabase/server';
 import { acceptInviteWithToken } from '@/server/services/team';
+import { inviteCodeFor } from '@/test/invite-signup-code';
 import { makeSupabaseStub, servedLikePostgrest, type SupabaseStub } from '@/test/supabase-mock';
 
 import { acceptInviteAction, acceptInviteWithSignupAction } from './team';
@@ -156,7 +163,11 @@ describe('acceptInviteWithSignupAction never creates the account of a platform a
   it('creates the account for an address that is not on the allowlist (control)', async () => {
     invite(TOKEN_MEMBER, 'new.member@example.com');
 
-    const res = await acceptInviteWithSignupAction({ token: TOKEN_MEMBER, password: PASSWORD });
+    const res = await acceptInviteWithSignupAction({
+      token: TOKEN_MEMBER,
+      password: PASSWORD,
+      ...inviteCodeFor('invite-1', 'new.member@example.com'),
+    });
 
     expect(res).toEqual({ ok: true, data: { organizationId: INVITE_ORG } });
     expect(createUser).toHaveBeenCalledWith(

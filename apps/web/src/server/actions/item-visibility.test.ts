@@ -31,7 +31,13 @@ vi.mock('@/server/services/context', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/server/services/context')>();
   return {
     ...actual,
-    withContext: vi.fn(async () => ({ organizationId: 'org-1', userId: 'user-1', role: 'admin' })),
+    withContext: vi.fn(async () => ({
+      organizationId: 'org-1',
+      userId: 'user-1',
+      role: 'admin',
+      // The member's own client answers the same rows as the service client here.
+      supabase: adminRef.current,
+    })),
     assertPermission: vi.fn(),
   };
 });

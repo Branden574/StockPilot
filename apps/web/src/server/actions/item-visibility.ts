@@ -36,6 +36,12 @@ import { err, ok, type ActionResult } from '@stockpilot/core';
  * 0261 migration already made the same call for entry writes (item_in_org is
  * SECURITY DEFINER precisely so catalog managers aren't blocked by item RLS).
  *
+ * The write is privileged, the reach is not: every action first reads the
+ * item(s) (or the category, and every item in it) with the MEMBER's own
+ * client, so the row rules decide what the member can reach, and the admin
+ * client writes only ids that came back. An id that does not come back
+ * answers the same not-found as a missing one.
+ *
  * Every successful change ends by revalidating EVERY one of the org's
  * public-catalog cache tags: item/category visibility affects the pool branch
  * of every link, so per-link precision buys nothing. NEVER updateTag (throws
@@ -116,7 +122,9 @@ export async function setItemPublicVisibilityAction(
     assertPermission(ctx, 'public_links:manage');
     const admin = createAdminClient();
 
-    const { data: before, error: readErr } = await admin
+    // Read with the member's own client: an item their row rules do not show
+    // them is not found, and is never written.
+    const { data: before, error: readErr } = await ctx.supabase
       .from('inventory_items')
       .select('id, public_visibility')
       .eq('organization_id', ctx.organizationId)
@@ -197,7 +205,8 @@ export async function setItemPublicDisplayAction(
     assertPermission(ctx, 'public_links:manage');
     const admin = createAdminClient();
 
-    const { data: before, error: readErr } = await admin
+    // Read with the member's own client (see setItemPublicVisibilityAction).
+    const { data: before, error: readErr } = await ctx.supabase
       .from('inventory_items')
       .select('id, public_display_name, public_description')
       .eq('organization_id', ctx.organizationId)
@@ -286,14 +295,17 @@ export async function bulkSetItemPublicVisibilityAction(
     assertPermission(ctx, 'public_links:manage');
     const admin = createAdminClient();
 
-    // Org check on every id (admin client bypasses RLS, so this filter is
-    // the tenancy boundary) + capture the before-distribution for audit.
+    // Reach check on every id, read with the member's own client (row rules
+    // apply, and the organization filter stays) + capture the
+    // before-distribution for audit. An id that does not come back refuses
+    // the whole call, as an id that does not exist always did: nothing is
+    // written, and the result shape is unchanged.
     // Up to 500 ids: one `.in()` of them overflowed the URL past ~215 locally
     // and ~395 in production, so the read and the write go 100 at a time.
     // A failed read batch throws before anything is written.
     type BeforeRow = { id: string; public_visibility: ItemPublicVisibility };
     const rows = await fetchAllRowsByIds<BeforeRow>(ids, (batch) => (from, to) =>
-      admin
+      ctx.supabase
         .from('inventory_items')
         .select('id, public_visibility')
         .eq('organization_id', ctx.organizationId)
@@ -402,7 +414,10 @@ export async function setCategoryPublicVisibilityAction(
 
     // No deleted_at filter: an archived category's internal_only still gates
     // the pool for items that kept the assignment, so it stays togglable.
-    const { data: before, error: readErr } = await admin
+    // Read with the member's own client. The change reaches every item of the
+    // category, so it also needs every one of them to be readable by the
+    // member: the same count through their client and the service client.
+    const { data: before, error: readErr } = await ctx.supabase
       .from('categories')
       .select('id, name, public_visibility')
       .eq('organization_id', ctx.organizationId)
@@ -410,6 +425,19 @@ export async function setCategoryPublicVisibilityAction(
       .maybeSingle();
     if (readErr) throw new ServiceError('internal_error', readErr.message);
     if (!before) throw new ServiceError('not_found', 'Category not found');
+    const countItems = (client: typeof ctx.supabase) =>
+      client
+        .from('inventory_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('organization_id', ctx.organizationId)
+        .eq('category_id', categoryId)
+        .is('deleted_at', null);
+    const [reachableItems, allItems] = await Promise.all([countItems(ctx.supabase), countItems(admin)]);
+    if (reachableItems.error) throw new ServiceError('internal_error', reachableItems.error.message);
+    if (allItems.error) throw new ServiceError('internal_error', allItems.error.message);
+    if (reachableItems.count !== allItems.count) {
+      throw new ServiceError('not_found', 'Category not found');
+    }
     const row = before as { name: string; public_visibility: CategoryPublicVisibility };
     if (row.public_visibility === visibility) {
       // Same self-healing rationale as the single-item no-op path above.

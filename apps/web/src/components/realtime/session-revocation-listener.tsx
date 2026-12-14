@@ -94,7 +94,9 @@ export function SessionRevocationListener({ userId }: { userId: string }) {
           router.replace('/signin');
         })();
       });
-      channel.subscribe((status) => noteJoinStatus('sessions', status));
+      channel.subscribe((status, err) =>
+        noteJoinStatus('sessions', status, err, () => router.refresh()),
+      );
     }
     void start();
 

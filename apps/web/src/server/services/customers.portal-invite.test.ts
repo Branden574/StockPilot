@@ -36,6 +36,15 @@ const adminStub = makeSupabaseStub({
 });
 (adminStub.client.auth as { admin?: unknown }).admin = { generateLink };
 
+const checkRateLimit = vi.fn(async (..._args: unknown[]) => ({
+  allowed: true,
+  count: 1,
+  resetAt: Date.now() + 60_000,
+}));
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: (...args: unknown[]) => checkRateLimit(...args),
+}));
+
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => adminStub.client,
 }));
@@ -80,6 +89,7 @@ describe('CustomersService.inviteUser — es portal-invite wiring', () => {
     adminStub.fromCalls.length = 0;
     env.SUPABASE_SERVICE_ROLE_KEY = SIGNING_COPY;
     sendEmail.mockResolvedValue({ ok: true, id: 'test' });
+    checkRateLimit.mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 60_000 });
     generateLink.mockResolvedValue({
       data: { properties: { hashed_token: LINK_HASH }, user: { id: INVITEE_ID } },
       error: null,
@@ -310,5 +320,44 @@ describe('CustomersService.inviteUser — email validity is the core emailSchema
       type: 'invite',
       email: 'maya.ortiz+orders@harbor-pine.example',
     });
+  });
+});
+
+describe('CustomersService.inviteUser: the per-admin and per-organization limits', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    adminStub.fromCalls.length = 0;
+    env.SUPABASE_SERVICE_ROLE_KEY = SIGNING_COPY;
+    sendEmail.mockResolvedValue({ ok: true, id: 'test' });
+    checkRateLimit.mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 60_000 });
+    generateLink.mockResolvedValue({
+      data: { properties: { hashed_token: LINK_HASH }, user: { id: INVITEE_ID } },
+      error: null,
+    });
+  });
+
+  it('counts the acting admin, then the organization, closed, before a link is minted', async () => {
+    const { svc } = makeService();
+    await svc.inviteUser(CUSTOMER_ID, 'buyer@harbor.example');
+    expect(checkRateLimit.mock.calls).toEqual([
+      ['invite-mail-admin-by:user-test', 100, 60 * 60_000, 'closed'],
+      ['invite-mail-org:org-test', 300, 60 * 60_000, 'closed'],
+    ]);
+  });
+
+  it('over the organization limit: no link is minted and nothing is sent or mapped', async () => {
+    checkRateLimit.mockImplementation(async (...args: unknown[]) =>
+      String(args[0]).startsWith('invite-mail-org:')
+        ? { allowed: false, count: 300, resetAt: Date.now() + 60_000 }
+        : { allowed: true, count: 1, resetAt: Date.now() + 60_000 },
+    );
+    const { svc } = makeService();
+    await expect(svc.inviteUser(CUSTOMER_ID, 'buyer@harbor.example')).rejects.toMatchObject({
+      code: 'conflict',
+      message: 'Too many invitations have been sent for this organization. Try again in an hour.',
+      details: { reason: 'rate_limited' },
+    });
+    expect(generateLink).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });

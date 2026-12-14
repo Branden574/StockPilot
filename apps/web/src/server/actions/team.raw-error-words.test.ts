@@ -66,6 +66,15 @@ vi.mock('@/lib/auth/verify-password', () => ({
   verifyPasswordSideChannel: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock('@/lib/auth/platform-admin', () => ({ isPlatformAdmin: vi.fn(() => false) }));
+vi.mock('@/lib/env', async () => {
+  const { INVITE_CODE_TEST_SIGNER } = await import('@/test/invite-signup-code');
+  return {
+    env: {
+      SUPABASE_SERVICE_ROLE_KEY: INVITE_CODE_TEST_SIGNER,
+      NEXT_PUBLIC_APP_URL: 'https://app.example.test',
+    },
+  };
+});
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ allowed: true, remaining: 4, resetAt: Date.now() + 1 })),
 }));
@@ -73,6 +82,7 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { reportError } from '@/lib/error-reporter';
+import { inviteCodeFor } from '@/test/invite-signup-code';
 import { makeSupabaseStub, type QueryResult } from '@/test/supabase-mock';
 
 import {
@@ -219,7 +229,13 @@ describe('acceptInviteWithSignupAction: failures say plain words (S31)', () => {
     accepted_at: null,
     expires_at: IN_A_WEEK(),
   };
-  const INPUT = { token: TOKEN, password: 'Chosen-Passw0rd' };
+  const CHOSEN_VALUE = 'Chosen-Passw0rd';
+  // The emailed code of the invite sign-up, signed under the test key.
+  const INPUT = {
+    token: TOKEN,
+    password: CHOSEN_VALUE,
+    ...inviteCodeFor('invite-1', 'new.member@example.test'),
+  };
 
   function withInvite(invite: QueryResult, exists: QueryResult = { data: false, error: null }) {
     const stub = makeSupabaseStub({

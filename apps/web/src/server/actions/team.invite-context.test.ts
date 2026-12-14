@@ -52,6 +52,7 @@ vi.mock('@/server/services/context', () => {
     constructor(
       public code: string,
       message: string,
+      public details?: Record<string, unknown>,
     ) {
       super(message);
     }
@@ -87,7 +88,9 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { TeamService } from '@/server/services/team';
 
-import { inviteMemberAction } from './team';
+import { ServiceError } from '@/server/services/context';
+
+import { inviteMemberAction, resendInviteAction } from './team';
 
 const seen: Array<{ ctx: unknown; params: Record<string, unknown> }> = [];
 
@@ -149,5 +152,27 @@ describe("inviteMemberAction names the inviter from the context's own account", 
       },
     });
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('an invitation email limit is the typed rate_limited refusal, with its own sentence', () => {
+  const SENTENCE = 'You have sent too many invitations. Try again in an hour.';
+
+  it('invite', async () => {
+    vi.mocked(TeamService.prototype.invite).mockRejectedValue(
+      new ServiceError('conflict', SENTENCE, { reason: 'rate_limited' }),
+    );
+    const res = await inviteMemberAction({ email: 'new.person@example.com', role: 'staff' });
+    expect(res).toEqual({ ok: false, error: { code: 'rate_limited', message: SENTENCE } });
+  });
+
+  it('resend', async () => {
+    vi.spyOn(TeamService, 'forCurrentUser').mockResolvedValue({
+      resendInvite: async () => {
+        throw new ServiceError('conflict', SENTENCE, { reason: 'rate_limited' });
+      },
+    } as unknown as TeamService);
+    const res = await resendInviteAction('11111111-1111-4111-8111-111111111111');
+    expect(res).toEqual({ ok: false, error: { code: 'rate_limited', message: SENTENCE } });
   });
 });
