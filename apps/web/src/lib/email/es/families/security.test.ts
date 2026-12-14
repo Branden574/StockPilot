@@ -8,6 +8,8 @@ import { esEmailById } from '../registry';
 import { ES_MAX_HTML_BYTES } from '../tokens';
 import {
   renderAccountDeleteCodeEmail,
+  renderInviteSignupCodeEmail,
+  INVITE_SIGNUP_CODE_IGNORE_COPY,
   renderPasswordResetEmail,
   renderSigninAlertEmail,
   SIGNIN_ALERT_LAST_FOR_A_DAY_TEXT,
@@ -457,6 +459,61 @@ describe('account-delete-code (renderAccountDeleteCodeEmail)', () => {
     const res = renderAccountDeleteCodeEmail({ email: 'a<b>@example.test', code: '000001' });
     expect(res.html).not.toContain('a<b>@example.test');
     expect(res.html).toContain('a&lt;b&gt;@example.test');
+  });
+});
+
+describe('invite-signup-code (renderInviteSignupCodeEmail)', () => {
+  const render = () =>
+    renderInviteSignupCodeEmail({
+      email: SEED.email,
+      code: '042917',
+      workspaceName: 'Example Workspace',
+      codeExpiry: '10 minutes',
+      appUrl: SEED.appUrl,
+    });
+
+  it('puts the code in the body only, never in the subject or the preheader', () => {
+    const res = render();
+    expect(res.html).toContain('042917');
+    expect(res.text).toContain('042917');
+    expect(res.subject).not.toContain('042917');
+    expect(res.preheader).not.toContain('042917');
+    expect(res.subject).toBe('Your StockPilot sign-up code');
+  });
+
+  it('says the code, the workspace, ten minutes, and that no account is made without the code', () => {
+    const res = render();
+    expect(INVITE_SIGNUP_CODE_IGNORE_COPY).toBe(
+      'If you did not ask to join, ignore this email. No account is made without this code.',
+    );
+    for (const surface of [res.text, res.html]) {
+      expect(surface).toContain('Example Workspace');
+      expect(surface).toContain('10 minutes');
+      expect(surface).toContain(INVITE_SIGNUP_CODE_IGNORE_COPY);
+    }
+    expect(res.text).toContain(SEED.email);
+  });
+
+  it('is sent from security, essential, with no emoji, no exclamation mark and no leakage', () => {
+    const res = render();
+    expect(res.from).toBe('StockPilot Security <security@stockpilotusa.com>');
+    assertEssentialFooter(res.html);
+    assertNoLeakage(res);
+    assertWeight(res);
+    expect(res.text).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(res.text).not.toContain('!');
+    expect(res.subject).not.toContain('!');
+  });
+
+  it('escapes the workspace name and the address in the markup', () => {
+    const res = renderInviteSignupCodeEmail({
+      email: 'a<b>@example.test',
+      code: '000001',
+      workspaceName: '<i>Team</i> & Co',
+    });
+    expect(res.html).not.toContain('<i>Team</i>');
+    expect(res.html).toContain('&lt;i&gt;Team&lt;/i&gt; &amp; Co');
+    expect(res.html).not.toContain('a<b>@example.test');
   });
 });
 

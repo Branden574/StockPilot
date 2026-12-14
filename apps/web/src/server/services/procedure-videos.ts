@@ -124,12 +124,14 @@ export class ProcedureVideosService {
   async listForProcedureWithUrls(procedureId: string): Promise<ProcedureVideoWithUrl[]> {
     const rows = await this.listForProcedure(procedureId);
     if (rows.length === 0) return [];
-    const videoUrls = await this.signedUrls(rows.map((r) => r.storage_path));
-    const thumbPaths = rows
-      .map((r) => r.thumbnail_path)
-      .filter((p): p is string => Boolean(p));
-    const thumbUrls = thumbPaths.length > 0
-      ? await this.signedUrls(thumbPaths)
+    const videoUrls = await this.signedUrls(
+      rows.map((r) => ({ procedureId: r.procedure_id, path: r.storage_path })),
+    );
+    const thumbEntries = rows.flatMap((r) =>
+      r.thumbnail_path ? [{ procedureId: r.procedure_id, path: r.thumbnail_path }] : [],
+    );
+    const thumbUrls = thumbEntries.length > 0
+      ? await this.signedUrls(thumbEntries)
       : new Map<string, string>();
     return rows.map((r) => ({
       ...r,
@@ -139,16 +141,41 @@ export class ProcedureVideosService {
   }
 
   /**
+   * True when the path belongs to this member's organization and has the
+   * shape of the given procedure's folder, the same pins `record()` applies.
+   */
+  private ownsPath(procedureId: string, path: string): boolean {
+    if (!path.startsWith(`${this.ctx.organizationId}/`)) return false;
+    return isValidStoragePath(path, procedureVideoPathShape(this.ctx.organizationId, procedureId));
+  }
+
+  /**
    * Signed URL per path, via the module-level 6-day cache — the same URL
    * comes back for the same path across renders, so the browser can actually
-   * cache the bytes. Signing is org-agnostic (authorization happened in the
-   * RLS-scoped row selects that produced these paths).
+   * cache the bytes. Each entry names the procedure its row belongs to; only
+   * a path of this organization with that procedure's shape reaches the
+   * signer (which uses the service client). Any other path is left out, so
+   * that video or poster is missing, and the skip is reported once per call.
    */
-  async signedUrls(paths: string[]): Promise<Map<string, string>> {
-    if (paths.length === 0) return new Map();
+  async signedUrls(entries: Array<{ procedureId: string; path: string }>): Promise<Map<string, string>> {
+    if (entries.length === 0) return new Map();
+    const paths: string[] = [];
+    let skipped = 0;
+    for (const e of entries) {
+      if (this.ownsPath(e.procedureId, e.path)) paths.push(e.path);
+      else skipped += 1;
+    }
+    if (skipped > 0) {
+      void reportError(new Error('Procedure video path not signed; those videos are missing'), {
+        tag: 'procedure_videos.sign_skipped',
+        level: 'warning',
+        organizationId: this.ctx.organizationId,
+        extra: { requested: entries.length, skipped },
+      });
+    }
     let failed = 0;
     let firstError: unknown = null;
-    const entries = await Promise.all(
+    const signed = await Promise.all(
       paths.map(async (p) => {
         const url = await cachedVideoUrl(p, (err) => {
           failed += 1;
@@ -158,7 +185,7 @@ export class ProcedureVideosService {
       }),
     );
     const map = new Map<string, string>();
-    for (const entry of entries) {
+    for (const entry of signed) {
       if (entry) map.set(entry[0], entry[1]);
     }
     // A missing poster or player URL is still degraded, not fatal, but it is
@@ -179,8 +206,8 @@ export class ProcedureVideosService {
   }
 
   /** Internal helper. Single-path variant of `signedUrls`. */
-  async signedUrlFor(storagePath: string): Promise<string | null> {
-    return cachedVideoUrl(storagePath);
+  async signedUrlFor(procedureId: string, storagePath: string): Promise<string | null> {
+    return (await this.signedUrls([{ procedureId, path: storagePath }])).get(storagePath) ?? null;
   }
 
   /**

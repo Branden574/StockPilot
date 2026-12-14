@@ -152,3 +152,43 @@ describe('the sign-in screen says it, and stops when the person signs in again',
     );
   });
 });
+
+// S151: a forced sign-out says so on the sign-in form, in the web's own words.
+describe('the session-ended sentence', () => {
+  const read = (rel: string) => readFileSync(path.join(__dirname, rel), 'utf8');
+
+  it('is the web sign-in form notice, word for word', async () => {
+    const { SESSION_ENDED_MESSAGE } = await import('./sign-in-notice');
+    const web = read('../../../web/src/lib/auth/auth-page-notices.ts');
+    expect(web).toContain(`text: '${SESSION_ENDED_MESSAGE}'`);
+    expect(SESSION_ENDED_MESSAGE).toBe('You were signed out on this device. Sign in again to continue.');
+  });
+
+  it('is kept for a forced sign-out, replaces nothing owed, and clears like the other notice', async () => {
+    const { noteSessionEndedNotice, SESSION_ENDED_MESSAGE } = await import('./sign-in-notice');
+    clearSignInNotice();
+    noteSessionEndedNotice();
+    expect(signInNotice()).toBe(SESSION_ENDED_MESSAGE);
+    clearSignInNotice();
+    // A sentence already kept (the disabled account's) or on its way stays.
+    noteSignInNotice('Made-up reason.');
+    noteSessionEndedNotice();
+    expect(signInNotice()).toBe('Made-up reason.');
+    clearSignInNotice();
+    const { expectSignInNotice } = await import('./sign-in-notice');
+    expectSignInNotice(true);
+    noteSessionEndedNotice();
+    expect(signInNotice()).toBeNull();
+    clearSignInNotice();
+  });
+
+  it('is wired: kept at an involuntary SIGNED_OUT, withdrawn with the latch at a deliberate one, cleared at sign-in', () => {
+    const auth = read('./auth-context.tsx');
+    expect(auth).toMatch(/if \(involuntary\) void forgetSetUpInputs\(\);\s*\/\/[^\n]*\s*if \(involuntary\) noteSessionEndedNotice\(\);/);
+    const helper = auth.slice(auth.indexOf('async function signOutDeliberately('));
+    expect(helper.slice(0, 400)).toMatch(
+      /if \(!error\) \{\s*clearSessionEnded\(\);\s*\/\/[^\n]*\s*clearSignInNotice\(\);\s*\}/,
+    );
+    expect(auth).toMatch(/if \(event === 'SIGNED_IN'\) \{[\s\S]*?clearSignInNotice\(\);/);
+  });
+});

@@ -8,6 +8,7 @@ import {
 import { ASSISTANT_ISBN_LIMIT } from '@/lib/books/assistant-isbn-limit';
 import { COVER_HOST_ALLOWLIST } from '@/lib/books/cover-hosts';
 import { lookupIsbn, normalizeIsbn, type BookMetadata } from '@/lib/books/lookup';
+import { organizationModelFallbackBound } from '@/lib/books/lookup-model-limits';
 import { reportError } from '@/lib/error-reporter';
 import { asReportableError } from '@/lib/error-text';
 import { safeFetch } from '@/lib/ssrf-guard';
@@ -453,6 +454,7 @@ export class BooksImportService {
       if (r.status === 'ready' && r.isbn) lookupTargets.push({ rowIndex: i, isbn: r.isbn });
     }
 
+    const modelFallback = organizationModelFallbackBound(this.ctx.organizationId);
     const concurrency = 4;
     let cursor = 0;
     // S31: a lookup's own text (a book source's quota words, a network error)
@@ -464,7 +466,9 @@ export class BooksImportService {
         const idx = cursor++;
         const t = lookupTargets[idx]!;
         try {
-          const meta = await lookupIsbn(t.isbn);
+          // Only the organization's daily cap bounds the model here; at the cap
+          // the row is a miss, as a free-source miss is.
+          const meta = await lookupIsbn(t.isbn, { modelFallback });
           if (!meta || !meta.title) {
             rows[t.rowIndex]!.status = 'lookup_failed';
             rows[t.rowIndex]!.error = 'No metadata found across sources.';
