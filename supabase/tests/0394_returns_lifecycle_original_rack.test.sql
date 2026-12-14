@@ -1779,7 +1779,8 @@ select is(
        -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a): lines tagged -- same-item lock the
        -- items before the line loop and re-read on hand per one-click line (0497 P1); an RMA pick, one line an item, is unchanged.
        -- Re-pinned by 0613: the md5(prosrc) pins of approve_partial 155e9e79->e83771e7, complete_picking 5fa9ac1d->3f70b04d moved; 0613 adds the session check first to each body and nothing else (its test H2 proves it).
-       ('public.complete_picking(uuid)',                              '3f70b04d8f684de1c162f7db2caf4ec3'),
+       -- Re-pinned by 0617: the md5(prosrc) pins of complete_picking 3f70b04d->f00b10fe moved; 0617 adds the items:update check after the warehouse check to each body and nothing else (its test H2 proves it).
+       ('public.complete_picking(uuid)',                              'f00b10fee7f753db314532f880175ff7'),
        -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver
        -- branch also requires a member with Orders on (0395 R3); the hand-over
        -- accounting is unchanged.

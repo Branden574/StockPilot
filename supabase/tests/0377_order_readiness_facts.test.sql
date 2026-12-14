@@ -1281,7 +1281,8 @@ select is(
   -- line of one item sees what the first took and no line is skipped (0497 P1: removing
   -- them and putting the loop's for update of ii back gives 0496's body exactly); for
   -- an order whose items are each on one line the pick is unchanged (0497 S5).
-  'complete_picking(uuid)|3f70b04d8f684de1c162f7db2caf4ec3|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0617: the md5(prosrc) pins of complete_picking 3f70b04d->f00b10fe and partial_pick_line 9e5f2eb1->dcf9652b moved; 0617 adds the items:update check after the warehouse check to each body and nothing else (its test H2 proves it).
+  'complete_picking(uuid)|f00b10fee7f753db314532f880175ff7|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
@@ -1314,7 +1315,7 @@ select is(
   -- the gate (0491 N3-N5).
   -- F2 reads no PO number. Computed on the local stack after 0491.
   'next_po_number(uuid)|ac32e00ece826f72f7046fca0bcc2a9b|true|{search_path=public}|postgres\n'
-  'partial_pick_line(uuid,numeric)|9e5f2eb13fb654a7629b2abdbe51d131|true|{search_path=public}|postgres\n'
+  'partial_pick_line(uuid,numeric)|dcf9652b8a1032b6e2e6954fe2ec5e9d|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was efc01e2e0ea98531c92c7db27f17695c): the wrapper refuses a direct
   -- call without stock:adjust before raising the flag (0395 R9); its body and
   -- what a posted receipt writes are unchanged.

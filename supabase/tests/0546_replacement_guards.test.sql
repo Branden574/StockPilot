@@ -1508,6 +1508,7 @@ $$;
 -- The state before the migration: the eight bodies as the earlier migrations
 -- last wrote them, 0396's two trigger definitions, the two helpers gone.
 create function pg_temp.pre_state() returns text language sql stable as $f$
+  -- Re-pinned by 0617: pre_state also takes the items:update check 0617 adds after the warehouse check out of complete_picking_with_racks (the body the preflight pins).
   select string_agg(pg_temp.old_def(n), E';\n' order by n collate "C")
          || $p$;
 create or replace trigger trg_zz_order_request_lines_replacement_guard
@@ -1525,7 +1526,7 @@ create or replace trigger trg_order_requests_zz_replacement_header
 drop function public._return_replacement_warehouse_gate(uuid, uuid);
 drop function public._replacement_line_parents(uuid[], boolean)$p$
          || E';\n' || replace(pg_get_functiondef('public.approve_partial(uuid)'::regprocedure), E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', '')
-         || E';\n' || replace(pg_get_functiondef('public.complete_picking_with_racks(uuid,jsonb)'::regprocedure), E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', '')
+         || E';\n' || replace(replace(pg_get_functiondef('public.complete_picking_with_racks(uuid,jsonb)'::regprocedure), E'  -- The permission the web asks for this action: items:update, through\n  -- has_permission (a per-person or per-role setting applies), as well as\n  -- the warehouse access above.\n  if not public.has_permission(v_req.organization_id, ''items:update'') then\n    raise exception ''forbidden'' using errcode = ''42501'';\n  end if;\n', ''), E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', '')
     from unnest(array['cancel_return_replacement', 'release_return_replacement_early', 'change_return_replacement',
                       'close_return_replacement_rest', 'cancel_return', '_return_exchange_on_cancel',
                       'tg_order_requests_replacement_header', 'tg_order_request_lines_replacement_guard']) n

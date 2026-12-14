@@ -316,7 +316,8 @@ end $$;
 -- back (P1 proves this is 0496's body). Re-pinned by 0499 (S88): the S88
 -- lookup block 0499 adds before the row lock is removed first.
 create function pg_temp.back(p_src text) returns text language sql immutable as $$
-  select replace(regexp_replace(regexp_replace(replace(p_src, E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', ''), '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'),
+  -- Re-pinned by 0617: pg_temp.back also takes out the items:update check 0617 adds after the warehouse check, and the md5(prosrc) pins of complete_picking 3f70b04d->f00b10fe and complete_picking_with_racks e451f778->bbaaee51 moved (its test H2 proves the check is the only change).
+  select replace(regexp_replace(regexp_replace(replace(replace(p_src, E'  -- The permission the web asks for this action: items:update, through\n  -- has_permission (a per-person or per-role setting applies), as well as\n  -- the warehouse access above.\n  if not public.has_permission(v_req.organization_id, ''items:update'') then\n    raise exception ''forbidden'' using errcode = ''42501'';\n  end if;\n', ''), E'  if not gate.session_meets_mfa() then\n    raise exception ''Enter your authenticator code to continue.''\n      using errcode = ''42501'', hint = ''aal2_required'';\n  end if;\n', ''), '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'),
                  E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop')
 $$;
 -- Runs p_sql under the live bodies ('0497') or under 0496's (both pick
@@ -401,7 +402,7 @@ select is(
   -- Re-pinned by 0499 (S88; was 9d9eb27f...,7ae7dcb1...): 0499 adds its lookup
   -- block to both; 0499's test R1 proves taking it out gives these files' bodies.
   -- Re-pinned by 0613: the md5(prosrc) pins moved (complete_picking 5fa9ac1d->3f70b04d, complete_picking_with_racks e0c4f784->e451f778) and pg_temp.back also takes the session check out first; 0613 adds that check first to both and nothing else (its test H2 proves it).
-  '3f70b04d8f684de1c162f7db2caf4ec3,e451f778cfba5b929daec7e59dd92488',
+  'f00b10fee7f753db314532f880175ff7,bbaaee512e470117a6cc3a5509bc7bc8',
   'P4: the two bodies are this file''s');
 
 -- ══ A. Posture ════════════════════════════════════════════════════════════
