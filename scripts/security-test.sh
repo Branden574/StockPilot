@@ -2089,6 +2089,17 @@ PGTAP_TESTS=(
   # preflight and post-check replayed from the recorded statements. The lock
   # footprint is scripts/db-concurrency/0583_migration_lock_footprint.sh.
   supabase/tests/0583_user_profiles_need_the_authenticator_code.test.sql
+
+  # Membership rows need the authenticator code (0584, docket S6, slice
+  # S6d-3): four RESTRICTIVE rules on public.organization_members for
+  # authenticated. A session that owes its authenticator code reads only the
+  # rows with its own user id and writes none; the second level, an account
+  # with no verified factor (or only an unverified one), anon and the service
+  # role are unchanged in every cell, in every table of the sweep, and in the
+  # answers of the definer helpers. The migration's own preflight, lock
+  # prelude and post-check are replayed from the recorded statements. The lock
+  # footprint is scripts/db-concurrency/0584_migration_lock_footprint.sh.
+  supabase/tests/0584_membership_rows_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

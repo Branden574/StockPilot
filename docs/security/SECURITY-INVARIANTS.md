@@ -2463,6 +2463,35 @@ actually fire.
   controls); lock footprint in
   `scripts/db-concurrency/0579_migration_lock_footprint.sh`.
 
+### INV-C31 — a session that owes its authenticator code reads only its own membership rows
+
+- **Invariant**: `public.organization_members` carries four `RESTRICTIVE`
+  rules for `authenticated`, `aal2_gate_select`, `aal2_gate_insert`,
+  `aal2_gate_update` and `aal2_gate_delete`. Each asks
+  `gate.session_meets_mfa()` (true with no account on the request, at the
+  second level, or for an account with no verified factor); the select rule
+  also lets through a row whose `user_id` is the caller's own. The write rules
+  have no such term. So a session that owes its code reads its own membership
+  rows and no other member's, and inserts, updates and deletes nothing; every
+  other session is unchanged. The four rules the table already carries are
+  not touched. The SECURITY DEFINER helpers (`is_org_member`, `has_org_role`,
+  `has_permission`, the `rls_*` functions) run as the table's owner, to which
+  row level security does not apply, and answer the same for every session.
+- **Why it matters**: a person who holds only the password of an account with
+  an authenticator should not read the list of their colleagues' memberships
+  or change any of them.
+- **Enforced by**: migration 0584, behind a preflight, a lock prelude and a
+  post-check. A permissive rule added later cannot widen what these rules
+  refuse (they combine with it by AND); only a change to these four rules can.
+- **Tested at**:
+  [`0584_membership_rows_need_the_authenticator_code.test.sql`](../../supabase/tests/0584_membership_rows_need_the_authenticator_code.test.sql)
+  (the rule set pinned by md5, every cell for each kind of session compared
+  with the table without the four rules, the helpers, a sweep of every table
+  readable by authenticated, the paths of a session that owes its code,
+  mutation controls, the preflight, lock prelude and post-check replayed from
+  the recorded statements); lock footprint in
+  `scripts/db-concurrency/0584_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
