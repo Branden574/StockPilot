@@ -1,0 +1,184 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-invited-sign-up-code (2026-12-14): the web release
+ * `joining-from-an-invitation-confirms-an-emailed-code-2026-12` covers one web change, #1164
+ * (c3ce6395d, "Invite sign-up confirms a code sent to the invited address"), live on 2026-12-14 UTC
+ * (its production deployment went live 06:38Z), so its publishedAt is the whole minute after that,
+ * 2026-12-14T06:39:00Z, and the Liquid Glass placeholder takes the same minute.
+ * Every number and every quoted sentence is read from the code that holds it.
+ */
+const ID = 'joining-from-an-invitation-confirms-an-emailed-code-2026-12';
+const ENTRY = 'invite-sign-up-confirms-a-code-sent-to-the-invited-address';
+const PREVIOUS = 'invitation-limits-photo-identification-limit-and-public-link-access-2026-12';
+const rel = () => RELEASES.find((r) => r.id === ID)!;
+const entry = () => rel().entries.find((e) => e.id === ENTRY)!;
+const web = (path: string) => readFileSync(resolve(__dirname, `../../${path}`), 'utf8');
+const texts = () => [
+  rel().title,
+  rel().summary,
+  ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
+];
+
+describe('the web release of docs/whats-new-invited-sign-up-code: where it sits', () => {
+  it('is held once, at revision 1, published directly below the Liquid Glass draft and above the previous web release, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]!.id).toBe(ID);
+    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(rel().status).toBe('published');
+    expect(rel().revision).toBe(1);
+    expect(rel().publishedAt).toBe('2026-12-14T06:39:00Z');
+    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+  });
+
+  it('is offered to a member who can invite as the newest unread notice and is in the key /api/version serves', () => {
+    const admin: ReleaseViewer = { role: 'admin', permissions: ['members:invite'], enabledModules: [] };
+    expect(visibleReleases(RELEASES, admin).map((r) => r.id)).toContain(ID);
+    const list = buildReleaseList(RELEASES, admin, [], null);
+    expect(list.releases[0]!.id).toBe(ID);
+    expect(list.latestUnread?.id).toBe(ID);
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
+  });
+
+  it('has the one entry, with no link, told to members who hold Invite members', () => {
+    expect(rel().entries.map((e) => e.id)).toEqual([ENTRY]);
+    expect(entry().link).toBeUndefined();
+    expect(entry().audience).toEqual({ anyPermission: ['members:invite'] });
+    expect(readFileSync(resolve(__dirname, '../../../../../packages/core/src/constants/permissions.ts'), 'utf8')).toContain(
+      "label: 'Invite members'",
+    );
+  });
+
+  it('names no real person or place, and never says book, an emoji, or what was possible before', () => {
+    const all = texts().join('\n');
+    expect(all).not.toMatch(/\bbook\b/i);
+    expect(all).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+    expect(all).not.toMatch(
+      /\b(previously|used to|before this|no longer|bypass|vulnerab|gap|misuse|abuse|anyone with the link|anyone could)\b/i,
+    );
+  });
+});
+
+describe('the web release of docs/whats-new-invited-sign-up-code: the page and the email, read from the code', () => {
+  const form = () => web('app/invite/[token]/signup-form.tsx');
+
+  it('the first step takes the name and password and its button is Accept & create account', () => {
+    expect(form()).toContain("'Accept & create account'");
+    expect(form()).toContain('Choose a password');
+    expect(form()).toContain('Full name');
+    expect(entry().whatChanged).toContain('Accept & create account');
+  });
+
+  it('the second step is the page\'s own sentence, its field label and its three buttons', () => {
+    const src = form();
+    expect(src).toContain('We emailed a 6-digit code to');
+    expect(src).toContain('. Enter it below. It works');
+    expect(src).toContain('for 10 minutes.');
+    expect(src).toContain('<Label htmlFor="invite-code">6-digit code</Label>');
+    expect(src).toContain('Send a new code');
+    expect(src).toContain('            Back\n');
+    expect(src).toContain("'Create account'");
+    const t = entry().whatChanged;
+    expect(t).toContain('reads "We emailed a 6-digit code to" and the address, then "Enter it below. It works for 10 minutes."');
+    expect(t).toContain('6-digit code');
+    expect(t).toContain('Send a new code');
+    expect(t).toContain('Back');
+    expect(t).toContain('Create account');
+  });
+
+  it('the code works ten minutes, the same number in the signing code and the page', () => {
+    expect(web('lib/auth/invite-signup-code.ts')).toContain('export const INVITE_SIGNUP_CODE_TTL_S = 10 * 60;');
+    expect(web('server/lib/invite-signup-credential.ts')).toContain('codeExpiry: `${INVITE_SIGNUP_CODE_TTL_S / 60} minutes`,');
+  });
+
+  it('the email subject is the registry\'s', () => {
+    expect(web('lib/email/es/registry.ts')).toContain("subject: () => 'Your StockPilot sign-up code',");
+    expect(web('lib/email/es/registry.ts')).toContain("from: 'StockPilot Security <security@stockpilotusa.com>',");
+    expect(entry().whatChanged).toContain('"Your StockPilot sign-up code"');
+  });
+
+  it('the account is made only after the code is entered: the action checks the code before it creates the account', () => {
+    const src = web('server/actions/team.ts');
+    const at = src.indexOf('export async function acceptInviteWithSignupAction');
+    const body = src.slice(at);
+    expect(body.indexOf('await confirmInviteSignupCode({')).toBeGreaterThan(0);
+    expect(body.indexOf('await confirmInviteSignupCode({')).toBeLessThan(body.indexOf('createUser('));
+    expect(entry().whatChanged).toContain('The account is made after the code is entered.');
+  });
+});
+
+describe('the web release of docs/whats-new-invited-sign-up-code: what a person reads, read from the code', () => {
+  const copy = () => web('app/invite/[token]/invite-copy.ts');
+  const actions = () => web('server/actions/team.ts');
+
+  it('quotes the four sentences exactly as the copy file has them', () => {
+    const src = copy();
+    expect(src).toContain("'That code is not valid. Check the email we sent you and try again.'");
+    expect(src).toContain("'That code has expired. Send a new code and try again.'");
+    expect(src).toContain("'Too many attempts. Try again later.'");
+    expect(src).toContain("'We could not send the code. Try again in a few minutes.'");
+    const t = entry().howItAffectsYou;
+    expect(t).toContain('"That code is not valid. Check the email we sent you and try again."');
+    expect(t).toContain('"That code has expired. Send a new code and try again."');
+    expect(t).toContain('"Too many attempts. Try again later."');
+    expect(t).toContain('"We could not send the code. Try again in a few minutes."');
+  });
+
+  it('each sentence answers the case the entry says: invalid, expired, limit, not sent', () => {
+    const src = actions();
+    expect(src).toContain("if (confirmed.kind === 'rate_limited') return err('rate_limited', INVITE_CODE_LIMIT_COPY);");
+    expect(src).toContain("confirmed.kind === 'expired' ? INVITE_CODE_EXPIRED_COPY : INVITE_CODE_INVALID_COPY,");
+    expect(src).toContain("? err('rate_limited', INVITE_CODE_LIMIT_COPY)");
+    expect(src).toContain(": err('internal_error', INVITE_CODE_SEND_FAILED_COPY);");
+    // The page shows the three code answers under the code field.
+    expect(web('app/invite/[token]/signup-form.tsx')).toContain('INVITE_CODE_LIMIT_COPY,');
+    expect(web('app/invite/[token]/signup-form.tsx')).toContain('setCodeError(res.error.message);');
+  });
+
+  it('the limits are 5 an hour for one invitation and 10 a day for one invited address, for sending and for entering a code', () => {
+    const src = web('server/lib/invite-signup-credential.ts');
+    expect(src).toContain('export const INVITE_SIGNUP_CODE_PER_INVITE_LIMIT = 5;');
+    expect(src).toContain('export const INVITE_SIGNUP_CODE_PER_INVITE_WINDOW_MS = 60 * 60_000;');
+    expect(src).toContain('export const INVITE_SIGNUP_CODE_PER_ADDRESS_LIMIT = 10;');
+    expect(src).toContain('export const INVITE_SIGNUP_CODE_PER_ADDRESS_WINDOW_MS = 24 * 60 * 60_000;');
+    expect(src).toContain('inviteSignupSendInviteKey(invite.id), inviteSignupSendAddressKey(email)');
+    expect(src).toContain('inviteSignupCheckInviteKey(args.inviteId),');
+    expect(src).toContain('inviteSignupCheckAddressKey(args.email),');
+    expect(web('server/security/limiter-events.ts')).toContain("'invite-signup-send:': INVITE_TOKEN_HOLDER,");
+    expect(web('server/security/limiter-events.ts')).toContain("'invite-signup-check:': INVITE_TOKEN_HOLDER,");
+    expect(entry().howItAffectsYou).toContain('5 in an hour for one invitation and 10 in a day for one invited address');
+  });
+});
+
+describe('the web release of docs/whats-new-invited-sign-up-code: what stays the same, read from the code', () => {
+  it('a person who has an account signs in and accepts with the accept button, which asks for no code', () => {
+    const page = web('app/invite/[token]/page.tsx');
+    expect(page).toContain('<AcceptInviteButton token={token} />');
+    expect(page).toContain('<InviteSignupForm token={token} email={invite.email as string} />');
+    expect(page).toContain('{INVITE_SIGN_IN_LINK}');
+    expect(web('app/invite/[token]/accept-button.tsx')).not.toMatch(/code|challenge/i);
+    expect(web('app/invite/[token]/invite-copy.ts')).toContain("export const INVITE_SIGN_IN_PROMPT = 'Already have an account?';");
+    expect(entry().whatToDo).toContain('signs in and accepts as before, with no code step');
+  });
+
+  it('the emailed invitation link and Copy link both open the invite page', () => {
+    expect(web('server/services/team.ts')).toContain('/i/${invite.token as string}');
+    expect(web('components/team/team-manager.tsx')).toContain('<Copy className="h-3.5 w-3.5" /> Copy link');
+    expect(web('app/invite/[token]/page.tsx')).toContain('InviteSignupForm');
+    expect(entry().whatToDo).toContain('Copy link');
+  });
+
+  it('tells an inviter that the invited person must read mail at the invited address', () => {
+    expect(entry().whatToDo).toContain('read mail at the invited address');
+  });
+});

@@ -297,7 +297,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-14T02:38:00Z, directly below this one, above the return links release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-limits-and-public-link-access (2026-12-14; was: '2026-12-14T02:38:00Z'): the web release of invitation limits, photo identification limit and public visibility is
     // published at 2026-12-14T04:19:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
-    publishedAt: '2026-12-14T04:19:00Z',
+    // Moved again by docs/whats-new-invited-sign-up-code (2026-12-14; was: '2026-12-14T04:19:00Z'): the web release of the invitation sign-up code is
+    // published at 2026-12-14T06:39:00Z, directly below this one, above the invitation limits release, so the placeholder is that same minute.
+    publishedAt: '2026-12-14T06:39:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -382,6 +384,40 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-14T06:39:00Z: one web change, #1164 (c3ce6395d, "Invite sign-up confirms a code sent to the invited address"), merged 2026-12-14T06:37:03Z (commit time 2026-12-13T22:37:03-08:00) and live in production at 06:38Z, so publishedAt is the first whole minute after that; the Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from:
+  // - the two steps and their words: app/invite/[token]/signup-form.tsx (the button 'Accept & create account' on the first step; on the second the sentence 'We emailed a 6-digit code to', the address, then '. Enter it below. It works for 10 minutes.', the field label '6-digit code', the buttons 'Send a new code', 'Back' and 'Create account'); the account is made by acceptInviteWithSignupAction in server/actions/team.ts only after confirmInviteSignupCode answers ok.
+  // - the email subject 'Your StockPilot sign-up code': subject in the invite-signup-code definition of lib/email/es/registry.ts; ten minutes: INVITE_SIGNUP_CODE_TTL_S in lib/auth/invite-signup-code.ts.
+  // - the four answers: INVITE_CODE_INVALID_COPY, INVITE_CODE_EXPIRED_COPY, INVITE_CODE_LIMIT_COPY and INVITE_CODE_SEND_FAILED_COPY in app/invite/[token]/invite-copy.ts, chosen in server/actions/team.ts (sendInviteSignupCodeAction and acceptInviteWithSignupAction); the page shows the first three under the code field.
+  // - the limits: INVITE_SIGNUP_CODE_PER_INVITE_LIMIT = 5 an hour and INVITE_SIGNUP_CODE_PER_ADDRESS_LIMIT = 10 a day in server/lib/invite-signup-credential.ts, each for sending a code and for entering one.
+  // - unchanged: a signed-in person sees AcceptInviteButton (app/invite/[token]/page.tsx), which asks for no code; the emailed link is /i/<token> (server/services/team.ts), which opens /invite/<token>, and Copy link is in components/team/team-manager.tsx.
+  // - audience: members:invite (Invite members), the people who send invitations.
+  {
+    id: 'joining-from-an-invitation-confirms-an-emailed-code-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Joining from an invitation confirms a code emailed to the invited address',
+    summary:
+      'A person who opens an invitation link and has no account yet enters a name and password, then a 6-digit code that is emailed to the invited address. The account is made after the code is entered. A person who already has an account signs in and accepts as before, with no code step. The emailed invitation link and Copy link on the Team page open the same page.',
+    publishedAt: '2026-12-14T06:39:00Z',
+    entries: [
+      {
+        id: 'invite-sign-up-confirms-a-code-sent-to-the-invited-address',
+        category: 'improved',
+        area: 'Invitations',
+        title: 'Joining from an invitation confirms a 6-digit code emailed to the invited address',
+        whatChanged:
+          'A person with no account who opens an invitation link enters a name and password and presses Accept & create account. The page then emails a 6-digit code to the invited address, with the subject "Your StockPilot sign-up code", and shows a second step that reads "We emailed a 6-digit code to" and the address, then "Enter it below. It works for 10 minutes." It has the field 6-digit code and the buttons Send a new code, Back and Create account. The account is made after the code is entered.',
+        whyItMatters:
+          'The code goes only to the invited address, so the account belongs to the invited address.',
+        howItAffectsYou:
+          'A code that is missing or not right reads "That code is not valid. Check the email we sent you and try again." A code older than 10 minutes reads "That code has expired. Send a new code and try again." Sending codes and entering codes each stop after 5 in an hour for one invitation and 10 in a day for one invited address, and then you read "Too many attempts. Try again later." If the email cannot be sent you read "We could not send the code. Try again in a few minutes."',
+        whatToDo:
+          'When you invite someone, make sure they can read mail at the invited address to finish joining. A person who already has an account signs in and accepts as before, with no code step, and the emailed invitation link and Copy link in Pending invites open the same page.',
+        audience: { anyPermission: ['members:invite'] },
       },
     ],
   },
