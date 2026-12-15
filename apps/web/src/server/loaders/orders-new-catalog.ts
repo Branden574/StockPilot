@@ -34,6 +34,17 @@ import {
 } from '@/server/services/lib/cache-entry-size';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from '@/server/services/lib/lookup-ceiling';
 import {
+  isPieceOverBudget,
+  isSplitMarker,
+  SPLIT_ENTRY_BUDGET_BYTES,
+  SPLIT_PIECE_OVER_BUDGET,
+  splitCountFor,
+  uuidSlice,
+  type SplitCount,
+  type SplitMarker,
+  type UuidSlice,
+} from '@/server/services/lib/split-cache';
+import {
   ordersCatalogTag,
   ordersCatalogWarehouseTag,
   startEarlyHiddenRead,
@@ -393,75 +404,12 @@ export const loadCatalogThumbMapCached = unstable_cache(
  * thumbmap loader above documents.
  */
 const loadChartersForWarehouseCached = unstable_cache(
-  async (warehouseId: string): Promise<StorefrontCharter[]> => {
+  async (warehouseId: string): Promise<StorefrontCharter[] | SplitMarker> => {
     const supabase = createAdminClient();
-    // Every link, page by page, ordered by charter (the table has no id
-    // column; its key is warehouse + charter). One read with no order and no
-    // range answered an arbitrary 1000 past 1000 links on this warehouse, and
-    // archived charters' links count too (the status filter runs below), so
-    // the rest of the sites were missing here and in the phone's order sites,
-    // which this loader also serves (B47). The charter order only keeps the
-    // pages stable; the sites are returned by name (below). The read stops at
-    // LOOKUP_ROW_CEILING links (the first by charter), reported once per fill:
-    // the cached value is then those links' active sites, by name.
-    type LinkRow = { charter: unknown };
-    let pairs: LinkRow[];
-    try {
-      pairs = await fetchAllRows<LinkRow>(
-        (from, to) =>
-          supabase
-            .from('warehouse_charters')
-            .select('charter:charters!inner (id, name, code, status, address)')
-            .eq('warehouse_id', warehouseId)
-            .order('charter_id', { ascending: true })
-            .range(from, to) as unknown as PromiseLike<{
-            data: LinkRow[] | null;
-            error: { message: string } | null;
-          }>,
-        { cap: LOOKUP_ROW_CEILING },
-      );
-    } catch (err) {
-      // THROW, never []: a failed read cached as "this warehouse services no
-      // sites" would hide every delivery site for 5 minutes. The page shows its
-      // error state instead, and the next request retries. Any failed page
-      // fails the read. fetchAllRows throws a ServiceError whose public message
-      // is generic; the PostgREST cause is internalDetail.
-      const cause =
-        err instanceof ServiceError
-          ? (err.internalDetail ?? err.message)
-          : err instanceof Error
-            ? err.message
-            : String(err);
-      throw new Error(`[orders-new] warehouse charters read failed: ${cause}`);
-    }
-    if (pairs.length >= LOOKUP_ROW_CEILING) {
+    const { sites, lastLinkId, hitCeiling } = await readWarehouseSites(warehouseId, null);
+    if (hitCeiling) {
       reportLookupCeiling('orders_new.delivery_sites', { warehouseId });
     }
-    const sites = pairs.flatMap((p) => {
-      const c = Array.isArray((p as { charter?: unknown }).charter)
-        ? ((p as { charter: unknown[] }).charter[0] as Record<string, unknown>)
-        : ((p as { charter: unknown }).charter as Record<string, unknown> | null);
-      if (!c || (c.status as string) !== 'active') return [];
-      const raw = c.address;
-      // jsonb: could be null, an object, or (defensively) a scalar. Anything
-      // that is not a plain object is treated as "no address".
-      const address =
-        raw !== null && typeof raw === 'object' && !Array.isArray(raw)
-          ? (raw as StorefrontCharter['address'])
-          : null;
-      return [
-        {
-          id: c.id as string,
-          name: c.name as string,
-          code: (c.code as string | null) ?? null,
-          address,
-        },
-      ];
-    });
-    // By name, then id: the returns chooser's rule (readDeliverySites). Nothing
-    // after this sorts: the site picker on Orders > New and the phone's site
-    // sheet list the sites as given, and a charter id is a random uuid.
-    sites.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     // F11-3 tripwire (a miss only: this body runs on a recompute). The key is
     // the warehouse alone, so the organization is read only if a report is due.
     const siteBytes = cacheEntryBytes(sites);
@@ -481,16 +429,162 @@ const loadChartersForWarehouseCached = unstable_cache(
         count: sites.length,
       });
     }
+    // Past the entry budget Next would not store this value (2 MB), and every
+    // visit would read every link again. Answer a marker instead and keep the
+    // sites in pieces (loadChartersForWarehouse). `upTo` carries the ceiling's
+    // cut: the pieces read the same first links by charter id, no more.
+    if (siteBytes > SPLIT_ENTRY_BUDGET_BYTES) {
+      return { cacheSplit: splitCountFor(siteBytes), upTo: hitCeiling ? lastLinkId : null };
+    }
     return sites;
   },
   ['orders-new-v2-charters-v2'],
   { revalidate: 300, tags: ['orders-new-v2-charters'] },
 );
 
+/** One piece of a split sites entry: the links whose charter id is in one slice. */
+const loadChartersPieceCached = unstable_cache(
+  async (
+    warehouseId: string,
+    count: SplitCount,
+    index: number,
+    upTo: string | null,
+  ): Promise<StorefrontCharter[]> => {
+    const { sites } = await readWarehouseSites(warehouseId, { slice: uuidSlice(count, index), upTo });
+    if (cacheEntryBytes(sites) > SPLIT_ENTRY_BUDGET_BYTES) throw new Error(SPLIT_PIECE_OVER_BUDGET);
+    return sites;
+  },
+  ['orders-new-v2-charters-piece-v1'],
+  { revalidate: 300, tags: ['orders-new-v2-charters'] },
+);
+
+/** By name, then id: the returns chooser's rule (readDeliverySites). */
+const bySiteNameThenId = (a: StorefrontCharter, b: StorefrontCharter) =>
+  a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+
+/**
+ * The active sites of a warehouse's links, by name then id. `piece` null reads
+ * every link (up to LOOKUP_ROW_CEILING); a piece reads only the links whose
+ * charter id is in its slice, and none past `upTo` (the last link the whole
+ * read reached, so a piece never reads a link the whole read would not).
+ */
+async function readWarehouseSites(
+  warehouseId: string,
+  piece: { slice: UuidSlice; upTo: string | null } | null,
+): Promise<{ sites: StorefrontCharter[]; lastLinkId: string | null; hitCeiling: boolean }> {
+  const supabase = createAdminClient();
+  // Every link, page by page, ordered by charter (the table has no id
+  // column; its key is warehouse + charter). One read with no order and no
+  // range answered an arbitrary 1000 past 1000 links on this warehouse, and
+  // archived charters' links count too (the status filter runs below), so
+  // the rest of the sites were missing here and in the phone's order sites,
+  // which this loader also serves (B47). The charter order only keeps the
+  // pages stable; the sites are returned by name (below). The read stops at
+  // LOOKUP_ROW_CEILING links (the first by charter), reported once per fill:
+  // the cached value is then those links' active sites, by name.
+  type LinkRow = { charter: unknown };
+  let pairs: LinkRow[];
+  try {
+    pairs = await fetchAllRows<LinkRow>(
+      (from, to) => {
+        let q = supabase
+          .from('warehouse_charters')
+          .select('charter:charters!inner (id, name, code, status, address)')
+          .eq('warehouse_id', warehouseId);
+        if (piece?.slice.gte) q = q.gte('charter_id', piece.slice.gte);
+        if (piece?.slice.lt) q = q.lt('charter_id', piece.slice.lt);
+        if (piece?.upTo) q = q.lte('charter_id', piece.upTo);
+        return q
+          .order('charter_id', { ascending: true })
+          .range(from, to) as unknown as PromiseLike<{
+          data: LinkRow[] | null;
+          error: { message: string } | null;
+        }>;
+      },
+      { cap: LOOKUP_ROW_CEILING },
+    );
+  } catch (err) {
+    // THROW, never []: a failed read cached as "this warehouse services no
+    // sites" would hide every delivery site for 5 minutes. The page shows its
+    // error state instead, and the next request retries. Any failed page
+    // fails the read. fetchAllRows throws a ServiceError whose public message
+    // is generic; the PostgREST cause is internalDetail.
+    const cause =
+      err instanceof ServiceError
+        ? (err.internalDetail ?? err.message)
+        : err instanceof Error
+          ? err.message
+          : String(err);
+    throw new Error(`[orders-new] warehouse charters read failed: ${cause}`);
+  }
+  const charterOf = (p: LinkRow) =>
+    Array.isArray((p as { charter?: unknown }).charter)
+      ? ((p as { charter: unknown[] }).charter[0] as Record<string, unknown>)
+      : ((p as { charter: unknown }).charter as Record<string, unknown> | null);
+  const hitCeiling = pairs.length >= LOOKUP_ROW_CEILING;
+  const lastLinkId =
+    pairs.length > 0 ? ((charterOf(pairs[pairs.length - 1]!)?.id as string | undefined) ?? null) : null;
+  const sites = pairs.flatMap((p) => {
+    const c = charterOf(p);
+    if (!c || (c.status as string) !== 'active') return [];
+    const raw = c.address;
+    // jsonb: could be null, an object, or (defensively) a scalar. Anything
+    // that is not a plain object is treated as "no address".
+    const address =
+      raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+        ? (raw as StorefrontCharter['address'])
+        : null;
+    return [
+      {
+        id: c.id as string,
+        name: c.name as string,
+        code: (c.code as string | null) ?? null,
+        address,
+      },
+    ];
+  });
+  // By name, then id: the returns chooser's rule (readDeliverySites). Nothing
+  // after this sorts: the site picker on Orders > New and the phone's site
+  // sheet list the sites as given, and a charter id is a random uuid.
+  sites.sort(bySiteNameThenId);
+  return { sites, lastLinkId, hitCeiling };
+}
+
 export async function loadChartersForWarehouse(
   warehouseId: string,
 ): Promise<StorefrontCharter[]> {
-  return loadChartersForWarehouseCached(warehouseId);
+  const entry = await loadChartersForWarehouseCached(warehouseId);
+  if (!isSplitMarker(entry)) return entry;
+  // Stored in pieces (see the entry above): every piece, in parallel, joined
+  // by the same order the whole read sorts by. A piece that fails fails the
+  // read (the page shows its error state); one that is missing is read alone.
+  const count = entry.cacheSplit;
+  const upTo = entry.upTo ?? null;
+  try {
+    const pieces = await Promise.all(
+      Array.from({ length: count }, (_, index) =>
+        loadChartersPieceCached(warehouseId, count, index, upTo),
+      ),
+    );
+    return pieces.flat().sort(bySiteNameThenId);
+  } catch (err) {
+    if (!isPieceOverBudget(err)) throw err;
+    // A slice holds far more than its share: read every link for this visit,
+    // uncached (the state before pieces), and say so once an hour.
+    const { sites } = await readWarehouseSites(warehouseId, null);
+    console.warn(
+      `[orders-new] delivery sites for warehouse ${warehouseId}: a piece is over the entry budget, reading the sites whole for this visit; Next does not cache an entry over 2 MB`,
+    );
+    void tripCacheEntrySize({
+      entry: 'orders_new_delivery_sites_piece',
+      tag: 'cache_entry_split.orders_new_delivery_sites_piece',
+      bytes: cacheEntryBytes(sites),
+      organizationId: null,
+      warehouseId,
+      count: sites.length,
+    });
+    return sites;
+  }
 }
 
 /* ---- who may see which rows: the catalog scope ---------------------- */

@@ -1650,6 +1650,7 @@ describe('loadInventoryDataset (instant-mode full-view rows)', () => {
  * of the four Items list entries measures itself on a recompute and reports a
  * warning past 75 % of the limit: entry name, bytes, organization, warehouse.
  */
+// Re-pinned by perf/large-cached-lists-stay-cacheable (F11-3): the dataset row's padding is 1,000 characters, so the entry stays between 1.5 MB and the 1.8 MB split budget.
 describe('Items list cache entries: the 2 MB tripwire', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1674,7 +1675,7 @@ describe('Items list cache entries: the 2 MB tripwire', () => {
       ...baseItem,
       id: `i${i}`,
       sku: `SKU-${i}`,
-      name: `${'n'.repeat(1250)}${i}`,
+      name: `${'n'.repeat(1000)}${i}`,
     }));
     const admin = {
       from: vi.fn((table: string) =>

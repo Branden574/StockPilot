@@ -57,8 +57,9 @@ const PINS: Record<string, string> = {
   // hashes this callback's text, so the edit rotates the key; all of #443
   // ships in one deploy, so it still rotates only once. Shape and key parts
   // unchanged.
+  // Re-pinned by perf/large-cached-lists-stay-cacheable (F11-3): the read moved into readWarehouseSites and a sites list past the entry budget answers a marker, its pieces stored under the same tag and time to live; value, key parts and tag are unchanged for a list under the budget.
   loadChartersForWarehouseCached:
-    'cf5879eb03ec42f1e8085db0ad6e6a3f553319300c251cc7e3b993f2359fc99b',
+    '7a5bfce14385d6a5ce629a852936a6a4d10a76236cc5c74a332424bb4d1adb6a',
 };
 
 function initializerHashes(): Record<string, string> {
