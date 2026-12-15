@@ -32,9 +32,7 @@ import {
 } from '@/server/services/lib/cache-entry-size';
 import { fetchAllRows } from '@/server/services/lib/paginate';
 import {
-  isPartialPhotoSign,
   oldestSignedAt,
-  PartialPhotoSign,
   signatureHasTimeLeft,
 } from '@/server/services/lib/photo-signature-age';
 import {
@@ -187,13 +185,6 @@ async function buildPhoneThumbMap(
   }
 
   const map: PhoneThumbMap = { signedAt: signedAt.toISOString(), photos };
-  // PARTLY SIGNED (F11-2): a whole map leaves its few failed items out (up to
-  // the 10 % rule above); a PIECE that signed partly is not stored for its 4
-  // hours as if it were complete. It throws with what it has, the reader serves
-  // that for this request, and the next request builds the piece again.
-  if (slice !== null && failed > 0) {
-    throw new PartialPhotoSign<PhoneThumbMap>(map, failed, toSign.length);
-  }
   return map;
 }
 
@@ -205,10 +196,13 @@ async function buildPhoneThumbMap(
  * orders-phone-catalog.test.ts fails on every edit to the builder, so the
  * question is asked in the commit that changes it.
  *
- * F11-2 kept it: an entry made before the split is a whole map in the same
- * shape, and is still read as one.
+ * F11-2 moved it to v2: the value under this key may now be a split marker
+ * ({ cacheSplit }) with no photos in it, and a build from before the split
+ * (a rollback, or an older deployment answering during the skew window) would
+ * read that marker as a map. A new key keeps the two builds on separate
+ * entries.
  */
-export const PHONE_THUMB_MAP_KEY = 'orders-phone-thumbmap-v1';
+export const PHONE_THUMB_MAP_KEY = 'orders-phone-thumbmap-v2';
 
 /** The pieces' own key (same rule: stated, one key in every chunk and build). */
 export const PHONE_THUMB_MAP_PIECE_KEY = 'orders-phone-thumbmap-piece-v1';
@@ -308,17 +302,7 @@ export async function loadPhoneThumbMapCached(
   try {
     const pieces = await Promise.all(
       Array.from({ length: entry.cacheSplit }, (_, index) =>
-        loadPhoneThumbMapPieceCached(organizationId, warehouseId, entry.cacheSplit, index).catch(
-          (err: unknown) => {
-            if (!isPartialPhotoSign<PhoneThumbMap>(err)) throw err;
-            if (claimHourlyLogSlot(`log:orders_phone_thumbmap_partial:${warehouseId}:${index}`)) {
-              console.warn(
-                `[orders-phone] photo map for warehouse ${warehouseId}: piece ${index} of ${entry.cacheSplit} signed ${err.attempted - err.failed} of ${err.attempted} photos; serving it for this request, not storing it`,
-              );
-            }
-            return err.value;
-          },
-        ),
+        loadPhoneThumbMapPieceCached(organizationId, warehouseId, entry.cacheSplit, index),
       ),
     );
     if (!pieces.every((p) => signatureHasTimeLeft(p.signedAt, ORDER_PHOTO_URL_TTL_SECONDS))) {

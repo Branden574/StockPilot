@@ -34,25 +34,3 @@ export function oldestSignedAt(times: readonly string[]): string {
   for (const t of times) if (Date.parse(t) < Date.parse(oldest)) oldest = t;
   return oldest;
 }
-
-/**
- * F11-2: thrown by a PIECE's builder when some of its photos were signed and
- * some came back without an address (0 < failed, and not over the 10 % rule).
- * Throwing keeps unstable_cache from storing the piece for its 4 hour life as
- * if it were complete; the reader serves `value` for this visit and the next
- * visit builds the piece again. No retry inside a visit.
- */
-export class PartialPhotoSign<T> extends Error {
-  constructor(
-    readonly value: T,
-    readonly failed: number,
-    readonly attempted: number,
-  ) {
-    super(`photo map piece signed partly (${failed} of ${attempted} addresses missing), not storing it`);
-    this.name = 'PartialPhotoSign';
-  }
-}
-
-export function isPartialPhotoSign<T = unknown>(err: unknown): err is PartialPhotoSign<T> {
-  return err instanceof PartialPhotoSign;
-}

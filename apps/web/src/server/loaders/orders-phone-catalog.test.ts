@@ -27,7 +27,7 @@ import {
 
 // unstable_cache ran once, when the module loaded (before any clearAllMocks).
 const CACHE_CALL = unstableCacheMock.mock.calls.find(([, keys]) =>
-  JSON.stringify(keys).includes('orders-phone-thumbmap-v1'),
+  JSON.stringify(keys).includes('orders-phone-thumbmap-v2'),
 );
 
 /**
@@ -113,10 +113,10 @@ beforeEach(() => {
 });
 
 describe('loadPhoneThumbMapCached', () => {
-  it('is its own cache: key orders-phone-thumbmap-v1, tag orders-phone-thumbmap, 4 hours', () => {
+  it('is its own cache: key orders-phone-thumbmap-v2, tag orders-phone-thumbmap, 4 hours', () => {
     const call = CACHE_CALL;
     expect(call).toBeDefined();
-    expect(call![1]).toEqual(['orders-phone-thumbmap-v1']);
+    expect(call![1]).toEqual(['orders-phone-thumbmap-v2']);
     expect(call![2]).toEqual({ revalidate: 4 * 60 * 60, tags: ['orders-phone-thumbmap'] });
   });
 
@@ -295,7 +295,7 @@ describe('orders-phone-catalog.ts source', () => {
   it('the cache key is stated, so every chunk and every build shares one entry', () => {
     // unstable_cache keys on cb.toString(); the callback states its own text.
     expect(String(CACHE_CALL![0])).toBe(PHONE_THUMB_MAP_KEY);
-    expect(PHONE_THUMB_MAP_KEY).toBe('orders-phone-thumbmap-v1');
+    expect(PHONE_THUMB_MAP_KEY).toBe('orders-phone-thumbmap-v2');
   });
 
   it('the builder and the key are pinned: an edit asks, in the same commit, whether to bump the key', () => {
@@ -323,4 +323,4 @@ describe('orders-phone-catalog.ts source', () => {
 // reporter past 75 % of Next's 2 MB entry limit. The map's answer is unchanged
 // and the key stays orders-phone-thumbmap-v1 (it is a stated constant, so this
 // edit rotates nothing).
-const PHONE_THUMB_MAP_PIN = '2db92495604c40682c72a0f0ab1c6b2100120dc805d74d309375123a8f040eca';
+const PHONE_THUMB_MAP_PIN = '8e3924cf74d5d41a6e02a0043ae3f5bccefba5d64e4c0bb83905bf1913bf4667';

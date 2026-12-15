@@ -186,8 +186,13 @@ describe('the pieces and the whole read give the same map', () => {
 
 describe('the keys', () => {
   it('the whole entry keeps its stated key part; the pieces have their own', () => {
-    expect(PHONE_THUMB_MAP_KEY).toBe('orders-phone-thumbmap-v1');
+    expect(PHONE_THUMB_MAP_KEY).toBe('orders-phone-thumbmap-v2');
     expect(PHONE_THUMB_MAP_PIECE_KEY).toBe('orders-phone-thumbmap-piece-v1');
+  });
+
+  it('neither key text is the one a build from before the split reads (its entry may now hold a marker)', () => {
+    expect(PHONE_THUMB_MAP_KEY).not.toBe('orders-phone-thumbmap-v1');
+    expect(PHONE_THUMB_MAP_PIECE_KEY).not.toBe('orders-phone-thumbmap-v1');
   });
 });
 
@@ -353,10 +358,14 @@ describe('signing that fails for some photos of a warehouse: what is stored', ()
   it('(2) a whole map in which a few paths come back without an address (under 10 %) is stored for its full life, as before', async () => {
     const made = madeUpPhotoRows({ organizationId: ORG, warehouseId: WH, count: 200 });
     seed(made.rows);
+    const clean = (await loadPhoneThumbMapCached(ORG, WH)).photos;
+    cache.store.clear();
     const failing = made.photographed.slice(0, 5);
     storage.setFailWhen((p) => failing.some((id) => p.includes(`/${id}/`)));
-    const first = await loadPhoneThumbMapCached(ORG, WH);
-    for (const id of failing) expect(first.photos[id]).toBe(undefined);
+    const firstRead = await loadPhoneThumbMapCached(ORG, WH);
+    const first = firstRead.photos;
+    expect(first).toEqual(Object.fromEntries(Object.entries(clean).filter(([id]) => !failing.includes(id))));
+    for (const id of failing) expect(first[id]).toBe(undefined);
     expect(entries()).toHaveLength(1);
     const signs = storage.calls.length;
     storage.setFailWhen(null);
@@ -365,36 +374,32 @@ describe('signing that fails for some photos of a warehouse: what is stored', ()
     expect(cache.store.get(entries()[0]!)!.expiresAt - cache.clock.now).toBe(4 * 60 * 60 * 1000);
   });
 
-  it('(2) a PIECE in which a few paths come back without an address is not stored; the visit is served; the next visit builds only that piece again; once signing recovers the piece is stored', async () => {
+  it('(2) a PIECE in which a few paths come back without an address is stored for its full life with those items short, and the joined answer is the clean read of the same rows less those items', async () => {
     const made = madeUpPhotoRows({ organizationId: ORG, warehouseId: WH, count: 4000 });
     seed(made.rows);
-    // Two ids (well under 10 % of anything) whose signing fails, both in the first slice (first digit 0).
+    // The clean read of the same rows: every piece signs.
+    const clean = (await loadPhoneThumbMapCached(ORG, WH)).photos;
+    expect(Object.keys(clean).length).toBe(made.photographed.length);
+    cache.store.clear();
+    // Two ids (well under 10 % of anything) whose signing comes back without an address, in the first slice.
     const failing = made.photographed.filter((id) => id.startsWith('0')).slice(0, 2);
     storage.setFailWhen((p) => failing.some((id) => p.includes(`/${id}/`)));
-    const first = await loadPhoneThumbMapCached(ORG, WH);
-    const stored = pieceKeys().length;
-    expect(stored).toBeLessThan(4);
-    // The visit is served with every address that signed.
-    expect(Object.keys(first.photos).length).toBe(made.photographed.length - failing.length);
-    for (const id of failing) expect(first.photos[id]).toBe(undefined);
-    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('serving it for this'));
-
-    // Next visit: only the piece(s) that were partial are built again.
+    const first = (await loadPhoneThumbMapCached(ORG, WH)).photos;
+    // Every piece is stored for the full life; the answer is the clean one less the two items.
+    expect(pieceKeys().length).toBeGreaterThan(1);
+    for (const key of entries()) expect(cache.store.get(key)!.expiresAt - cache.clock.now).toBe(4 * 60 * 60 * 1000);
+    for (const id of failing) expect(first[id] === undefined).toBe(true);
+    const rest = Object.fromEntries(Object.entries(clean).filter(([id]) => !failing.includes(id)));
+    expect(first).toEqual(rest);
+    // Stored as kept: the next read signs and reads nothing, and says the same.
     const reads = imageReads();
-    const signsBefore = storage.signedPaths().length;
-    await loadPhoneThumbMapCached(ORG, WH);
-    expect(imageReads()).toBeGreaterThan(reads);
-    expect(storage.signedPaths().length - signsBefore).toBeLessThan(made.photographed.length * 0.6);
-    expect(pieceKeys().length).toBe(stored);
-
-    // Signing recovers: the full map, every piece stored, then nothing is read.
+    const signs = storage.calls.length;
     storage.setFailWhen(null);
-    const full = await loadPhoneThumbMapCached(ORG, WH);
-    expect(Object.keys(full.photos).length).toBe(made.photographed.length);
-    expect(pieceKeys().length).toBeGreaterThan(stored);
-    const reads2 = imageReads();
-    await loadPhoneThumbMapCached(ORG, WH);
-    expect(imageReads()).toBe(reads2);
+    const second = (await loadPhoneThumbMapCached(ORG, WH)).photos;
+    expect(imageReads()).toBe(reads);
+    expect(storage.calls.length).toBe(signs);
+    expect(second).toEqual(first);
+    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('serving it for this'));
   });
 
   it('(3) everything signs: the whole map and every piece are stored for 4 hours', async () => {

@@ -53,8 +53,6 @@ import {
 } from '@/server/services/lib/order-catalog-hidden';
 import { fetchAllRows, PAGE_SIZE } from '@/server/services/lib/paginate';
 import {
-  isPartialPhotoSign,
-  PartialPhotoSign,
   signatureHasTimeLeft,
 } from '@/server/services/lib/photo-signature-age';
 import { SIGN_PATHS_PER_CALL } from '@/server/services/lib/storage-sign-limiter';
@@ -382,14 +380,6 @@ async function buildCatalogThumbMap(
     );
   }
 
-  // PARTLY SIGNED (F11-2). A whole map keeps its few failed items as they were
-  // (blur only, up to the 10 % rule above). A PIECE that signed partly is not
-  // stored for its 4 hours as if it were complete: it throws with what it has,
-  // the reader serves that for this visit, and the next visit builds the piece
-  // again (no retry inside a visit).
-  if (slice !== null && failedSigns > 0) {
-    throw new PartialPhotoSign<ThumbMapValue>({ signedAt, media }, failedSigns, attemptedSigns);
-  }
   return { signedAt, media };
 }
 
@@ -448,17 +438,7 @@ export async function loadCatalogThumbMapCached(
   try {
     const pieces = await Promise.all(
       Array.from({ length: entry.cacheSplit }, (_, index) =>
-        loadCatalogThumbMapPieceCached(organizationId, warehouseId, entry.cacheSplit, index).catch(
-          (err: unknown) => {
-            if (!isPartialPhotoSign<ThumbMapValue>(err)) throw err;
-            if (claimHourlyLogSlot(`log:orders_new_thumbmap_partial:${warehouseId}:${index}`)) {
-              console.warn(
-                `[orders-new] thumb map for warehouse ${warehouseId}: piece ${index} of ${entry.cacheSplit} signed ${err.attempted - err.failed} of ${err.attempted} photos; serving it for this visit, not storing it`,
-              );
-            }
-            return err.value;
-          },
-        ),
+        loadCatalogThumbMapPieceCached(organizationId, warehouseId, entry.cacheSplit, index),
       ),
     );
     // One piece with under a day left: the whole answer is built again, so no
