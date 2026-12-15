@@ -41,8 +41,6 @@ import {
   reportSignFailures,
   SIGNED_URL_TTL_SEC,
   signedPrimaryImages,
-  storageFailureCause,
-  tallyAdd,
 } from './lib/item-image-signing';
 import { withStorageSignSlot } from './lib/storage-sign-limiter';
 
@@ -280,10 +278,7 @@ const signItemImageMaster = unstable_cache(
     const primed = pendingBatchSigns.get(storagePath);
     if (primed) {
       const url = (await primed).get(storagePath);
-      if (url) {
-        tallyAdd('signedByBatch');
-        return url;
-      }
+      if (url) return url;
       // batch didn't cover it (partial failure) → single-sign below
     }
     const admin = createAdminClient();
@@ -293,12 +288,8 @@ const signItemImageMaster = unstable_cache(
       admin.storage.from('item-images').createSignedUrl(storagePath, SIGNED_URL_TTL_SEC),
     );
     if (error || !data?.signedUrl) {
-      throw new Error(
-        `sign master failed: ${error?.message ?? 'no signedUrl'}` +
-          (error ? ` (${storageFailureCause(error)})` : ''),
-      );
+      throw new Error(`sign master failed: ${error?.message ?? 'no signedUrl'}`);
     }
-    tallyAdd('signedSingly');
     return data.signedUrl;
   },
   // v4 (2026-07-06): batch-primed signer (rank 3). The source change would
@@ -324,7 +315,6 @@ async function getCachedItemImageSignedUrl(
     console.warn(
       `[item-image] master sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
     );
-    tallyAdd('failed');
     onFailure?.(err);
     return null;
   }
@@ -462,8 +452,6 @@ export class ItemImagesService {
     //      parallel with layer 2, instead of a per-path storage-call storm.
     const map = new Map<string, string>();
     const unmemoized: string[] = [];
-    tallyAdd('calls');
-    tallyAdd('asked', new Set(paths.filter(isSignableItemImagePath)).size);
     for (const path of paths) {
       const memo = memoGet(path);
       if (memo) map.set(path, memo.url);

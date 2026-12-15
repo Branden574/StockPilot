@@ -1,5 +1,9 @@
 import 'server-only';
 
+import { storageFailureCause } from '@/lib/fetch-failure-cause';
+
+import { tallyAdd } from './sign-tally';
+
 /**
  * A cap on storage signing requests in flight from one server instance.
  *
@@ -62,6 +66,28 @@ function release(): void {
   inFlight -= 1;
 }
 
+/** One line for a failed single signing call: the cause names only, never a
+ *  path, an address or a message. Never changes what the caller gets. */
+function noteSingleFailure(error: unknown): void {
+  try {
+    tallyAdd('singleFailed');
+    console.warn(`[item-image] sign call failed: ${storageFailureCause(error)}`);
+  } catch {
+    // a log line must never change the answer
+  }
+}
+
+/** A storage client answers a failure as `{ error }` rather than rejecting. */
+function noteSingleResult(result: unknown): void {
+  try {
+    const error =
+      result !== null && typeof result === 'object' ? (result as { error?: unknown }).error : null;
+    if (error) noteSingleFailure(error);
+  } catch {
+    // a property that throws on read is not a failure to name
+  }
+}
+
 /**
  * Run `fn` once a slot is free. The slot is released when `fn` settles,
  * whether it resolves or rejects, and its result or error passes through; or
@@ -69,7 +95,14 @@ function release(): void {
  * StorageSignTimeoutError. Never hold a slot while waiting for another one
  * (no nested calls).
  */
-export async function withStorageSignSlot<T>(fn: () => Promise<T>): Promise<T> {
+export async function withStorageSignSlot<T>(
+  fn: () => Promise<T>,
+  options?: { batch?: boolean },
+): Promise<T> {
+  // A batch caller counts its own calls and says so; every other slot is a
+  // single signing call, counted here and, when it fails, named in one line.
+  const single = !options?.batch;
+  if (single) tallyAdd('singleCalls');
   if (inFlight < STORAGE_SIGN_CONCURRENCY) {
     inFlight += 1;
   } else {
@@ -85,7 +118,12 @@ export async function withStorageSignSlot<T>(fn: () => Promise<T>): Promise<T> {
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new StorageSignTimeoutError()), STORAGE_SIGN_TIMEOUT_MS);
     });
-    return await Promise.race([work, deadline]);
+    const result = await Promise.race([work, deadline]);
+    if (single) noteSingleResult(result);
+    return result;
+  } catch (err) {
+    if (single) noteSingleFailure(err);
+    throw err;
   } finally {
     clearTimeout(timer);
     release();

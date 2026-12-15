@@ -45,3 +45,23 @@ export function describeFetchFailure(err: unknown): string {
     `cause.name=${field(cause, 'name')} cause.syscall=${field(cause, 'syscall')}`
   );
 }
+
+/**
+ * The cause of a failed storage call as short names. supabase-js hands a
+ * failed fetch back as a storage error that carries the thrown error in
+ * `originalError`; that is what is described when present, else the value
+ * itself. Never reads a message.
+ */
+export function storageFailureCause(error: unknown): string {
+  let original: unknown = error;
+  try {
+    const inner =
+      error !== null && typeof error === 'object'
+        ? (error as { originalError?: unknown }).originalError
+        : undefined;
+    if (inner !== null && typeof inner === 'object') original = inner;
+  } catch {
+    // keep the error itself
+  }
+  return describeFetchFailure(original);
+}

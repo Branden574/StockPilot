@@ -35,12 +35,8 @@ import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 import type { ServiceContext } from '../context';
 import { ItemImagesService } from '../item-images';
 
-import {
-  batchSignPaths,
-  newSignTally,
-  runWithSignTally,
-  signedUrlsWithoutDataCache,
-} from './item-image-signing';
+import { batchSignPaths, signedUrlsWithoutDataCache } from './item-image-signing';
+import { newSignTally, runWithSignTally } from './sign-tally';
 
 const ORG = '0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f';
 const SECRET = 'SECRET-TOKEN-123';
@@ -169,7 +165,7 @@ describe('the single signing failure line', () => {
     );
   }
 
-  it('carries the cause names after the existing text', async () => {
+  it('names the cause in its own line and leaves the existing line as it was', async () => {
     const p = path('1', 1);
     createSignedUrlsMock.mockResolvedValue({ data: null, error: { message: 'plain' } });
     createSignedUrlMock.mockResolvedValue({
@@ -178,14 +174,12 @@ describe('the single signing failure line', () => {
     });
     const out = await service().signedUrls([p]);
     expect(out.size).toBe(0);
-    const single = lines().filter((l) => l.includes('master sign failed'));
-    expect(single).toHaveLength(1);
-    expect(single[0]).toContain(`[item-image] master sign failed (${p}): sign master failed: `);
-    expect(single[0]).toContain(
-      '(name=TypeError cause.code=EBUSY cause.name=Error cause.syscall=getaddrinfo)',
-    );
-    expect(single[0]).not.toContain(SECRET);
-    expect(single[0]).not.toContain('files.example.test');
+    expect(lines().filter((l) => l.includes('master sign failed'))).toEqual([
+      `[item-image] master sign failed (${p}): sign master failed: fetch failed`,
+    ]);
+    expect(lines().filter((l) => l.includes('sign call failed'))).toEqual([
+      '[item-image] sign call failed: name=TypeError cause.code=EBUSY cause.name=Error cause.syscall=getaddrinfo',
+    ]);
   });
 
   it('the answer, the calls and the report are the same with and without a cause', async () => {
@@ -223,7 +217,7 @@ describe('the signing tally', () => {
     );
   }
 
-  it('counts asked, signed by the batch, signed singly and failed within one run', async () => {
+  it('counts batch calls, paths asked and answered, single calls and failed singles', async () => {
     const [p1, p2, p3, p4] = [path('3', 1), path('3', 2), path('3', 3), path('3', 4)] as [
       string,
       string,
@@ -242,22 +236,14 @@ describe('the signing tally', () => {
         : { data: { signedUrl: `https://signed.test/s/${p}` }, error: null },
     );
     const tally = newSignTally();
-    await runWithSignTally(tally, () => service().signedUrls([p1, p2, p3, p4, 'not-a-path']));
-    expect(tally).toEqual({ calls: 1, asked: 4, signedByBatch: 2, signedSingly: 1, failed: 1 });
-  });
-
-  it('a second call for the same paths adds to asked only (answered from this instance)', async () => {
-    const p = path('4', 1);
-    createSignedUrlsMock.mockImplementation(async (chunk: string[]) => ({
-      data: chunk.map((x) => ({ path: x, signedUrl: `https://signed.test/b/${x}`, error: null })),
-      error: null,
-    }));
-    const tally = newSignTally();
-    await runWithSignTally(tally, async () => {
-      await service().signedUrls([p]);
-      await service().signedUrls([p]);
+    await runWithSignTally(tally, () => service().signedUrls([p1, p2, p3, p4]));
+    expect(tally).toEqual({
+      batchCalls: 1,
+      batchAsked: 4,
+      batchAnswered: 2,
+      singleCalls: 2,
+      singleFailed: 1,
     });
-    expect(tally).toEqual({ calls: 2, asked: 2, signedByBatch: 1, signedSingly: 0, failed: 0 });
   });
 
   it('outside a run nothing is counted and nothing throws', async () => {

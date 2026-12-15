@@ -6,7 +6,7 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
-import { newSignTally, runWithSignTally } from '@/server/services/lib/item-image-signing';
+import { newSignTally, runWithSignTally } from '@/server/services/lib/sign-tally';
 import {
   cronAttemptRecorder,
   readCronAttempts,
@@ -113,26 +113,22 @@ function isAuthorized(req: Request): boolean {
 }
 
 /**
- * One line per run for the item photo signer: how many paths it was asked
- * for, how many were answered from cache (this instance's memo or the shared
- * cache), how many the batch signed, how many were signed one by one, how many
- * failed. Counts only. Written only when the signer did work in this run.
- * Refreshes that finish after the response are not in it.
+ * One line per run for storage signing: batch calls with the paths asked
+ * and answered, and the single signing calls (every storage signing slot not
+ * taken by a batch, whichever signer took it) with how many failed. Counts
+ * only. Written only when signing reached storage in this run. Work that
+ * finishes after the response is not in it.
  */
 export async function GET(req: Request) {
   const tally = newSignTally();
   try {
     return await runWithSignTally(tally, () => handlePrewarm(req));
   } finally {
-    if (tally.calls > 0) {
-      const fromCache = Math.max(
-        0,
-        tally.asked - tally.signedByBatch - tally.signedSingly - tally.failed,
-      );
+    if (tally.batchCalls > 0 || tally.singleCalls > 0) {
       console.info(
-        `[prewarm] image signing: calls=${tally.calls} asked=${tally.asked} ` +
-          `from_cache=${fromCache} signed_by_batch=${tally.signedByBatch} ` +
-          `signed_singly=${tally.signedSingly} failed=${tally.failed}`,
+        `[prewarm] image signing: batch_calls=${tally.batchCalls} ` +
+          `batch_asked=${tally.batchAsked} batch_answered=${tally.batchAnswered} ` +
+          `single_calls=${tally.singleCalls} single_failed=${tally.singleFailed}`,
       );
     }
   }

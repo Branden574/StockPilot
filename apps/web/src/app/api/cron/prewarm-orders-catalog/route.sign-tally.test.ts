@@ -4,8 +4,7 @@ import { makeSupabaseStub } from '@/test/supabase-mock';
 
 /**
  * One summary line per run of the warm-up job for the item photo signer:
- * paths asked, answered from cache, signed by the batch, signed singly,
- * failed. Counts only; the answer of the route is not changed by it.
+ * batch calls with paths asked and answered, single calls and failed ones. Counts only; the answer of the route is not changed by it.
  * Made-up ids only.
  */
 
@@ -21,17 +20,17 @@ vi.mock('@/lib/supabase/admin', () => ({
 const { signerWork } = vi.hoisted(() => ({ signerWork: { on: true } }));
 
 vi.mock('@/server/loaders/inventory-list', async () => {
-  const signing = await import('@/server/services/lib/item-image-signing');
+  const signing = await import('@/server/services/lib/sign-tally');
   return {
     prewarmInventoryList: vi.fn(async (organizationId: string) => {
       if (signerWork.on) {
-        // What the signer does inside one prewarm: one call, 10 paths, 6 of
-        // them answered by the memo or the data cache.
-        signing.tallyAdd('calls');
-        signing.tallyAdd('asked', 10);
-        signing.tallyAdd('signedByBatch', 2);
-        signing.tallyAdd('signedSingly', 1);
-        signing.tallyAdd('failed', 1);
+        // What signing does inside one prewarm: 1 batch call asking 10 paths
+        // and getting 9 back, then 2 single calls of which 1 failed.
+        signing.tallyAdd('batchCalls');
+        signing.tallyAdd('batchAsked', 10);
+        signing.tallyAdd('batchAnswered', 9);
+        signing.tallyAdd('singleCalls', 2);
+        signing.tallyAdd('singleFailed');
       }
       return {
         organizationId,
@@ -82,13 +81,11 @@ describe('prewarm run: the item photo signer summary line', () => {
     stubOrgs();
     const res = await GET(request());
     expect(res.status).toBe(200);
-    // Each prewarm does 1 call and asks 10 paths: 2 signed by the batch, 1
-    // singly, 1 failed, so 6 were answered from cache.
     const n = vi.mocked(prewarmInventoryList).mock.calls.length;
     expect(n).toBeGreaterThanOrEqual(2);
     expect(signLines()).toEqual([
-      `[prewarm] image signing: calls=${n} asked=${10 * n} from_cache=${6 * n} ` +
-        `signed_by_batch=${2 * n} signed_singly=${n} failed=${n}`,
+      `[prewarm] image signing: batch_calls=${n} batch_asked=${10 * n} ` +
+        `batch_answered=${9 * n} single_calls=${2 * n} single_failed=${n}`,
     ]);
   });
 
