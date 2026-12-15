@@ -14,6 +14,7 @@ import { fetchAllRows } from '@/server/services/lib/paginate';
 import { ModulesUnavailableError, moduleSetUnreadable } from '@/lib/modules/module-state';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
+import { withEveryPoLine } from './po-lines';
 
 /**
  * Funnels every supabase error in this route through reportError() and
@@ -681,8 +682,14 @@ async function snapshotGET(req: NextRequest) {
 
   const { data: posRead, error: poErr } = unwrap(await posP);
   if (poErr) return dbError(ctx, 'pos', poErr);
+  // The cut flag counts ORDERS (one past the limit was asked for), never lines,
+  // so it is computed before any order's lines are re-read.
   const openPOsCut = (posRead ?? []).length > SNAPSHOT_OPEN_PO_LIMIT;
-  const pos = (posRead ?? []).slice(0, SNAPSHOT_OPEN_PO_LIMIT);
+  const posSent = (posRead ?? []).slice(0, SNAPSHOT_OPEN_PO_LIMIT);
+  // An order of 1,000 lines or more may have come back cut: read it in full.
+  const poLines = await withEveryPoLine(ctx, posSent as unknown as Array<{ id: string; items?: unknown }>);
+  if (poLines.error) return dbError(ctx, 'po_lines', poLines.error);
+  const pos = poLines.pos as unknown as typeof posSent;
 
   const { data: countsRead, error: ccErr } = unwrap(await countsP);
   if (ccErr) return dbError(ctx, 'cycle_counts', ccErr);
