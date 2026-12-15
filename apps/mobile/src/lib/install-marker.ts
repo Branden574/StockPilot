@@ -80,8 +80,6 @@ export type StartCheckOutcome =
 
 export interface StoredSessionProbe {
   present: boolean;
-  /** The stored access token, for ending the session on the server. */
-  accessToken: string | null;
 }
 
 export interface StartCheckDeps {
@@ -90,8 +88,6 @@ export interface StartCheckDeps {
   readSession(): Promise<StoredSessionProbe>;
   /** Removes the stored session locally; never depends on the network. */
   removeSession(): Promise<void>;
-  /** Ends the removed session on the server, best effort, never awaited. */
-  endOnServer(accessToken: string | null): void | Promise<void>;
   writeMarker(): Promise<void>;
   /** The bound on each read and on the removal. */
   timeoutMs: number;
@@ -130,32 +126,18 @@ let checking: Promise<StartCheckOutcome> | null = null;
 /**
  * The rule. Once per JS runtime, never rejects. Reads the record and whether a
  * stored session exists, each bounded; with no record and a session it removes
- * the session locally (then asks the server to end it, unawaited); and only
- * then writes the record. Everything that uses the stored session at start
+ * the session locally; and only then writes the record. Everything that uses the stored session at start
  * waits for the answer (supabase.ts).
  *
- * Anything unclear changes nothing: a refused or unanswered read, or a removal
- * that failed, keeps the session. The record is written after a clear answer
- * and after an unreadable record; it is not written when the session could not
- * be read or removed, so the next start checks again.
+ * Anything unclear changes nothing and writes nothing: a refused or unanswered
+ * read of the record or of the session, or a removal that failed, keeps the
+ * session and leaves the record as it was, so the next start checks again. The
+ * record is written only after a clear answer: absent with no session, or
+ * absent with the session removed. A present record needs no write.
  */
-export function checkInstallationAtStart(
-  deps: StartCheckDeps = defaultStartCheckDeps(),
-): Promise<StartCheckOutcome> {
+export function checkInstallationAtStart(deps: StartCheckDeps): Promise<StartCheckOutcome> {
   if (!checking) checking = runStartCheck(deps);
   return checking;
-}
-
-function defaultStartCheckDeps(): StartCheckDeps {
-  // Never reached by the app: supabase.ts passes the session steps.
-  return {
-    readMarker: readInstallationMarker,
-    readSession: async () => ({ present: false, accessToken: null }),
-    removeSession: async () => undefined,
-    endOnServer: () => undefined,
-    writeMarker: recordInstallation,
-    timeoutMs: START_CHECK_TIMEOUT_MS,
-  };
 }
 
 async function runStartCheck(deps: StartCheckDeps): Promise<StartCheckOutcome> {
@@ -166,10 +148,7 @@ async function runStartCheck(deps: StartCheckDeps): Promise<StartCheckOutcome> {
     ]);
     const state: InstallMarkerState = marker === TIMED_OUT ? 'unreadable' : marker;
     if (state === 'present') return 'kept';
-    if (state === 'unreadable') {
-      afterwards(deps);
-      return 'unreadable';
-    }
+    if (state === 'unreadable') return 'unreadable';
     // The record is absent.
     if (session === TIMED_OUT) return 'unreadable';
     if (!session.present) {
@@ -184,11 +163,6 @@ async function runStartCheck(deps: StartCheckDeps): Promise<StartCheckOutcome> {
       return 'removal-failed';
     }
     console.info('[install-marker] no installation record: the stored session was removed');
-    try {
-      void Promise.resolve(deps.endOnServer(session.accessToken)).catch(() => undefined);
-    } catch {
-      // Best effort: the local removal above already holds.
-    }
     afterwards(deps);
     return 'session-removed';
   } catch (e) {

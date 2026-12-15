@@ -142,43 +142,17 @@ export function setSessionRefusalCheck(check: SessionRefusalCheck | null): void 
  * waits on this storage, and it keeps the session when the network is down.
  */
 const SESSION_KEY_SUFFIXES = ['', '-code-verifier', '-user'];
-const SERVER_END_TIMEOUT_MS = 5000;
 
 const installationCheck = checkInstallationAtStart({
   readMarker: readInstallationMarker,
   readSession: async () => {
     // Rejects when the Keychain cannot be read: the check then changes nothing.
-    const head = await SecureStore.getItemAsync(AUTH_STORAGE_KEY);
-    if (head === null) return { present: false, accessToken: null };
-    let accessToken: string | null = null;
-    try {
-      accessToken = storedSessionTokens(await ExpoSecureStoreAdapter.getItem(AUTH_STORAGE_KEY))?.accessToken ?? null;
-    } catch {
-      accessToken = null;
-    }
-    return { present: true, accessToken };
+    return { present: (await SecureStore.getItemAsync(AUTH_STORAGE_KEY)) !== null };
   },
   // The entries auth-js removes when a session ends, by the same adapter.
   removeSession: async () => {
     for (const suffix of SESSION_KEY_SUFFIXES) {
       await ExpoSecureStoreAdapter.removeItem(`${AUTH_STORAGE_KEY}${suffix}`);
-    }
-  },
-  // Ends that session on the server, the request auth-js sends for a local
-  // sign-out. Never awaited; the answer, or none, changes nothing.
-  endOnServer: async (accessToken) => {
-    if (!accessToken) return;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), SERVER_END_TIMEOUT_MS);
-    try {
-      await fetch(`${AUTH_URL}/logout?scope=local`, {
-        method: 'POST',
-        headers: { apikey: PROJECT_PUBLIC_KEY, Authorization: `Bearer ${accessToken}` },
-        redirect: 'error',
-        signal: ctrl.signal,
-      });
-    } finally {
-      clearTimeout(timer);
     }
   },
   writeMarker: recordInstallation,

@@ -7,11 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * reads the stored session before the check has answered.
  */
 
-const project = vi.hoisted(() => {
-  const address = 'https://project-ref.example.test';
-  process.env.EXPO_PUBLIC_SUPABASE_URL = address;
+vi.hoisted(() => {
+  process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://project-ref.example.test';
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'public-value-for-tests';
-  return { address };
 });
 
 const keychain = vi.hoisted(() => ({
@@ -153,18 +151,16 @@ describe('supabase.ts start check', () => {
     expect(asyncStore.setItem.mock.invocationCallOrder[0]).toBeGreaterThan(lastRemoval);
   });
 
-  it('record absent, session stored: the server is asked to end that session, with its token, after the local removal', async () => {
+  it('record absent, session stored: no request is sent to the server', async () => {
     keychain.values.set(SESSION_KEY, storedSession());
-    await startApp();
-    await vi.waitFor(() => expect(logoutCalls).toHaveLength(1));
-    expect(logoutCalls[0]).toEqual({
-      url: `${project.address}/auth/v1/logout?scope=local`,
-      auth: 'Bearer access-token-1',
-    });
+    const { supabase } = await startApp();
+    await supabase.auth.getSession();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(logoutCalls).toEqual([]);
     expect(keychain.values.has(SESSION_KEY)).toBe(false);
   });
 
-  it('record absent, session stored, no network: the session is removed all the same', async () => {
+  it('record absent, session stored, no network: the session is removed all the same (the removal is local)', async () => {
     keychain.values.set(SESSION_KEY, storedSession());
     vi.stubGlobal(
       'fetch',
@@ -178,7 +174,7 @@ describe('supabase.ts start check', () => {
     expect(keychain.values.has(SESSION_KEY)).toBe(false);
   });
 
-  it('record unreadable, session stored: the session is kept', async () => {
+  it('record unreadable, session stored: the session is kept and the record is not written', async () => {
     keychain.values.set(SESSION_KEY, storedSession());
     asyncStore.getItem.mockRejectedValue(new Error('data protection'));
     const { supabase } = await startApp();
@@ -186,6 +182,8 @@ describe('supabase.ts start check', () => {
     expect(data.session?.user.id).toBe('user-1');
     expect(keychain.values.has(SESSION_KEY)).toBe(true);
     expect(logoutCalls).toEqual([]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asyncStore.setItem).not.toHaveBeenCalled();
   });
 
   it('record read that never answers: the start is released after the bound, the session is kept', async () => {

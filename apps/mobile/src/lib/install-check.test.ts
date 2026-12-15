@@ -18,7 +18,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-type Session = { present: boolean; accessToken: string | null };
+type Session = { present: boolean };
 
 async function runtime() {
   vi.resetModules();
@@ -41,15 +41,12 @@ function fakes(opts: {
       calls.push('readSession');
       if (opts.session === 'reject') throw new Error('keychain locked');
       if (opts.session === 'hang') return new Promise<never>(() => undefined);
-      return opts.session ?? { present: false, accessToken: null };
+      return opts.session ?? { present: false };
     }),
     removeSession: vi.fn(async () => {
       calls.push('removeSession');
       if (opts.removeFails === 'hang') return new Promise<void>(() => undefined);
       if (opts.removeFails) throw new Error('keychain refused');
-    }),
-    endOnServer: vi.fn((_token: string | null) => {
-      calls.push('endOnServer');
     }),
     writeMarker: vi.fn(async () => {
       calls.push('writeMarker');
@@ -63,8 +60,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const SESSION: Session = { present: true, accessToken: 'access-1' };
-const NONE: Session = { present: false, accessToken: null };
+const SESSION: Session = { present: true };
+const NONE: Session = { present: false };
 
 beforeEach(() => {
   storage.getItem.mockReset();
@@ -79,7 +76,6 @@ describe('checkInstallationAtStart: the decision table', () => {
     const { deps } = fakes({ marker: 'present', session: SESSION });
     await expect(m.checkInstallationAtStart(deps)).resolves.toBe('kept');
     expect(deps.removeSession).not.toHaveBeenCalled();
-    expect(deps.endOnServer).not.toHaveBeenCalled();
     expect(deps.writeMarker).not.toHaveBeenCalled();
   });
 
@@ -110,46 +106,31 @@ describe('checkInstallationAtStart: the decision table', () => {
     expect(calls.indexOf('writeMarker')).toBeGreaterThan(calls.indexOf('removeSession'));
   });
 
-  it('record absent, session present: the server is told after the local removal, with the stored access token', async () => {
-    const m = await runtime();
-    const { deps, calls } = fakes({ marker: 'absent', session: SESSION });
-    await m.checkInstallationAtStart(deps);
-    expect(deps.endOnServer).toHaveBeenCalledWith('access-1');
-    expect(calls.indexOf('endOnServer')).toBeGreaterThan(calls.indexOf('removeSession'));
-  });
-
-  it('record absent, session present: a server step that throws changes nothing', async () => {
-    const m = await runtime();
-    const { deps } = fakes({ marker: 'absent', session: SESSION });
-    deps.endOnServer.mockImplementation(() => {
-      throw new Error('offline');
-    });
-    await expect(m.checkInstallationAtStart(deps)).resolves.toBe('session-removed');
-    await vi.waitFor(() => expect(deps.writeMarker).toHaveBeenCalledTimes(1));
-  });
-
-  it('record unreadable, session present: unchanged, never signs anyone out', async () => {
+  it('record unreadable, session present: unchanged, never signs anyone out, nothing written', async () => {
     const m = await runtime();
     const { deps } = fakes({ marker: 'unreadable', session: SESSION });
     await expect(m.checkInstallationAtStart(deps)).resolves.toBe('unreadable');
     expect(deps.removeSession).not.toHaveBeenCalled();
-    expect(deps.endOnServer).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(deps.writeMarker).not.toHaveBeenCalled();
   });
 
-  it('record unreadable, no session: unchanged, and the write is still tried', async () => {
+  it('record unreadable, no session: unchanged, and nothing is written', async () => {
     const m = await runtime();
     const { deps } = fakes({ marker: 'unreadable', session: NONE });
     await expect(m.checkInstallationAtStart(deps)).resolves.toBe('unreadable');
     expect(deps.removeSession).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(deps.writeMarker).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(deps.writeMarker).not.toHaveBeenCalled();
   });
 
-  it('record read that never answers: same as unreadable, bounded, session kept', async () => {
+  it('record read that never answers: same as unreadable, bounded, session kept, nothing written', async () => {
     const m = await runtime();
     const { deps } = fakes({ marker: 'hang', session: SESSION });
     await expect(m.checkInstallationAtStart(deps)).resolves.toBe('unreadable');
     expect(deps.removeSession).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(deps.writeMarker).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(deps.writeMarker).not.toHaveBeenCalled();
   });
 
   it('record absent, session read refused: unchanged and the record is NOT written', async () => {
@@ -174,7 +155,6 @@ describe('checkInstallationAtStart: the decision table', () => {
     const m = await runtime();
     const { deps } = fakes({ marker: 'absent', session: SESSION, removeFails: true });
     await expect(m.checkInstallationAtStart(deps)).resolves.toBe('removal-failed');
-    expect(deps.endOnServer).not.toHaveBeenCalled();
     await new Promise((r) => setTimeout(r, 10));
     expect(deps.writeMarker).not.toHaveBeenCalled();
   });
@@ -244,6 +224,21 @@ describe('checkInstallationAtStart: once per runtime, never rejects, bounded', (
     await m.checkInstallationAtStart(deps);
     expect(console.info).toHaveBeenCalledTimes(1);
     expect(console.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('checkInstallationAtStart: nothing writes the record before the check has answered', () => {
+  it('the write comes after the record read, the session read and the removal', async () => {
+    const m = await runtime();
+    const { deps, calls } = fakes({ marker: 'absent', session: SESSION });
+    await m.checkInstallationAtStart(deps);
+    await vi.waitFor(() => expect(deps.writeMarker).toHaveBeenCalledTimes(1));
+    expect(calls.indexOf('writeMarker')).toBe(calls.length - 1);
+  });
+
+  it('the check needs its steps: no default that could write the record', async () => {
+    const m = await runtime();
+    expect(m.checkInstallationAtStart.length).toBe(1);
   });
 });
 
