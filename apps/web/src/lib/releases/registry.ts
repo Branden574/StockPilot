@@ -323,7 +323,9 @@ export const RELEASES: Release[] = [
     // published at the minute below, directly below this one, above the phone receive lines release, so the placeholder is that same minute.
     // Moved again by whatsnew/assign-delivery-list-2026-12 (2026-12-15; was: '2026-12-15T13:26:00Z'): the assign delivery list release is
     // published at 2026-12-15T17:56:00Z, directly below this one, above the phone order load message release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T17:56:00Z',
+    // Moved again by whatsnew/tracking-page-return-button-2026-12 (2026-12-15; was: '2026-12-15T17:56:00Z'): the tracking page return button release is
+    // published at 2026-12-15T18:33:00Z, directly below this one, above the assign delivery list release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T18:33:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -408,6 +410,42 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T18:33:00Z, the first whole minute after pull request #1230 (squash 589034e856 on main) went live at 2026-12-15T18:32:43Z. The Liquid Glass placeholder above takes the same minute. Web change only.
+  // Where each sentence comes from (apps/web at 589034e856):
+  // - the button and its words: src/components/orders/track-form.tsx lines 337-349: the line "Need to send something back?" and the button "Request a return", in the order summary card (the untitled ExternalCard, line 264) below the status details and above the Items card (line 372); shown when the tracker answers a returnPath.
+  // - a completed order with units handed over shows it with no earlier link: app/api/v1/public/order-requests/[id]/route.ts lines 243-291: status 'completed' (or the legacy 'delivered'), at least one fulfilled unit, the workspace's Returns module on, and a missing link is created there, for the order's own tracking link only (a catalog or shared-link read never gets one). Before (git show 589034e856), the button showed only when a stored link already existed.
+  // - 'orders completed before Returns was turned on, and a few others': the stored link is made when an order completes with Returns on (the route's old comment, 0156), so an order completed earlier had none.
+  // - 'no email is sent': the route comment at line 243-247 (order_return_token_ensure sends no email and claims no marker).
+  // - who sees it: the page is the one opened from the link in the order emails, no account needed; staff screens are not part of the change.
+  // - deliberately NOT mentioned (internal): the link creation itself, the Check again fallback when a link cannot be made, and the legacy delivered status.
+  // - audience: returns:read or returns:manage with the returns module, as the neighbouring Returns entry about return links (return-links-open-for-90-days) has it; the entry is for staff, because requesters may now start returns from older orders.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'tracking-page-return-button-for-older-orders-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'The order tracking page offers Request a return on completed orders that had no return link',
+    summary:
+      'On the order tracking page, a completed order now shows the Request a return button even when no return link had been made for it before.',
+    publishedAt: '2026-12-15T18:33:00Z',
+    entries: [
+      {
+        id: 'tracking-page-shows-request-a-return-on-older-orders',
+        category: 'improved',
+        area: 'Returns',
+        title: 'The tracking page shows Request a return on a completed order that had no return link',
+        whatChanged:
+          'On the order tracking page, the page a requester opens from the link in their order emails, a completed order now shows "Need to send something back?" with the "Request a return" button, under the order\'s status details and above the Items list, even when no return link had been made for it before. This holds when your workspace uses Returns and at least one unit of the order was handed over. Before, the button showed only when a return link already existed, so orders completed before Returns was turned on, and a few others, showed nothing.',
+        whyItMatters:
+          'A requester with an older order can now start a return from the tracking page, without asking your team for a link.',
+        howItAffectsYou:
+          'People who follow an order from its emailed tracking link, including people with no account, see the button. Staff see nothing different on their own screens, and no email is sent.',
+        whatToDo: 'No action needed. You may now receive return requests for older completed orders.',
+        link: { href: '/dashboard/returns', label: 'Open Returns' },
+        audience: { anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] },
       },
     ],
   },
