@@ -107,7 +107,7 @@ function fakeAdmin() {
       h.log.push(`passkey_remove_all:${String(args.p_reason)}`);
       const removed = w.passkeys;
       w.passkeys = 0;
-      w.factors = w.factors.filter((f) => f.friendly_name !== 'passkey-bridge');
+      w.factors = w.factors.filter((f) => !(f.friendly_name ?? '').startsWith('sp-passkey-bridge-'));
       return { data: [{ removed, bridge_factor_id: null }], error: null };
     },
   };
@@ -315,7 +315,7 @@ describe('the recovery', () => {
     w.passkeys = 2;
     w.factors = [
       { id: 'f1', factor_type: 'totp', status: 'verified', friendly_name: 'Phone' },
-      { id: 'fb', factor_type: 'totp', status: 'verified', friendly_name: 'passkey-bridge' },
+      { id: 'fb', factor_type: 'totp', status: 'verified', friendly_name: 'sp-passkey-bridge-ab12' },
     ];
     const res = await press();
     expect(res).toMatchObject({ ok: true, changed: true, steps: { passkeysRemoved: 2 } });
