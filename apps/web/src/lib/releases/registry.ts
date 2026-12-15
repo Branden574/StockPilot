@@ -431,7 +431,7 @@ export const RELEASES: Release[] = [
         whatChanged:
           'In the phone app, an item photo that was added, replaced or removed, on the web or on the phone, now shows the next time you open or return to Place an Order, without pulling down. This holds when the phone has not read the photo list in the last minute and is online; within that minute a changed photo waits for your next visit after it, or a pull down. If the read fails, the pictures already on the screen stay. The pull down that the earlier Place an Order photo note asked for on the phone is no longer needed.',
         whyItMatters:
-          'Before this update, the phone showed a changed photo only after a pull down or up to four hours later.',
+          'Before this update, the phone showed a changed photo after a pull down, or up to four hours later.',
         howItAffectsYou:
           'Open Place an Order, or come back to it, and the photos are the current ones. Pulling down still reads everything again at once.',
         whatToDo: 'No action needed.',
