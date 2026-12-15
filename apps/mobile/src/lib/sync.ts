@@ -574,14 +574,7 @@ export async function pullSnapshot(
         now: Date.now(),
       });
     if (usable) {
-      const resumed = await continuePagedPull(
-        await getDb(),
-        saved,
-        savedProgressRaw,
-        moved,
-        () => stale,
-      );
-      return resumed;
+      return continuePagedPull(await getDb(), saved, savedProgressRaw, moved);
     }
     await dropPullProgress(await getDb(), moved);
   }

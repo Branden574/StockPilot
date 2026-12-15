@@ -2,6 +2,7 @@ import { ArrowLeftRight } from 'lucide-react-native';
 import * as React from 'react';
 import { View } from 'react-native';
 
+import { ItemsLoadingLine } from '@/components/items-loading-line';
 import { Card } from '@/components/ui/card';
 import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
@@ -197,6 +198,7 @@ export default function UoMConversionsAdmin() {
       data={rows}
       header={cut ? <CutShortNote line={CUT_SHORT_LISTS.unitsOfMeasure.line} /> : undefined}
       loading={loading || waiting}
+      loadingNote={waiting ? <ItemsLoadingLine /> : undefined}
       refreshing={refreshing}
       onRefresh={refresh}
       keyExtractor={(c) => c.id}

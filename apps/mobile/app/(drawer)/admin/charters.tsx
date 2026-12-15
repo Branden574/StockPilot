@@ -2,6 +2,7 @@ import { Building2 } from 'lucide-react-native';
 import * as React from 'react';
 import { View } from 'react-native';
 
+import { ItemsLoadingLine } from '@/components/items-loading-line';
 import { Card } from '@/components/ui/card';
 import { DataListScreen } from '@/components/data-list-screen';
 import { GLASS_BARE_CARD, GlassJoinedRow } from '@/components/ui/glass/screens/admin';
@@ -174,6 +175,7 @@ export default function CharterAdmin() {
       }
       data={rows}
       loading={loading || waiting}
+      loadingNote={waiting ? <ItemsLoadingLine /> : undefined}
       refreshing={refreshing}
       onRefresh={refresh}
       keyExtractor={(c) => c.id}

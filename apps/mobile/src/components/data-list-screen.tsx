@@ -59,6 +59,7 @@ export function DataListScreen<T>({
   keyExtractor,
   renderItem,
   loading,
+  loadingNote,
   refreshing,
   onRefresh,
   trailing,
@@ -79,6 +80,8 @@ export function DataListScreen<T>({
   keyExtractor: (item: T, index: number) => string;
   renderItem: (item: T, index: number) => React.ReactElement;
   loading: boolean;
+  /** Under the spinner while `loading` (the first sync's "Loading items: N so far"). */
+  loadingNote?: React.ReactNode;
   refreshing?: boolean;
   onRefresh?: () => void;
   trailing?: React.ReactNode;
@@ -283,6 +286,7 @@ export function DataListScreen<T>({
           renderItem={({ item, index }) => renderItem(item, index)}
         />
       )}
+      {loading ? loadingNote : null}
     </View>
   );
 }

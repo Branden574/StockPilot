@@ -15,6 +15,7 @@ import {
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
 
+import { ItemsLoadingLine } from '@/components/items-loading-line';
 import { Card } from '@/components/ui/card';
 import { GlassTile } from '@/components/ui/glass/parts';
 import { GLASS_BARE_CARD, GlassJoinedRow } from '@/components/ui/glass/screens/admin';
@@ -84,6 +85,7 @@ export default function AdminOverview() {
         emptyBody=""
         data={[]}
         loading
+        loadingNote={<ItemsLoadingLine />}
         keyExtractor={() => ''}
         renderItem={() => <View />}
       />

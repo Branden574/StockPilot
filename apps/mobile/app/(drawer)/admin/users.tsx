@@ -14,6 +14,7 @@ import {
 
 import { plainAddressMailtoUrl } from '@stockpilot/core';
 
+import { ItemsLoadingLine } from '@/components/items-loading-line';
 import { Card } from '@/components/ui/card';
 import { CheckboxMark } from '@/components/ui/checkbox';
 import { DataListScreen } from '@/components/data-list-screen';
@@ -446,6 +447,7 @@ export default function UsersAdmin() {
         }
         data={rows}
         loading={loading || waiting}
+        loadingNote={waiting ? <ItemsLoadingLine /> : undefined}
         refreshing={refreshing}
         onRefresh={refresh}
         keyExtractor={(u, i) => u.user_id || `pending-${i}`}

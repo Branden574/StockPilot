@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ItemsLoadingLine } from '@/components/items-loading-line';
 import { Button } from '@/components/ui/button';
 import { Card, Hair } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
@@ -481,6 +482,7 @@ export default function BundleDetail() {
         ) : (
           <View style={styles.center}>
             <ActivityIndicator color={c.ink} />
+            {waitingForPull ? <ItemsLoadingLine /> : null}
           </View>
         )}
       </SafeAreaView>
