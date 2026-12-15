@@ -6,6 +6,7 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { newSignTally, runWithSignTally } from '@/server/services/lib/item-image-signing';
 import {
   cronAttemptRecorder,
   readCronAttempts,
@@ -111,7 +112,33 @@ function isAuthorized(req: Request): boolean {
   return secrets.some((secret) => secretsEqual(auth, `Bearer ${secret}`));
 }
 
+/**
+ * One line per run for the item photo signer: how many paths it was asked
+ * for, how many were answered from cache (this instance's memo or the shared
+ * cache), how many the batch signed, how many were signed one by one, how many
+ * failed. Counts only. Written only when the signer did work in this run.
+ * Refreshes that finish after the response are not in it.
+ */
 export async function GET(req: Request) {
+  const tally = newSignTally();
+  try {
+    return await runWithSignTally(tally, () => handlePrewarm(req));
+  } finally {
+    if (tally.calls > 0) {
+      const fromCache = Math.max(
+        0,
+        tally.asked - tally.signedByBatch - tally.signedSingly - tally.failed,
+      );
+      console.info(
+        `[prewarm] image signing: calls=${tally.calls} asked=${tally.asked} ` +
+          `from_cache=${fromCache} signed_by_batch=${tally.signedByBatch} ` +
+          `signed_singly=${tally.signedSingly} failed=${tally.failed}`,
+      );
+    }
+  }
+}
+
+async function handlePrewarm(req: Request) {
   if (!isAuthorized(req)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
