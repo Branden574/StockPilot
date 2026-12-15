@@ -64,6 +64,7 @@ import {
   type ReturnWorkbench,
 } from './returns-workbench';
 import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
+import { orderRentalRefusal } from './order-rental-refusal';
 
 /**
  * Returns / RMA service (returns RX-1, migration 0394).
@@ -447,6 +448,10 @@ export function returnRpcError(
   // A session that owes its authenticator code: the step-up refusal.
   const owesCode = aal2DatabaseRefusal(error);
   if (owesCode) return owesCode;
+  // A replacement order cannot carry a rental line: its own sentence, where
+  // the exchange line can be changed or declined.
+  const rental = orderRentalRefusal(error, 'return');
+  if (rental) return rental;
   const mapped = mapReturnError(error, opts);
   if (mapped.code === 'internal_error') {
     return new ServiceError('internal_error', error.message ?? 'return rpc failed', { reason: 'failed' });

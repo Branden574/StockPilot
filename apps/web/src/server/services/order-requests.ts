@@ -136,6 +136,7 @@ import {
   type OrderExchangeChip,
   type OrderReplacementInfo,
 } from './order-replacement';
+import { orderRentalHint, orderRentalRefusal } from './order-rental-refusal';
 
 import { sendOrderRequestEmail } from '@/lib/email/order-requests';
 
@@ -2365,6 +2366,33 @@ export class OrderRequestsService {
   }
 
   /**
+   * A rental line's refusal (order_line_rental, order_hold_rental) in its own
+   * sentence, or null for any other error. The order is read only when the
+   * hint matched: a replacement order's lines come from its return, so its
+   * sentence says where to change them; an unreadable order is worded as an
+   * ordinary one.
+   */
+  private async rentalLineRefusal(
+    orderId: string,
+    error: { hint?: string | null; details?: string | null } | null | undefined,
+  ): Promise<ServiceError | null> {
+    if (!orderRentalHint(error)) return null;
+    let replacement = false;
+    try {
+      const { data } = await this.ctx.supabase
+        .from('order_requests')
+        .select('replacement_for_return_id')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', orderId)
+        .maybeSingle();
+      replacement = !!(data as { replacement_for_return_id?: string | null } | null)?.replacement_for_return_id;
+    } catch {
+      replacement = false;
+    }
+    return orderRentalRefusal(error, replacement ? 'replacement' : 'order');
+  }
+
+  /**
    * Hold available stock for an order (F2-2): tops its holds up to what its
    * lines still owe, as far as free stock allows (hold_order_stock, 0378).
    * The manual "Hold available stock" (web and phone), and the automatic
@@ -2440,7 +2468,7 @@ export class OrderRequestsService {
       throw e;
     }
     const { data, error } = await this.ctx.supabase.rpc('hold_order_stock', { p_order_id: id });
-    if (error) throw holdStockError(error);
+    if (error) throw (await this.rentalLineRefusal(id, error)) ?? holdStockError(error);
     let result: HoldOrderStockResult;
     try {
       result = parseHoldOrderStockResult(data);
@@ -3331,6 +3359,8 @@ export class OrderRequestsService {
       // A session that owes its authenticator code: the step-up refusal.
       const owesCode = aal2DatabaseRefusal(error);
       if (owesCode) throw owesCode;
+      const rental = await this.rentalLineRefusal(id, error);
+      if (rental) throw rental;
       const msg = error.message ?? '';
       if (msg.includes('order_request_not_found'))
         throw new ServiceError('not_found', 'Order request not found');
@@ -3873,6 +3903,8 @@ export class OrderRequestsService {
       // A session that owes its authenticator code: the step-up refusal.
       const owesCode = aal2DatabaseRefusal(error);
       if (owesCode) throw owesCode;
+      const rental = await this.rentalLineRefusal(id, error);
+      if (rental) throw rental;
       const msg = error.message ?? '';
       if (msg.includes('order_request_not_found'))
         throw new ServiceError('not_found', 'Order request not found');
@@ -3961,6 +3993,8 @@ export class OrderRequestsService {
       // released it early; refused by its hint in core's words.
       const refusal = replacementRefusal(updErr);
       if (refusal) throw refusal;
+      const rental = await this.rentalLineRefusal(id, updErr);
+      if (rental) throw rental;
       // RX-2 review S4: a lock wait, a timeout or a deadlock is busy, not a fault.
       const busy = orderBusyRefusal(updErr);
       if (busy) throw busy;
@@ -4256,6 +4290,8 @@ export class OrderRequestsService {
       // once the return-first gate is open.
       const refusal = replacementRefusal(error);
       if (refusal) throw refusal;
+      const rental = await this.rentalLineRefusal(id, error);
+      if (rental) throw rental;
       const msg = error.message ?? '';
       if (msg.includes('order_request_not_found'))
         throw new ServiceError('not_found', 'Order not found.');
