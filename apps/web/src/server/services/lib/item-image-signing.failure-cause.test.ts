@@ -64,7 +64,7 @@ function storageUnknownError(code: string, syscall: string) {
   });
 }
 
-let warn: ReturnType<typeof vi.spyOn>;
+let warn: { mock: { calls: unknown[][] } };
 const lines = () => warn.mock.calls.map((c) => c.map(String).join(' '));
 const batchLines = () => lines().filter((l) => l.includes('batch sign failed'));
 
