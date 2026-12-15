@@ -26,6 +26,15 @@ import { Counter, Rate, Trend } from 'k6/metrics';
 
 import { assertRequestUrl, localTarget } from './safety.js';
 import { mintSessions, proveSessions } from './auth.js';
+import {
+  accountForIteration,
+  actionWeights,
+  chooseAction,
+  PERSONAS,
+  ratePerMinute,
+  uniform,
+  warehouseFor,
+} from './cadence.js';
 
 /** Kinds with a p95 target. */
 export const KINDS = ['ssr', 'api_read', 'write'];
@@ -92,6 +101,10 @@ const adjustDown = new Counter('adjust_down_ok');
 const responseBytes = new Trend('response_bytes');
 const writesSent = new Counter('writes_sent');
 const writesAnswered = new Counter('writes_answered');
+// Cadence mode only: one count per action started, tagged with its action and persona; and a count
+// of actions that found no seeded order or count left (the run must fail then, never reuse one).
+const actionsStarted = new Counter('actions');
+const poolExhausted = new Counter('pool_exhausted');
 
 // ── Configuration ──
 function num(name, dflt) {
@@ -115,6 +128,52 @@ export const CONFIG = {
   maxDroppedPct: num('LOADTEST_MAX_DROPPED_PCT', 1),
   replayShare: num('LOADTEST_REPLAY_SHARE', 0.1),
 };
+
+/**
+ * The cadence mode (LOADTEST_CADENCE_S set; null otherwise, and then nothing
+ * of it exists): every account of the manifest does ONE action every
+ * `cadenceS` seconds, so the rate is accounts x 60 / cadenceS a minute. The
+ * account of an iteration comes from lib/cadence.js (a seeded shuffled round
+ * robin), not from the VU. This is not "actors": see load-tests/README.md.
+ */
+export const CADENCE = __ENV.LOADTEST_CADENCE_S
+  ? {
+      cadenceS: num('LOADTEST_CADENCE_S', 30),
+      seed: num('LOADTEST_SEED', 20261214),
+      // Stock writes (adjust, receive, pick completion) as a share of the ACTIONS.
+      stockWriteShare: num('LOADTEST_STOCK_WRITE_SHARE', 0.1),
+      // Share of the stock writes of all-warehouse accounts that go to the first warehouse (hot).
+      // Unset: even over the warehouses.
+      hotWarehouseShare: __ENV.LOADTEST_HOT_WAREHOUSE_SHARE
+        ? num('LOADTEST_HOT_WAREHOUSE_SHARE', 0)
+        : null,
+      // Share of the first warehouse's adjusts that hit the one hot item.
+      hotItemShare: num('LOADTEST_HOT_ITEM_SHARE', 0.05),
+      // Which round the run starts at (run-scale.mjs: the rounds the earlier runs used).
+      roundBase: num('LOADTEST_ROUND_BASE', 0),
+      // The phone's background sync and the web tab's version poll, as separate scenarios.
+      background: __ENV.LOADTEST_BACKGROUND !== '0',
+      phoneShare: num('LOADTEST_PHONE_SHARE', 1),
+      tabShare: num('LOADTEST_TAB_SHARE', 1),
+      phoneSyncS: num('LOADTEST_PHONE_SYNC_S', 60),
+      tabPollS: num('LOADTEST_TAB_POLL_S', 30),
+    }
+  : null;
+const CAD_PATH = CADENCE ? MANIFEST_PATH.replace(/\.json$/, '') + '.cadence.json' : null;
+// The per-account plans (picking orders, counts) and the per-warehouse pools:
+// shared arrays, stored once for all VUs.
+const CAD_ACCOUNTS = CADENCE
+  ? new SharedArray('cad:accounts', () => JSON.parse(open(CAD_PATH)).accounts)
+  : null;
+const CAD_WH = CADENCE
+  ? new SharedArray('cad:warehouses', () => JSON.parse(open(CAD_PATH)).byWarehouse)
+  : null;
+const CAD_META = CADENCE
+  ? new SharedArray('cad:meta', () => {
+      const c = JSON.parse(open(CAD_PATH));
+      return [{ hot: c.hot, pickSlots: c.pickSlots, countSlots: c.countSlots, warehouses: c.warehouses }];
+    })
+  : null;
 
 /** Share of the concurrent people in each role (sums to 1). LOADTEST_MIX overrides, as JSON. */
 export const DEFAULT_ROLE_SHARE = {
@@ -242,6 +301,35 @@ function pick(list) {
 function rand(a, b) {
   return a + Math.random() * (b - a);
 }
+/**
+ * The items a person may read: in the cadence mode an account limited to one
+ * warehouse reads that warehouse's items; November's restricted staff the first's.
+ */
+function readPoolFor(who) {
+  if (who.cad) return who.cad.wh !== null ? CAD_WH[who.cad.wh].read : POOLS.read;
+  return who.role === 'staff_one_warehouse' ? POOLS.w1Read : POOLS.read;
+}
+/** Whether the person is limited to one warehouse. */
+function isRestricted(who) {
+  return who.cad ? who.cad.wh !== null : who.role === 'staff_one_warehouse';
+}
+/** The number (1-based) of the warehouse a restricted person is limited to: 1 in November's layout. */
+function ownWarehouseNumber(who) {
+  return who.cad && who.cad.wh !== null ? who.cad.wh + 1 : 1;
+}
+/** The id of the warehouse the catalog read names. */
+function catalogWarehouseId(who) {
+  return who.cad && who.cad.wh !== null ? CAD_META[0].warehouses[who.cad.wh].id : ORG.w1;
+}
+/** Items of other warehouses a restricted person must not see, and a search term that names them. */
+function otherItemsFor(who) {
+  return who.cad && who.cad.wh !== null ? CAD_WH[who.cad.wh].other : POOLS.otherWarehouse;
+}
+function otherTermFor(who) {
+  if (who.cad && who.cad.wh !== null)
+    return `LT-W${((who.cad.wh + 1) % CAD_META[0].warehouses.length) + 1}-`;
+  return ORG.otherTerm;
+}
 function jsonOf(res) {
   try {
     return res.json();
@@ -309,20 +397,22 @@ function textOf(res) {
  * exactly one movement and every unanswered one to at most one: a write
  * applied twice cannot hide behind the count of cut-off writes.
  */
-function adjustOnce(who, path, sign) {
+function adjustOnce(who, path, sign, wh) {
   const token = crypto.randomUUID();
   const log = __ENV.LOADTEST_WRITE_LOG === '1';
-  if (log) console.log(JSON.stringify({ lt: 'adjust', token, sign, phase: 'sent' }));
+  // The cadence mode names the warehouse (0-based) so the check can sum per warehouse.
+  const where = wh === undefined ? {} : { wh };
+  if (log) console.log(JSON.stringify({ lt: 'adjust', token, sign, ...where, phase: 'sent' }));
   const res = call(who, 'POST', path, {
     auth: 'bearer',
     kind: 'write',
-    action: 'adjust_pair',
+    action: wh === undefined ? 'adjust_pair' : 'adjust_one',
     body: { quantityChange: sign, reason: `Load test ${sign > 0 ? '+1' : '-1'} ${token}` },
     write: sign > 0 ? 'adjust_up' : 'adjust_down',
   });
   if (log && res.status !== 0)
     console.log(
-      JSON.stringify({ lt: 'adjust', token, sign, phase: 'answered', status: res.status }),
+      JSON.stringify({ lt: 'adjust', token, sign, ...where, phase: 'answered', status: res.status }),
     );
   return res;
 }
@@ -388,7 +478,7 @@ const ACTIONS = {
     surface: 'web',
     kind: 'ssr',
     run(who) {
-      const item = pick(who.role === 'staff_one_warehouse' ? POOLS.w1Read : POOLS.read);
+      const item = pick(readPoolFor(who));
       const res = call(who, 'GET', `/dashboard/inventory/${item.id}`, {
         auth: 'cookie',
         kind: 'ssr',
@@ -414,9 +504,10 @@ const ACTIONS = {
       check(res, {
         'search 200 with items': () => res.status === 200 && !!body && Array.isArray(body.items),
       });
-      if (who.role === 'staff_one_warehouse' && body && Array.isArray(body.items)) {
+      if (isRestricted(who) && body && Array.isArray(body.items)) {
+        const own = `LT-W${ownWarehouseNumber(who)}-`;
         const leaked = body.items.filter(
-          (i) => typeof i.sku === 'string' && !i.sku.startsWith('LT-W1-'),
+          (i) => typeof i.sku === 'string' && !i.sku.startsWith(own),
         ).length;
         if (leaked > 0) scopeViolations.add(leaked, { role: who.role, action: 'web_search' });
       }
@@ -480,7 +571,7 @@ const ACTIONS = {
     surface: 'phone',
     kind: 'api_read',
     run(who) {
-      const res = call(who, 'GET', `/api/v1/orders/catalog?warehouseId=${ORG.w1}`, {
+      const res = call(who, 'GET', `/api/v1/orders/catalog?warehouseId=${catalogWarehouseId(who)}`, {
         auth: 'bearer',
         kind: 'api_read',
         action: 'phone_catalog',
@@ -493,7 +584,7 @@ const ACTIONS = {
     surface: 'phone',
     kind: 'api_read',
     run(who) {
-      const item = pick(who.role === 'staff_one_warehouse' ? POOLS.w1Read : POOLS.read);
+      const item = pick(readPoolFor(who));
       const code = Math.random() < 0.5 ? item.barcode : item.sku;
       const res = call(who, 'GET', `/api/v1/items/lookup?code=${encodeURIComponent(code)}`, {
         auth: 'bearer',
@@ -515,7 +606,7 @@ const ACTIONS = {
     surface: 'phone',
     kind: 'api_read',
     run(who) {
-      const item = pick(who.role === 'staff_one_warehouse' ? POOLS.w1Read : POOLS.read);
+      const item = pick(readPoolFor(who));
       const res = call(who, 'GET', `/api/v1/items/${item.id}/history?limit=50`, {
         auth: 'bearer',
         kind: 'api_read',
@@ -530,7 +621,8 @@ const ACTIONS = {
     surface: 'phone',
     kind: 'write',
     run(who) {
-      const item = pick(POOLS.order);
+      // The cadence layout places an order in the person's own warehouse (a restricted person may not order from another).
+      const item = who.cad ? pick(CAD_WH[writeWarehouse(who)].order) : pick(POOLS.order);
       const body = {
         idempotencyKey: crypto.randomUUID(),
         placerUserId: who.session.userId,
@@ -601,7 +693,7 @@ const ACTIONS = {
     surface: 'phone',
     kind: 'write',
     run(who) {
-      const target = pick(POOLS.receive);
+      const target = who.cad ? pick(CAD_WH[writeWarehouse(who)].receive) : pick(POOLS.receive);
       const body = {
         itemId: target.itemId,
         qty: 1,
@@ -609,6 +701,12 @@ const ACTIONS = {
         idempotencyKey: crypto.randomUUID(),
       };
       const path = `/api/v1/po/${target.poId}/receive-line`;
+      // The cadence mode logs each receipt by its key, with the warehouse, so the check can
+      // match the answers to the receipts and sum per warehouse.
+      const logIt = who.cad && __ENV.LOADTEST_WRITE_LOG === '1';
+      const where = who.cad ? { wh: warehouseIndexOf(target.warehouseId) } : {};
+      if (logIt)
+        console.log(JSON.stringify({ lt: 'receive', key: body.idempotencyKey, ...where, qty: 1, phase: 'sent' }));
       const res = call(who, 'POST', path, {
         auth: 'bearer',
         kind: 'write',
@@ -616,6 +714,8 @@ const ACTIONS = {
         body,
         write: 'receive_line',
       });
+      if (logIt && res.status !== 0)
+        console.log(JSON.stringify({ lt: 'receive', key: body.idempotencyKey, ...where, qty: 1, phase: 'answered', status: res.status }));
       const first = jsonOf(res);
       const ok = res.status === 200 && !!first && typeof first.receiptId === 'string';
       if (ok) receiptsCreated.add(1, { role: who.role });
@@ -658,10 +758,12 @@ const ACTIONS = {
     run(who) {
       // Staff limited to the first warehouse must never see another
       // warehouse's items, by search, scan, page or list.
-      const other = pick(POOLS.otherWarehouse);
+      const other = pick(otherItemsFor(who));
+      const term = otherTermFor(who);
+      const own = `LT-W${ownWarehouseNumber(who)}-`;
       const probe = Math.floor(Math.random() * 4);
       if (probe === 0) {
-        const res = call(who, 'GET', `/api/search?q=${encodeURIComponent(ORG.otherTerm)}`, {
+        const res = call(who, 'GET', `/api/search?q=${encodeURIComponent(term)}`, {
           auth: 'cookie',
           kind: 'probe',
           action: 'scope_probe',
@@ -670,7 +772,7 @@ const ACTIONS = {
         const body = jsonOf(res);
         const leaked =
           body && Array.isArray(body.items)
-            ? body.items.filter((i) => !String(i.sku).startsWith('LT-W1-')).length
+            ? body.items.filter((i) => !String(i.sku).startsWith(own)).length
             : 0;
         if (leaked) scopeViolations.add(leaked, { role: who.role, action: 'scope_probe' });
         check(res, {
@@ -707,7 +809,7 @@ const ACTIONS = {
         const res = call(
           who,
           'GET',
-          `/dashboard/inventory?q=${encodeURIComponent(ORG.otherTerm)}`,
+          `/dashboard/inventory?q=${encodeURIComponent(term)}`,
           {
             auth: 'cookie',
             kind: 'probe',
@@ -715,7 +817,7 @@ const ACTIONS = {
             name: 'GET /dashboard/inventory?q=other',
           },
         );
-        const leaked = /LT-W(?!1-)\d+-\d{6}/.test(textOf(res));
+        const leaked = new RegExp(`LT-W(?!${ownWarehouseNumber(who)}-)\\d+-\\d{6}`).test(textOf(res));
         if (leaked) scopeViolations.add(1, { role: who.role, action: 'scope_probe' });
         check(res, {
           'scope: list search shows no other-warehouse item': () => res.status === 200 && !leaked,
@@ -895,6 +997,387 @@ export function iterate(plan, data) {
   sleep(rand(t[0], t[1]));
 }
 
+
+// ═══ CADENCE MODE ═══
+// Used only when LOADTEST_CADENCE_S is set (scenarios 11 and 12). Nothing below runs otherwise.
+
+/** The stock-write actions: adjust, receive, pick completion. Orders and counts are counted apart. */
+export const STOCK_WRITE_ACTIONS = ['adjust_one', 'receive_line', 'pick_line'];
+/** Counted writes of the cadence mode (the November list plus the pick completion and the count post). */
+const CAD_COUNTED_WRITES = [...COUNTED_WRITES, 'pick_complete', 'cycle_post'];
+const CAD_REPORTED_KINDS = [...REPORTED_KINDS, 'sync', 'poll'];
+/** Every action tag a cadence request can carry (for the per-action sub-metrics). */
+const CAD_ACTION_TAGS = [
+  'adjust_one',
+  'pick_line',
+  'pick_complete',
+  'cycle_count_line',
+  'cycle_count_post',
+  'mobile_sync',
+  'mobile_sync_full',
+  'version_poll',
+];
+
+/** The weights of each persona's actions before the stock-write share is applied. */
+function cadenceBase() {
+  const rename = (a) => {
+    const out = {};
+    for (const [k, v] of Object.entries(a)) out[k === 'adjust_pair' ? 'adjust_one' : k] = v;
+    return out;
+  };
+  const base = {
+    owner: { ...rename(DEFAULT_ACTIONS.owner), pick_line: 3, cycle_count_line: 2 },
+    admin: { ...rename(DEFAULT_ACTIONS.admin), pick_line: 3, cycle_count_line: 2 },
+    manager: { ...rename(DEFAULT_ACTIONS.manager), pick_line: 5, cycle_count_line: 4 },
+    staff: { ...rename(DEFAULT_ACTIONS.staff), pick_line: 6 },
+    staff_one_warehouse: { ...rename(DEFAULT_ACTIONS.staff_one_warehouse), pick_line: 5 },
+    viewer: { ...DEFAULT_ACTIONS.viewer },
+    viewer_one_warehouse: { ...DEFAULT_ACTIONS.viewer, scope_probe: 12 },
+  };
+  // No seeded orders or counts: those actions do not exist in this run.
+  for (const p of Object.keys(base)) {
+    if (CAD_META[0].pickSlots === 0) delete base[p].pick_line;
+    if (CAD_META[0].countSlots === 0) delete base[p].cycle_count_line;
+  }
+  return base;
+}
+
+let cadencePlanned = null;
+/** The weights with the stock-write share applied: { multiplier, weights, share, shares }. */
+export function cadencePlan() {
+  if (cadencePlanned) return cadencePlanned;
+  const counts = {};
+  for (let i = 0; i < CAD_ACCOUNTS.length; i++) {
+    const p = CAD_ACCOUNTS[i].persona;
+    counts[p] = (counts[p] || 0) + 1;
+  }
+  const shares = {};
+  for (const p of PERSONAS) shares[p] = (counts[p] || 0) / CAD_ACCOUNTS.length;
+  cadencePlanned = {
+    ...actionWeights(cadenceBase(), shares, STOCK_WRITE_ACTIONS, CADENCE.stockWriteShare),
+    shares,
+    counts,
+  };
+  return cadencePlanned;
+}
+
+/** The warehouse (0-based) of a stock write: an account's own, or by the hot share. */
+function writeWarehouse(who) {
+  if (who.cad.wh !== null) return who.cad.wh;
+  return warehouseFor(
+    uniform(CADENCE.seed, who.cad.account * 31 + 2, who.cad.round),
+    CAD_WH.length,
+    CADENCE.hotWarehouseShare,
+  );
+}
+function warehouseIndexOf(id) {
+  return CAD_META[0].warehouses.findIndex((w) => w.id === id);
+}
+
+const CAD_ACTIONS = {
+  // One adjust of +1 or -1, alternating by round, on the pool of the chosen warehouse; in the hot
+  // warehouse a share of them hit the one hot item.
+  adjust_one: {
+    surface: 'phone',
+    kind: 'write',
+    run(who) {
+      const wh = writeWarehouse(who);
+      const pool = CAD_WH[wh].adjust;
+      const hot =
+        wh === CAD_META[0].hot.warehouse &&
+        uniform(CADENCE.seed, who.cad.account * 31 + 3, who.cad.round) < CADENCE.hotItemShare;
+      const itemId = hot
+        ? CAD_META[0].hot.itemId
+        : pool[Math.floor(uniform(CADENCE.seed, who.cad.account * 31 + 4, who.cad.round) * pool.length)];
+      const sign = (who.cad.round + who.cad.account) % 2 === 0 ? 1 : -1;
+      const res = adjustOnce(who, `/api/v1/items/${itemId}/adjust`, sign, wh);
+      const ok = res.status === 200;
+      if (ok) (sign > 0 ? adjustUp : adjustDown).add(1, { role: who.role });
+      check(res, { 'adjust 200': () => ok });
+    },
+  },
+  // Record the picked quantity of the one line of this round's order, then complete the picking:
+  // the stock leaves at the completion.
+  pick_line: {
+    surface: 'phone',
+    kind: 'write',
+    run(who) {
+      const c = who.cad;
+      const wh = writeWarehouse(who);
+      const slot = c.plan.picks && c.plan.picks[c.round];
+      const entry = slot && (slot.find((e) => e.w === wh) || slot[0]);
+      if (!entry) {
+        poolExhausted.add(1, { action: 'pick_line', role: who.role });
+        return;
+      }
+      const log = __ENV.LOADTEST_WRITE_LOG === '1';
+      const line = call(who, 'POST', `/api/v1/orders/${entry.o}/pick-line`, {
+        auth: 'bearer',
+        kind: 'write',
+        action: 'pick_line',
+        body: { lineId: entry.l, quantity: 1 },
+      });
+      const lineOk = line.status === 200;
+      check(line, { 'pick line 200': () => lineOk });
+      if (!lineOk) {
+        if (log && line.status !== 0)
+          console.log(JSON.stringify({ lt: 'pick', order: entry.o, wh: entry.w, item: entry.i, qty: 1, phase: 'line', status: line.status }));
+        return;
+      }
+      if (log)
+        console.log(JSON.stringify({ lt: 'pick', order: entry.o, wh: entry.w, item: entry.i, qty: 1, phase: 'sent' }));
+      const done = call(who, 'POST', `/api/v1/orders/${entry.o}/transition`, {
+        auth: 'bearer',
+        kind: 'write',
+        action: 'pick_complete',
+        body: { action: 'complete_picking' },
+        write: 'pick_complete',
+      });
+      if (log && done.status !== 0)
+        console.log(JSON.stringify({ lt: 'pick', order: entry.o, wh: entry.w, item: entry.i, qty: 1, phase: 'answered', status: done.status }));
+      check(done, { 'pick completed 200': (r) => r.status === 200 });
+    },
+  },
+  // Record the count of this round's one-line count (one unit off the stock on record), then post
+  // it. Counts and their posts are not stock writes in the share: they are reported apart.
+  cycle_count_line: {
+    surface: 'phone',
+    kind: 'write',
+    run(who) {
+      const c = who.cad;
+      const entry = c.plan.counts && c.plan.counts[c.round];
+      if (!entry) {
+        poolExhausted.add(1, { action: 'cycle_count_line', role: who.role });
+        return;
+      }
+      const log = __ENV.LOADTEST_WRITE_LOG === '1';
+      const change = c.round % 2 === 0 ? 1 : -1;
+      const rec = call(who, 'POST', `/api/v1/cycle-counts/${entry.c}/lines/${entry.l}/record`, {
+        auth: 'bearer',
+        kind: 'write',
+        action: 'cycle_count_line',
+        body: { countedQuantity: entry.e + change },
+      });
+      const recOk = rec.status === 200;
+      check(rec, { 'count line recorded 200': () => recOk });
+      if (!recOk) return;
+      if (log)
+        console.log(JSON.stringify({ lt: 'count', count: entry.c, item: entry.i, wh: entry.w, change, phase: 'sent' }));
+      const post = call(who, 'POST', `/api/v1/cycle-counts/${entry.c}/post`, {
+        auth: 'bearer',
+        kind: 'write',
+        action: 'cycle_count_post',
+        write: 'cycle_post',
+      });
+      if (log && post.status !== 0)
+        console.log(JSON.stringify({ lt: 'count', count: entry.c, item: entry.i, wh: entry.w, change, phase: 'answered', status: post.status }));
+      check(post, { 'count posted 200': (r) => r.status === 200 });
+    },
+  },
+};
+
+/** The k6 options of the cadence workload (see CADENCE). */
+export function buildCadenceOptions() {
+  const durationS = parseDurationSeconds(CONFIG.duration);
+  if (durationS > 50 * 60)
+    throw new Error('LOADTEST_DURATION is limited to 50m per run (sessions last 1 h).');
+  const A = CAD_ACCOUNTS.length;
+  const plan = cadencePlan();
+  const exact = ratePerMinute(A, CADENCE.cadenceS);
+  const perMinute = Math.max(1, Math.round(exact));
+  const planned = Math.round((perMinute * durationS) / 60);
+  const perSecond = perMinute / 60;
+  const scenarios = {
+    actions: {
+      executor: 'constant-arrival-rate',
+      exec: 'cadenceTick',
+      rate: perMinute,
+      timeUnit: '1m',
+      duration: CONFIG.duration,
+      // About rate x answer time are in flight (a pick or a count is two calls); the rest is headroom.
+      preAllocatedVUs: Math.max(8, Math.ceil(perSecond * 2)),
+      maxVUs: Math.max(16, Math.ceil(perSecond * 6)),
+      gracefulStop: '15s',
+    },
+  };
+  const phones = phoneAccounts().length;
+  const tabs = tabAccounts().length;
+  if (CADENCE.background && phones > 0)
+    scenarios.sync = {
+      executor: 'constant-arrival-rate',
+      exec: 'syncTick',
+      rate: Math.max(1, Math.round((phones * 60) / CADENCE.phoneSyncS)),
+      timeUnit: '1m',
+      duration: CONFIG.duration,
+      preAllocatedVUs: 4,
+      maxVUs: 40,
+      gracefulStop: '15s',
+    };
+  if (CADENCE.background && tabs > 0)
+    scenarios.poll = {
+      executor: 'constant-arrival-rate',
+      exec: 'pollTick',
+      rate: Math.max(1, Math.round((tabs * 60) / CADENCE.tabPollS)),
+      timeUnit: '1m',
+      duration: CONFIG.duration,
+      preAllocatedVUs: 2,
+      maxVUs: 20,
+      gracefulStop: '15s',
+    };
+  const thresholds = {
+    checks: ['rate>0.99'],
+    auth_ok: [{ threshold: 'rate==1', abortOnFail: true, delayAbortEval: '5s' }],
+    signin_redirects: [{ threshold: 'count==0', abortOnFail: true, delayAbortEval: '5s' }],
+    mfa_required: [{ threshold: 'count==0', abortOnFail: true, delayAbortEval: '5s' }],
+    scope_violations: [{ threshold: 'count==0', abortOnFail: true }],
+    viewer_write_allowed: [{ threshold: 'count==0', abortOnFail: true }],
+    replay_mismatch: ['count==0'],
+    // An action that found no seeded order or count left: the run did not do what it reports.
+    pool_exhausted: ['count==0'],
+    http_req_failed: ['rate<0.01'],
+  };
+  thresholds['http_reqs{kind:setup}'] = ['count>=0'];
+  for (const kind of [...KINDS, ...CAD_REPORTED_KINDS]) {
+    thresholds[`http_req_duration{kind:${kind}}`] = KINDS.includes(kind)
+      ? [`p(95)<${CONFIG.p95[kind]}`]
+      : ['max>=0'];
+    thresholds[`response_bytes{kind:${kind}}`] = ['max>=0'];
+    thresholds[`http_reqs{kind:${kind}}`] = ['count>=0'];
+    for (const p of PERSONAS) thresholds[`http_req_duration{kind:${kind},role:${p}}`] = ['max>=0'];
+  }
+  for (const write of CAD_COUNTED_WRITES) {
+    thresholds[`writes_sent{write:${write}}`] = ['count>=0'];
+    thresholds[`writes_answered{write:${write}}`] = ['count>=0'];
+  }
+  const tags = new Set(CAD_ACTION_TAGS);
+  for (const acts of Object.values(plan.weights)) for (const a of Object.keys(acts)) tags.add(a);
+  tags.add('place_order_replay');
+  tags.add('receive_line_replay');
+  for (const a of tags) {
+    thresholds[`http_req_duration{action:${a}}`] = ['max>=0'];
+    thresholds[`response_bytes{action:${a}}`] = ['max>=0'];
+    thresholds[`actions{action:${a}}`] = ['count>=0'];
+  }
+  for (const p of PERSONAS) thresholds[`actions{role:${p}}`] = ['count>=0'];
+  const maxDropped = Math.floor((planned * CONFIG.maxDroppedPct) / 100);
+  thresholds.dropped_iterations = [`count<=${maxDropped}`];
+  BUILT_SCENARIOS = Object.fromEntries(
+    Object.entries(scenarios).map(([k, v]) => [k, { rate: v.rate, maxVUs: v.maxVUs }]),
+  );
+  PLANNED = { iterations: planned, maxDropped, durationS };
+  CADENCE_INFO = {
+    cadenceS: CADENCE.cadenceS,
+    accounts: A,
+    exactPerMinute: exact,
+    perMinute,
+    stockWriteShareTarget: CADENCE.stockWriteShare,
+    stockWriteShareExpected: plan.share,
+    weightMultiplier: plan.multiplier,
+    personaCounts: plan.counts,
+    hotWarehouseShare: CADENCE.hotWarehouseShare,
+    hotItemShare: CADENCE.hotItemShare,
+    roundBase: CADENCE.roundBase,
+    seed: CADENCE.seed,
+    phones,
+    tabs,
+    background: CADENCE.background,
+  };
+  return {
+    scenarios,
+    thresholds,
+    maxRedirects: 0,
+    summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max', 'count'],
+    // 500 sign-ins and their proofs run one after another in setup().
+    setupTimeout: '900s',
+    userAgent: 'stockpilot-loadtest/1 (local)',
+  };
+}
+
+let CADENCE_INFO = null;
+
+function phoneAccounts() {
+  const out = [];
+  for (let i = 0; i < CAD_ACCOUNTS.length; i++)
+    if (uniform(CADENCE.seed, i, 88) < CADENCE.phoneShare) out.push(i);
+  return out;
+}
+function tabAccounts() {
+  const out = [];
+  for (let i = 0; i < CAD_ACCOUNTS.length; i++)
+    if (uniform(CADENCE.seed, i, 99) < CADENCE.tabShare) out.push(i);
+  return out;
+}
+
+/** Sessions for every account of the manifest, in the order of the plans. SETUP ONLY. */
+export function setupCadence() {
+  const sessions = mintSessions(TARGET, MANIFEST, PERSONAS, 1000000);
+  proveSessions(TARGET, sessions, '/dashboard');
+  const accounts = [];
+  for (const persona of PERSONAS)
+    for (const s of sessions[persona]) accounts.push({ persona, ...s });
+  if (accounts.length !== CAD_ACCOUNTS.length)
+    throw new Error('The cadence file and the manifest do not list the same accounts: seed again.');
+  for (let i = 0; i < accounts.length; i++)
+    if (accounts[i].userId !== CAD_ACCOUNTS[i].userId)
+      throw new Error('The cadence file and the manifest list the accounts in another order: seed again.');
+  return { accounts, startedAt: new Date().toISOString() };
+}
+
+/** One action by one account: each account once per cadence tick (see lib/cadence.js). */
+export function cadenceTick(data) {
+  const plan = cadencePlan();
+  const n = exec.scenario.iterationInTest;
+  const { round, account } = accountForIteration(
+    n,
+    data.accounts.length,
+    CADENCE.seed,
+    CADENCE.roundBase,
+  );
+  const acct = data.accounts[account];
+  const name = chooseAction(plan.weights[acct.persona], uniform(CADENCE.seed, account * 7919 + 1, round));
+  actionsStarted.add(1, { action: name, role: acct.persona });
+  if (__ENV.LOADTEST_WRITE_LOG === '1')
+    console.log(JSON.stringify({ lt: 'act', a: account, r: round, act: name }));
+  const planOf = CAD_ACCOUNTS[account];
+  const who = {
+    role: acct.persona,
+    session: acct,
+    cad: { account, round, plan: planOf, wh: planOf.wh },
+  };
+  (CAD_ACTIONS[name] || ACTIONS[name]).run(who);
+}
+
+/** The phone's background sync: a full pull at the first tick, "since" pulls after. Not an action. */
+export function syncTick(data) {
+  const phones = phoneAccounts();
+  const n = exec.scenario.iterationInTest;
+  const { round, account } = accountForIteration(n, phones.length, CADENCE.seed + 1, 0);
+  const acct = data.accounts[phones[account]];
+  const full = CADENCE.roundBase === 0 && round === 0;
+  const since = new Date(Date.now() - CADENCE.phoneSyncS * 1000).toISOString();
+  const res = call({ role: acct.persona, session: acct }, 'GET', full ? '/api/v1/mobile/snapshot' : `/api/v1/mobile/snapshot?since=${encodeURIComponent(since)}`, {
+    auth: 'bearer',
+    kind: 'sync',
+    action: full ? 'mobile_sync_full' : 'mobile_sync',
+    name: 'GET /api/v1/mobile/snapshot',
+  });
+  check(res, { 'mobile sync 200': (r) => r.status === 200 });
+}
+
+/** The web tab's version poll. Not an action. */
+export function pollTick(data) {
+  const tabs = tabAccounts();
+  const n = exec.scenario.iterationInTest;
+  const { account } = accountForIteration(n, tabs.length, CADENCE.seed + 2, 0);
+  const acct = data.accounts[tabs[account]];
+  const res = call({ role: acct.persona, session: acct }, 'GET', '/api/version', {
+    auth: 'cookie',
+    kind: 'poll',
+    action: 'version_poll',
+  });
+  check(res, { 'version poll 200': (r) => r.status === 200 });
+}
+
 // ── Summary ──
 function fmt(v) {
   return v === undefined || v === null ? '-' : Math.round(v).toString();
@@ -922,8 +1405,9 @@ export function summarize(data) {
       ]),
     ),
   };
+  if (CADENCE_INFO) clean.loadtest.cadence = CADENCE_INFO;
   const lines = ['', 'StockPilot load test (local)', ''];
-  for (const kind of [...KINDS, ...REPORTED_KINDS]) {
+  for (const kind of [...KINDS, ...(CADENCE ? CAD_REPORTED_KINDS : REPORTED_KINDS)]) {
     const m = data.metrics[`http_req_duration{kind:${kind}}`];
     if (!m) continue;
     const v = m.values;
@@ -946,11 +1430,12 @@ export function summarize(data) {
     'adjust_up_ok',
     'adjust_down_ok',
     'dropped_iterations',
+    ...(CADENCE ? ['actions', 'pool_exhausted'] : []),
   ];
   for (const c of counters) {
     if (data.metrics[c]) lines.push(`  ${c.padEnd(22)} ${fmt(data.metrics[c].values.count)}`);
   }
-  for (const w of COUNTED_WRITES) {
+  for (const w of CADENCE ? CAD_COUNTED_WRITES : COUNTED_WRITES) {
     const sent = data.metrics[`writes_sent{write:${w}}`];
     const answered = data.metrics[`writes_answered{write:${w}}`];
     const n = (sent ? sent.values.count : 0) - (answered ? answered.values.count : 0);

@@ -24,3 +24,12 @@ export const CALENDAR_EVENTS_LIMIT = 500;
 /** The team calendar, when the month's grid holds more events than it reads. */
 export const CALENDAR_EVENTS_LIMIT_COPY =
   'This month has more than 500 events. Only the first 500 are shown.';
+
+/**
+ * An item picker's empty-box list, when it holds the first rows of more
+ * (docket F11 piece 1). Null when the list is every item the picker offers.
+ */
+export function itemPickerCutCopy(shown: number, total: number): string | null {
+  if (!(total > shown) || shown <= 0) return null;
+  return `Showing the first ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} items. Type 2 or more characters to search all of them.`;
+}

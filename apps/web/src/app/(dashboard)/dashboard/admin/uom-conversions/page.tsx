@@ -1,6 +1,7 @@
 import { UomConversionsManager } from '@/components/admin/uom-conversions-manager';
 import { PageHeader } from '@/components/patterns/page-header';
 import { effectiveNavLabel } from '@/lib/nav-labels';
+import { labelsForUnlistedItems } from '@/server/lib/item-picker-labels';
 import { InventoryService } from '@/server/services/inventory';
 import { UomConversionsService } from '@/server/services/uom-conversions';
 
@@ -10,13 +11,23 @@ import { UomConversionsService } from '@/server/services/uom-conversions';
 import '@/styles/liquid-glass/pages/admin.css';
 
 export default async function UomConversionsAdminPage() {
+  const inventorySvc = await InventoryService.forCurrentUser();
   const [items, { conversions, reachedLimit }, title] = await Promise.all([
-    (await InventoryService.forCurrentUser()).list({ limit: 500 }),
+    inventorySvc.list({ limit: 500 }),
     (await UomConversionsService.forCurrentUser()).list(),
     // A Settings > Navigation rename of the sidebar entry reaches the heading
     // (no read of its own: the org row is cached for the request).
     effectiveNavLabel('/dashboard/admin/uom-conversions', 'Unit-of-measure conversions'),
   ]);
+
+  // A conversion whose item is past the loaded rows is labelled by id, as the
+  // member (docket F11 piece 1), not left as the item's raw id.
+  const itemLabels = await labelsForUnlistedItems(
+    inventorySvc,
+    conversions.map((c) => c.item_id),
+    new Set(items.items.map((i) => i.id as string)),
+    'uom_conversions.page.item_labels',
+  );
 
   return (
     <div
@@ -50,6 +61,8 @@ export default async function UomConversionsAdminPage() {
           sku: i.sku,
           name: i.name,
         }))}
+        itemsTotal={items.total ?? items.items.length}
+        itemLabels={itemLabels}
         reachedLimit={reachedLimit}
       />
     </div>
