@@ -224,6 +224,7 @@ describe('a visit after the first', () => {
   });
 });
 
+// Re-pinned by fix/photo-edits-refresh-the-order-photo-maps: the maps' wrappers are made per call so each entry also carries the organization's photo-map tag; callbacks, keys, lifetimes and values are unchanged.
 describe('same tag and time to live on every piece; one warehouse never reads another', () => {
   it('whole entry and pieces carry the tag orders-new-thumbmap and four hours', async () => {
     seed(madeUpPhotoRows({ organizationId: ORG, warehouseId: WH, count: 4000 }).rows);
@@ -231,7 +232,7 @@ describe('same tag and time to live on every piece; one warehouse never reads an
     expect(pieceKeys().length).toBeGreaterThan(0);
     for (const key of entries()) {
       const e = cache.store.get(key)!;
-      expect(e.tags).toEqual(['orders-new-thumbmap']);
+      expect(e.tags).toEqual(['orders-new-thumbmap', `orders-photo-map:${ORG}`]);
       expect(e.expiresAt - cache.clock.now).toBe(4 * 60 * 60 * 1000);
     }
     // The tag clears marker and pieces together.

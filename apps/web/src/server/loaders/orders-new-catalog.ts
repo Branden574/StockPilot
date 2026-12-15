@@ -51,6 +51,7 @@ import {
   startEarlyHiddenRead,
   withoutRecentlyHidden,
 } from '@/server/services/lib/order-catalog-hidden';
+import { ordersPhotoMapTag } from '@/server/services/lib/orders-photo-map-tag';
 import { fetchAllRows, PAGE_SIZE } from '@/server/services/lib/paginate';
 import {
   signatureHasTimeLeft,
@@ -388,36 +389,54 @@ async function buildCatalogThumbMap(
  * (the pieces then hold it). The callback is the unstable_cache key: the part
  * 'orders-new-thumbmap-v4' moved with the value (now with a signed time).
  */
-const loadCatalogThumbMapEntryCached = unstable_cache(
-  async (
-    organizationId: string,
-    warehouseId: string,
-  ): Promise<ThumbMapValue | SplitMarker> => {
-    const built = await buildCatalogThumbMap(organizationId, warehouseId, null);
-    const bytes = cacheEntryBytes(built);
-    if (bytes > SPLIT_ENTRY_BUDGET_BYTES) return { cacheSplit: splitCountFor(bytes) };
-    return built;
-  },
-  // v4: the value carries its signed time (the age guard) and may be a marker.
-  ['orders-new-thumbmap-v4'],
-  { revalidate: 4 * 60 * 60, tags: ['orders-new-thumbmap'] },
-);
+const loadCatalogThumbMapEntryCached = (
+  forOrganizationId: string,
+  forWarehouseId: string,
+): Promise<ThumbMapValue | SplitMarker> =>
+  unstable_cache(
+    async (
+      organizationId: string,
+      warehouseId: string,
+    ): Promise<ThumbMapValue | SplitMarker> => {
+      const built = await buildCatalogThumbMap(organizationId, warehouseId, null);
+      const bytes = cacheEntryBytes(built);
+      if (bytes > SPLIT_ENTRY_BUDGET_BYTES) return { cacheSplit: splitCountFor(bytes) };
+      return built;
+    },
+    // v4: the value carries its signed time (the age guard) and may be a marker.
+    ['orders-new-thumbmap-v4'],
+    // The organization's own tag too (F11 photo writes): a photo write expires
+    // that organization's maps and no other's. The global tag stays on the entry.
+    {
+      revalidate: 4 * 60 * 60,
+      tags: ['orders-new-thumbmap', ordersPhotoMapTag(forOrganizationId)],
+    },
+  )(forOrganizationId, forWarehouseId);
 
 /** One piece of a split map: the photographed items whose id is in one slice. */
-const loadCatalogThumbMapPieceCached = unstable_cache(
-  async (
-    organizationId: string,
-    warehouseId: string,
-    count: SplitCount,
-    index: number,
-  ): Promise<ThumbMapValue> => {
-    const piece = await buildCatalogThumbMap(organizationId, warehouseId, uuidSlice(count, index));
-    if (cacheEntryBytes(piece) > SPLIT_ENTRY_BUDGET_BYTES) throw new Error(SPLIT_PIECE_OVER_BUDGET);
-    return piece;
-  },
-  ['orders-new-thumbmap-piece-v1'],
-  { revalidate: 4 * 60 * 60, tags: ['orders-new-thumbmap'] },
-);
+const loadCatalogThumbMapPieceCached = (
+  forOrganizationId: string,
+  forWarehouseId: string,
+  forCount: SplitCount,
+  forIndex: number,
+): Promise<ThumbMapValue> =>
+  unstable_cache(
+    async (
+      organizationId: string,
+      warehouseId: string,
+      count: SplitCount,
+      index: number,
+    ): Promise<ThumbMapValue> => {
+      const piece = await buildCatalogThumbMap(organizationId, warehouseId, uuidSlice(count, index));
+      if (cacheEntryBytes(piece) > SPLIT_ENTRY_BUDGET_BYTES) throw new Error(SPLIT_PIECE_OVER_BUDGET);
+      return piece;
+    },
+    ['orders-new-thumbmap-piece-v1'],
+    {
+      revalidate: 4 * 60 * 60,
+      tags: ['orders-new-thumbmap', ordersPhotoMapTag(forOrganizationId)],
+    },
+  )(forOrganizationId, forWarehouseId, forCount, forIndex);
 
 /**
  * The map the pages read: item id to its photo address (or blur). Whole or in

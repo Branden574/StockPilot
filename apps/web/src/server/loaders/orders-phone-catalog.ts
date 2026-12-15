@@ -30,6 +30,7 @@ import {
   claimHourlyLogSlot,
   tripCacheEntrySize,
 } from '@/server/services/lib/cache-entry-size';
+import { ordersPhotoMapTag } from '@/server/services/lib/orders-photo-map-tag';
 import { fetchAllRows } from '@/server/services/lib/paginate';
 import {
   oldestSignedAt,
@@ -261,19 +262,26 @@ const buildPhoneThumbMapPieceKeyed = Object.defineProperty(
   { value: () => PHONE_THUMB_MAP_PIECE_KEY },
 );
 
-const loadPhoneThumbMapEntryCached = unstable_cache(buildPhoneThumbMapKeyed, [PHONE_THUMB_MAP_KEY], {
-  revalidate: 4 * 60 * 60,
-  tags: ['orders-phone-thumbmap'],
-});
-
-const loadPhoneThumbMapPieceCached = unstable_cache(
-  buildPhoneThumbMapPieceKeyed,
-  [PHONE_THUMB_MAP_PIECE_KEY],
-  {
+// Each entry carries the organization's own tag next to the global one (F11
+// photo writes): a photo write expires that organization's maps and no other's.
+// The wrappers are made per call, as the catalog rows' are; the key is the
+// stated one above, so it does not depend on where the wrapper is made.
+const loadPhoneThumbMapEntryCached = (organizationId: string, warehouseId: string) =>
+  unstable_cache(buildPhoneThumbMapKeyed, [PHONE_THUMB_MAP_KEY], {
     revalidate: 4 * 60 * 60,
-    tags: ['orders-phone-thumbmap'],
-  },
-);
+    tags: ['orders-phone-thumbmap', ordersPhotoMapTag(organizationId)],
+  })(organizationId, warehouseId);
+
+const loadPhoneThumbMapPieceCached = (
+  organizationId: string,
+  warehouseId: string,
+  count: SplitCount,
+  index: number,
+) =>
+  unstable_cache(buildPhoneThumbMapPieceKeyed, [PHONE_THUMB_MAP_PIECE_KEY], {
+    revalidate: 4 * 60 * 60,
+    tags: ['orders-phone-thumbmap', ordersPhotoMapTag(organizationId)],
+  })(organizationId, warehouseId, count, index);
 
 /**
  * The phone's photo map, cached per (organization, warehouse) for 4 hours (the
