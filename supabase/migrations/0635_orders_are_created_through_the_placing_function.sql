@@ -83,7 +83,12 @@
 -- and nothing is applied), before the two CREATE OR REPLACE TRIGGER
 -- statements. No rows are scanned or rewritten: the build is the catalog
 -- writes, a few milliseconds. lock_timeout 900ms bounds any other wait.
--- A call already running finishes on the body it started with.
+-- A placing call that began before this file commits runs the earlier body,
+-- which raises no flag. If it reaches its insert after the commit, the header
+-- gate refuses it (P0001, hint order_entry), the whole call is undone, nothing
+-- is recorded under its key, and the same key sent again places the order.
+-- The window is the length of one placing call around the commit, so the file
+-- is released at a quiet time.
 --
 -- ── STEPS ─────────────────────────────────────────────────────────────────
 --   0. set lock_timeout = 900ms.
