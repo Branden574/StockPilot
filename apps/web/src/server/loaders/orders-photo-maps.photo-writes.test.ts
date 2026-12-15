@@ -385,9 +385,9 @@ describe('one organization’s photo write never empties another organization’
   });
 });
 
-describe('what one photo write costs an organization with 841 photographed items', () => {
-  it('both maps are built again on the next visits: one image-row read and one sign call of 841 paths each, none over 1,000', async () => {
-    const big = madeUpPhotoRows({ organizationId: ORG, warehouseId: WH, count: 841, seed: 9 });
+describe('what one photo write costs an organization with 900 photographed items', () => {
+  it('both maps are built again on the next visits: one image-row read and one sign call of 900 paths each, none over 1,000', async () => {
+    const big = madeUpPhotoRows({ organizationId: ORG, warehouseId: WH, count: 900, seed: 9 });
     for (const r of big.rows) {
       world.rows.push(r);
       world.objects.add(r.storage_path as string);
@@ -411,7 +411,7 @@ describe('what one photo write costs an organization with 841 photographed items
     // The map of this warehouse is rebuilt for the web and again for the phone: two sign calls in all.
     expect(signCalls).toHaveLength(2);
     for (const call of signCalls) {
-      expect(call.length).toBeGreaterThanOrEqual(841);
+      expect(call.length).toBeGreaterThanOrEqual(900);
       expect(call.length).toBeLessThanOrEqual(1000);
     }
     expect(reads() - readsBefore).toBe(2);
