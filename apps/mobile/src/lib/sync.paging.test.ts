@@ -747,6 +747,34 @@ describe('a wipe, or a change of account, while the pages are coming', () => {
     expect(itemIds()).toEqual([]);
   });
 
+  it('a wipe asked for during a last page that carries no items writes no cursor', async () => {
+    // The route answers a page after a cursor with nothing when the rows that
+    // followed were archived meanwhile.
+    const s = server([1, 2, 3, 4], 2, {
+      before: (n) => {
+        if (n === 1) meta.generation += 1;
+      },
+      shape: (n, a) => (n === 1 ? { serverTime: T(1), items: [] } : a),
+    });
+    expect(await pullSnapshot(true)).toBeNull();
+    expect(s.paths).toHaveLength(2);
+    expect(meta.store.has(CURSOR)).toBe(false);
+  });
+
+  it('a wipe asked for while the last page of a delta is written leaves the old cursor', async () => {
+    const since = '2026-12-15T08:00:00.000Z';
+    meta.store.set(CURSOR, since);
+    server([2, 3, 4], 2, { changed: [2, 3, 4].map(uid) });
+    let writes = 0;
+    meta.onRun = (sql) => {
+      // The one row of the last page.
+      if (/into items/.test(sql) && ++writes === 3) meta.generation += 1;
+    };
+    expect(await pullSnapshot()).toBeNull();
+    expect(writes).toBe(3);
+    expect(meta.store.get(CURSOR)).toBe(since);
+  });
+
   it('the account changes during a later page: nothing more is written, and no cursor', async () => {
     const s = server([1, 2, 3, 4, 5, 6], 2, {
       before: (n) => {
