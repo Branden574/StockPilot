@@ -32,6 +32,7 @@ import {
  * statement, a wrong parameter or a guard that deletes an operator's unsynced
  * count fails here rather than on a warehouse floor.
  */
+// Re-pinned by phone/sitting-1215-c: the snapshot request path now carries itemsLimit=2000.
 
 const netMock = vi.hoisted(() => ({
   getNetworkStateAsync: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),

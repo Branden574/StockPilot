@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { adjustSendGate } from './adjust-outbox';
 import { endAccountEpoch } from './account-epoch';
 import { pullSnapshot, syncNow } from './sync';
-import { itemsLoadingNow, subscribeItemsLoading } from './snapshot-paging';
 
 /**
  * THE PAGED SNAPSHOT PULL (snapshot-paging.ts), run through pullSnapshot on a
@@ -32,6 +31,8 @@ const meta = vi.hoisted(() => ({
   markUnconfirmed: null as null | (() => void),
   liveUserId: 'u1' as string | null,
   liveOrgId: 'org-1' as string | null,
+  stepUpOwed: false,
+  setUpHold: null as null | 'owed',
   pending: [] as unknown[],
   log: [] as string[],
 }));
@@ -75,10 +76,18 @@ vi.mock('./queue', () => ({
   markHeld: vi.fn(),
 }));
 vi.mock('./session-scope', () => ({
-  liveOutboxScope: vi.fn(async () => ({ orgId: meta.liveOrgId, userId: meta.liveUserId })),
+  liveOutboxScope: vi.fn(async () => ({
+    orgId: meta.liveOrgId,
+    userId: meta.liveUserId,
+    stepUpOwed: meta.stepUpOwed,
+  })),
 }));
 const apiMock = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock('./api', () => apiMock);
+vi.mock('./set-up-hold', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./set-up-hold')>()),
+  setUpHoldIn: () => meta.setUpHold,
+}));
 vi.mock('./account-disabled-state', () => ({ getAccountDisabled: () => false }));
 vi.mock('./enabled-modules', () => ({
   ENABLED_MODULES_META_KEY: 'enabled_modules',
@@ -280,6 +289,8 @@ beforeEach(() => {
   meta.onRun = null;
   meta.liveUserId = 'u1';
   meta.liveOrgId = 'org-1';
+  meta.stepUpOwed = false;
+  meta.setUpHold = null;
   meta.log = [];
   // What db.ts clearOrgScopedTables clears (and deleteOrgData's generation bump).
   meta.wipe = () => {
@@ -804,6 +815,45 @@ describe('a wipe, or a change of account, while the pages are coming', () => {
   });
 });
 
+describe('the holds of the top of the pull are checked before every later page', () => {
+  const since = '2026-12-15T08:00:00.000Z';
+  const pausedAfterPageOne = (hold: () => void) => {
+    meta.store.set(CURSOR, since);
+    // The hold comes up once page one's rows are written.
+    let armed = false;
+    meta.onRun = (sql) => {
+      if (/into items/.test(sql) && !armed) {
+        armed = true;
+        hold();
+      }
+    };
+    return server([2, 3, 4, 5, 6], 2, { changed: [2, 3, 4, 5, 6].map(uid) });
+  };
+
+  it.each([
+    ['the session owes its authenticator code', () => { meta.stepUpOwed = true; }, () => { meta.stepUpOwed = false; }],
+    ['the set-up hold is up', () => { meta.setUpHold = 'owed'; }, () => { meta.setUpHold = null; }],
+  ])('%s: no second request, no write, the record stays, the cursor is unchanged; when it lifts the pull continues', async (_n, raise, lift) => {
+    const s = pausedAfterPageOne(raise);
+    expect(await pullSnapshot()).toBeNull();
+    expect(s.paths).toHaveLength(1);
+    expect(meta.store.get(CURSOR)).toBe(since);
+    const rec = record();
+    expect(rec).toMatchObject({ afterId: uid(3), stored: 2 });
+    expect(itemIds()).toEqual([uid(1), uid(2), uid(3), uid(900)]);
+    // The next pull is held at the top; nothing is read.
+    expect(await pullSnapshot()).toBeNull();
+    expect(s.paths).toHaveLength(1);
+    // The hold lifts: the next pull continues from the record.
+    lift();
+    meta.onRun = null;
+    await pullSnapshot();
+    expect(s.paths[1]).toContain(`itemsAfter=${uid(3)}`);
+    expect(meta.store.get(CURSOR)).toBe(T(0));
+    expect(record()).toBeNull();
+  });
+});
+
 describe('an answer that is not a later page', () => {
   const dropsTheRecord = async (shape: (n: number, a: Record<string, unknown>) => Record<string, unknown>) => {
     const s = server([1, 2, 3, 4, 5, 6], 2, { shape });
@@ -930,38 +980,6 @@ describe('one pull at a time, the drain behind the whole of it', () => {
     await Promise.all([first, tick]);
     expect(s.paths).toHaveLength(3); // one pull, three pages
     expect(meta.log).toEqual(['page0', 'page1', 'page2', 'drain']);
-  });
-});
-
-describe('what the screens read while a paged full pull is out', () => {
-  it('stored-so-far grows with each page, and is empty when the pull ends', async () => {
-    const seen: (number | null)[] = [];
-    const off = subscribeItemsLoading(() => seen.push(itemsLoadingNow()));
-    server([1, 2, 3, 4, 5], 2);
-    await pullSnapshot(true);
-    off();
-    expect(seen).toEqual([2, 4, null]);
-    expect(itemsLoadingNow()).toBeNull();
-  });
-
-  it('a delta that pages shows nothing (only a full pull is a first sync)', async () => {
-    meta.store.set(CURSOR, '2026-12-15T08:00:00.000Z');
-    const seen: (number | null)[] = [];
-    const off = subscribeItemsLoading(() => seen.push(itemsLoadingNow()));
-    server([2, 3, 4, 5], 2, { changed: [2, 3, 4, 5].map(uid) });
-    await pullSnapshot();
-    off();
-    expect(seen).toEqual([]);
-  });
-
-  it('a pull that stops on a failed page does not leave the line up', async () => {
-    server([1, 2, 3, 4], 2, {
-      before: (n) => {
-        if (n === 1) throw new TypeError('Network request failed');
-      },
-    });
-    await pullSnapshot(true);
-    expect(itemsLoadingNow()).toBeNull();
   });
 });
 

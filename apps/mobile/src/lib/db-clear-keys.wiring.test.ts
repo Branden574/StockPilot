@@ -61,6 +61,7 @@ vi.mock('./api', () => ({ api: vi.fn() }));
  * (db.ts markCacheUnconfirmed), but not the record, which it then sets: the
  * same list, pinned against sync.ts's writers the same way, in (4).
  */
+// Re-pinned by phone/sitting-1215-c: the paged pull adds pull_progress and full_pull_owed to the keys a wipe clears.
 
 const read = (rel: string) => readFileSync(path.resolve(__dirname, rel), 'utf8');
 
@@ -128,7 +129,6 @@ describe('clearOrgScopedTables clears every org-scoped meta key sync.ts persists
   const persisted = persistedMetaKeys(syncSrc);
 
   // S75 added bundles_refill: the kits a pull found missing (bundle-refill.ts).
-  // The paged pull added pull_progress and full_pull_owed (snapshot-paging.ts).
   it('sync.ts persists the eight keys we know about (guard on the guard)', () => {
     expect(persisted.sort()).toEqual(
       [

@@ -81,7 +81,6 @@ import {
   readLaterPage,
   sameAccountAndWorkspace,
   serializeProgress,
-  setItemsLoading,
   snapshotPath,
   type PullProgress,
 } from './snapshot-paging';
@@ -1080,83 +1079,82 @@ async function continuePagedPull(
   let rec = start;
   let raw = startRaw;
   const full = rec.mode === 'full';
-  // "Loading items: N so far" is for a first sync, which is a full pull.
-  if (full) setItemsLoading(rec.stored);
-  try {
-    for (;;) {
-      if (moved()) return discardedByWipe();
-      // The same account and workspace as page one, or this is not its pull.
-      if (!sameAccountAndWorkspace(rec, await liveOutboxScope())) {
-        console.warn('[sync] the account or workspace changed between snapshot pages; the pull was left for the next one');
-        return null;
-      }
-      let page: SnapshotResponse;
-      try {
-        page = await api<SnapshotResponse>(snapshotPath(rec.since, rec.afterId), {
-          ...(rec.userId ? { asUserId: rec.userId } : {}),
-          ...(rec.orgId ? { orgId: rec.orgId } : {}),
-        });
-        adjustSendGate.serverAnswered();
-      } catch (e) {
-        if (wasAnswered(e)) adjustSendGate.serverAnswered();
-        else adjustSendGate.noAnswer();
-        console.warn('[sync] snapshot page failed', e);
-        return null;
-      }
-      const verdict = readLaterPage(page, rec.afterId);
-      if (verdict.kind === 'not-a-page') {
-        // An older server answering the whole snapshot again, or an answer
-        // out of order: nothing of it is applied, the record goes, and the
-        // next tick starts clean.
-        console.warn('[sync] a snapshot page was not the next page; the pull was dropped');
-        await dropPullProgress(db, moved);
-        return null;
-      }
-      const last = verdict.next === null;
-      const next: PullProgress = last
-        ? rec
-        : { ...rec, afterId: verdict.next as string, stored: rec.stored + page.items.length };
-      let applied = false;
-      await withDbTransaction(db, async () => {
-        if (moved()) return;
-        // The record this pull is continuing is still there, and for a delta
-        // the cursor it asked from has not moved: a wipe clears both.
-        if ((await getMeta(PULL_PROGRESS_META_KEY)) !== raw) return;
-        if (rec.mode === 'delta' && (await getMeta('last_synced_at')) !== rec.since) return;
-        if (!(await writeItems(db, page.items, rec.stamp, moved))) return;
-        if (page.removedCut === true && rec.mode === 'delta') {
-          await setMeta(FULL_PULL_OWED_META_KEY, '1');
-        }
-        if (!last) {
-          if (moved()) return;
-          await setMeta(PULL_PROGRESS_META_KEY, serializeProgress(next));
-          applied = true;
-          return;
-        }
-        if (full && !(await fullPullEndSteps(db, rec.stamp, rec.sweepBundles, rec.userId, moved))) {
-          return;
-        }
-        if (moved()) return;
-        await setMeta('last_synced_at', rec.t0);
-        if (full) await clearFullPullOwed();
-        await setMeta(PULL_PROGRESS_META_KEY, '');
-        applied = true;
-      });
-      if (!applied) return moved() ? discardedByWipe() : null;
-      if (last) {
-        return {
-          items: rec.stored + page.items.length,
-          pos: base?.pos ?? 0,
-          counts: base?.counts ?? 0,
-          bundles: base?.bundles ?? 0,
-        };
-      }
-      rec = next;
-      raw = serializeProgress(next);
-      if (full) setItemsLoading(rec.stored);
+  for (;;) {
+    if (moved()) return discardedByWipe();
+    // The same account and workspace as page one, or this is not its pull.
+    const live = await liveOutboxScope();
+    // The holds of the top of pullSnapshot, again: a pull of many pages
+    // runs for a long time. No request, no write, the record stays; the
+    // next pull's holds decide.
+    if (live.stepUpOwed) return null;
+    if (setUpHoldIn(live.userId)) return null;
+    if (!sameAccountAndWorkspace(rec, live)) {
+      console.warn('[sync] the account or workspace changed between snapshot pages; the pull was left for the next one');
+      return null;
     }
-  } finally {
-    setItemsLoading(null);
+    let page: SnapshotResponse;
+    try {
+      page = await api<SnapshotResponse>(snapshotPath(rec.since, rec.afterId), {
+        ...(rec.userId ? { asUserId: rec.userId } : {}),
+        ...(rec.orgId ? { orgId: rec.orgId } : {}),
+      });
+      adjustSendGate.serverAnswered();
+    } catch (e) {
+      if (wasAnswered(e)) adjustSendGate.serverAnswered();
+      else adjustSendGate.noAnswer();
+      console.warn('[sync] snapshot page failed', e);
+      return null;
+    }
+    const verdict = readLaterPage(page, rec.afterId);
+    if (verdict.kind === 'not-a-page') {
+      // An older server answering the whole snapshot again, or an answer
+      // out of order: nothing of it is applied, the record goes, and the
+      // next tick starts clean.
+      console.warn('[sync] a snapshot page was not the next page; the pull was dropped');
+      await dropPullProgress(db, moved);
+      return null;
+    }
+    const last = verdict.next === null;
+    const next: PullProgress = last
+      ? rec
+      : { ...rec, afterId: verdict.next as string, stored: rec.stored + page.items.length };
+    let applied = false;
+    await withDbTransaction(db, async () => {
+      if (moved()) return;
+      // The record this pull is continuing is still there, and for a delta
+      // the cursor it asked from has not moved: a wipe clears both.
+      if ((await getMeta(PULL_PROGRESS_META_KEY)) !== raw) return;
+      if (rec.mode === 'delta' && (await getMeta('last_synced_at')) !== rec.since) return;
+      if (!(await writeItems(db, page.items, rec.stamp, moved))) return;
+      if (page.removedCut === true && rec.mode === 'delta') {
+        await setMeta(FULL_PULL_OWED_META_KEY, '1');
+      }
+      if (!last) {
+        if (moved()) return;
+        await setMeta(PULL_PROGRESS_META_KEY, serializeProgress(next));
+        applied = true;
+        return;
+      }
+      if (full && !(await fullPullEndSteps(db, rec.stamp, rec.sweepBundles, rec.userId, moved))) {
+        return;
+      }
+      if (moved()) return;
+      await setMeta('last_synced_at', rec.t0);
+      if (full) await clearFullPullOwed();
+      await setMeta(PULL_PROGRESS_META_KEY, '');
+      applied = true;
+    });
+    if (!applied) return moved() ? discardedByWipe() : null;
+    if (last) {
+      return {
+        items: rec.stored + page.items.length,
+        pos: base?.pos ?? 0,
+        counts: base?.counts ?? 0,
+        bundles: base?.bundles ?? 0,
+      };
+    }
+    rec = next;
+    raw = serializeProgress(next);
   }
 }
 

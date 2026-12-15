@@ -2,7 +2,6 @@ import { FileLock } from 'lucide-react-native';
 import * as React from 'react';
 import { View } from 'react-native';
 
-import { ItemsLoadingLine } from '@/components/items-loading-line';
 import { Card } from '@/components/ui/card';
 import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
@@ -199,7 +198,6 @@ export default function AuditLogAdmin() {
       data={rows}
       header={cut ? <CutShortNote line={CUT_SHORT_LISTS.audit.line} /> : undefined}
       loading={loading || waiting}
-      loadingNote={waiting ? <ItemsLoadingLine /> : undefined}
       refreshing={refreshing}
       onRefresh={refresh}
       keyExtractor={(a) => a.id}

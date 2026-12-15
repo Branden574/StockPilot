@@ -67,6 +67,7 @@ import { UNCONFIRMED_SETTLE_MS, unconfirmedStock } from './unconfirmed-stock';
  * receipts. This file fails on exactly those mutations; the pins stay, because
  * they see import wiring that mocks hide.
  */
+// Re-pinned by phone/sitting-1215-c: the snapshot request path now carries itemsLimit=2000.
 
 const netMock = vi.hoisted(() => ({
   getNetworkStateAsync: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),

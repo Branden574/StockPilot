@@ -79,6 +79,7 @@ import {
  * last describe pins the combined rule: a count fetched before the account's
  * own workspace is saved is not stored.
  */
+// Re-pinned by phone/sitting-1215-c: the snapshot request path now carries itemsLimit=2000.
 
 const sqlite = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('expo-sqlite', () => ({ openDatabaseAsync: sqlite.open }));

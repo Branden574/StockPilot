@@ -206,28 +206,3 @@ export function readLaterPage(
   }
   return { kind: 'page', next: c };
 }
-
-/*
- * What a screen shows while a paged FULL pull is out. Held in memory by the
- * pull (sync.ts), read by use-items-loading.ts.
- */
-let loadingStored: number | null = null;
-const loadingListeners = new Set<() => void>();
-
-/** Items stored so far by the paged full pull running now; null when none is. */
-export function itemsLoadingNow(): number | null {
-  return loadingStored;
-}
-
-export function setItemsLoading(stored: number | null): void {
-  if (loadingStored === stored) return;
-  loadingStored = stored;
-  for (const fn of [...loadingListeners]) fn();
-}
-
-export function subscribeItemsLoading(fn: () => void): () => void {
-  loadingListeners.add(fn);
-  return () => {
-    loadingListeners.delete(fn);
-  };
-}

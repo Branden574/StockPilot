@@ -28,8 +28,7 @@ const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 
 /** File (from apps/mobile) -> classic-projection SHA-256 of that file at b64bd37cc. */
 export const CLASSIC_PINS: Readonly<Record<string, string>> = {
-  // Re-pinned by phone/sitting-1215-c: the spinner screens that wait for the first sync say "Loading items: N so far" while a paged full pull is out (data-list-screen.tsx takes an optional loadingNote; the Admin lists, Bundles, a bundle and Settings > Integrations pass it), and po/[id].tsx's load error says "tap Try again" instead of "pull to retry"; Classic code changes, no look changes beyond that one line.
-  // Re-pinned by phone/sitting-1215-c: the spinner screens that wait for the first sync say "Loading items: N so far" while a paged full pull is out (data-list-screen.tsx takes an optional loadingNote; the Admin lists, Bundles, a bundle and Settings > Integrations pass it), and po/[id].tsx's load error says "tap Try again" instead of "pull to retry"; Classic code changes, no look changes beyond that one line.
+  // Re-pinned by phone/sitting-1215-c: po/[id].tsx's load error says "tap Try again" instead of "pull to retry"; Classic code changes, no look changes.
   // Re-pinned by phone/sitting-1215-b: po/[id].tsx reads every line of an order and po-import/[id].tsx says when a scan kept only part of the document; Classic code changes, no look changes.
   // Re-pinned by phone/sitting-1215: po-import/[id].tsx (every line of a long import is shown or said not to be, F9) and notifications.tsx (one read per burst of changes) change Classic code; no look changes.
   // Re-pinned for S75 (Classic is meant to change: the Bundles card shows only for a member the
@@ -315,7 +314,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // 63de1a32...2058.
   // Re-pinned by feat/admins-list-members-without-authenticator (Classic is meant to change: the Team screen shows the read-only Authenticator set-up list after its rows, to an owner or admin who holds Invite members, and the list screen takes an optional footer; data-list-screen was 1520810c...6ff7, team was ed5e5e4b...162a; owner's go 2026-12-14, 'finish all these').
   'src/components/data-list-screen.tsx':
-    'aa7c6bb1dcfcd7923e73153b58c7791f9238dbf270ac98d375b0fcb8c6554cc5',
+    '4a5e32dba6444b5867c77942d6ca10d116abb2167b4e3d2aca2bb660dda933ee',
   // Re-pinned for the picker choosing the rack on the phone (Classic is meant to change: each
   // line shows the racks holding its item, the suggested one first, and once a quantity is entered
   // the picker may choose another rack or split the line across racks; Complete picking then always
@@ -762,7 +761,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B162 (Classic is meant to change: when an open event names this kit from the chosen warehouse, Distribute shows "Linked event" with "Pick an event", the events and "Not for an event" as choices, sends the choice with the hand-out and refuses with "An open event names this kit from this warehouse. Pick the event, or choose Not for an event. Nothing was distributed." when none is chosen; nothing else on the screen moves; owner's delegation 2026-12-08). Before this the pin was 4aacd8b8...b3bc.
   // Re-pinned again for B162 review fix (Classic is meant to change: choosing another warehouse clears the event chosen for the first, so the question starts unanswered; owner's delegation 2026-12-08). Before this the pin was 2a8d1605...aeaf.
   // Re-pinned for N50 (Classic is meant to change: after the refusal "That event already has its hand-out. Nothing was distributed." the event chosen is cleared and the events are read again, so that event is no longer offered; no new sentence; owner's delegation 2026-12-08). Before this the pin was 6e9c81cf...9f73.
-  'app/bundles/[id].tsx': '952b6aa2a5813b72f1b72e5e71efd0afcc2ee86639268cd24c9c3cc20dd18884',
+  'app/bundles/[id].tsx': '84ca9d7366c1b6e8d93b52f8c74324ebc12a2de5fdae864ceb9e3effd7a9aeab',
   // Re-pinned for S75 (Classic is meant to change: the list is read and shown, and Refresh
   // offered, only for a member the side menu offers Bundles to). Before S75 the projection was
   // edbf916d...8aff, the pin it had.
@@ -774,7 +773,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // account and workspace they were read for, a read for another is dropped, and only this
   // account's kits in this workspace are drawn). Before this the pin was 3baa922e...68bd.
   // Re-pinned by fix/n112-n119-phone-text-sizes (N114: at the accessibility text sizes Back and Refresh share a wrapping row with the title under it; Classic is meant to change). Before this the pin was 742f56ff...2bbd.
-  'app/bundles/index.tsx': '51dc3a5e6029fccce43a838c924e94cde68a9037fccf298632b7a3adfbe924f6',
+  'app/bundles/index.tsx': '064925827f82b098f2f971e969efc35755af96337f1012386cff5f4742e073e0',
   'app/exceptions/[id].tsx': '7562d38c59ec2f655fabac8cf198bfabb9b367a436b0720a80c5916d62b0fa11',
   // Re-pinned with the owner's yes for B58 (Classic is meant to change: the list shows the group
   // that was just made). Before this the pin was a3ad2b67...9832.
@@ -933,7 +932,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was f9ab5542...34d3.
   'app/(drawer)/admin/audit.tsx':
-    '6a8c7d47c530ea06571d0e269c9e62a1693aea2b9bed2b3c86ba0e86a2232757',
+    '71054ca54c9b6616aa4d7a88cc4552fb07d2bdb575fd4f84f0d9cd3addddac28',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 38b01604...23a0, the pin it had.
@@ -954,7 +953,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // 7fa9a3cf...de4f.
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 85f65459...395e.
-  'app/(drawer)/admin/bins.tsx': 'd99e538f4e45704b782945af702e29239ee5f397f99d3492578191f86de872b0',
+  'app/(drawer)/admin/bins.tsx': 'ec346207cf23bacc4099258290b3548bb4cc02e354fd2de348bd61c4c19fb5cb',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // d71f8843...5524, the pin it had.
@@ -976,7 +975,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 9cc95174...6af7.
   'app/(drawer)/admin/charters.tsx':
-    '8951ee646ef20f6541a265c362550b85d032f8541a86066ba73bf8b7f7753640',
+    'e6edb96de11e61de95de6720fa88d8aa2b5eb643703adbce4251ee2042280d06',
   // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
   // opens for a member who holds organization:update, the permission the web's Admin pages check,
   // from what this account saved, never by role; anyone else sees the restricted screen, whose words
@@ -994,7 +993,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // 10d37fd8...44b0.
   'app/(drawer)/admin/index.tsx':
-    '9b1b1dd5053acf2fb95abd75680d9ddd74b93a460b344f23b9559b1daf499bd6',
+    'ca2fcf16768b6212bd75ddc297ce82b993de03bc25a172cd2bc412ea3d1781a0',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 8ee431a8...f564, the pin it had.
@@ -1016,7 +1015,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was c024b426...9903.
   'app/(drawer)/admin/uom-conversions.tsx':
-    '5620fec13f1eeb8a2590d2a28e6931c0c42fecc40347611228c5ea732917409d',
+    'b5f4e02de94194f7448f6f396c5be10ea47bd5c9435d01b4718f59affab8ee4c',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, an older read that lands last is dropped, and a role sheet opened in another
   // workspace closes). Before B124 the projection was fa67ffef...f540, the pin it had.
@@ -1047,7 +1046,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // c98b3f16...29f6.
   // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the role pills sit under the email; Classic is meant to change). Before this the pin was fea25656...65c3.
   'app/(drawer)/admin/users.tsx':
-    '2c7d41200fb8f1299f4cd4cf6f86aed3e253a8d663c489bc33bdfc5c8aace4b9',
+    'ec85463effb8ad6a7ddcfe5f50a08e0d3a0ac0109dbb53d8bff21dbd4ba49968',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.
@@ -1069,7 +1068,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B55 (Classic is meant to change: the list says when it shows only the first rows). Before this the pin was d605027a...acf7.
   // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the match chip sits under the lines and the code, arrow and SKU row wraps, only at the accessibility text sizes; Classic is meant to change). Before this the pin was d7ff8b28...10f3.
   'app/(drawer)/admin/vendor-mappings.tsx':
-    'b18fd30ac6a03455c292af94849b0fb3977041fede2f0b0e2c53d57a7f328670',
+    '1bf20e0eb4d3f9cd099f378983e891c857950b29c26901be384718cfec7778cd',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 4fa3b12d...8a08, the pin it had.
@@ -1091,7 +1090,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 08261f44...4f24.
   'app/(drawer)/admin/warehouses.tsx':
-    '4cc5155365c67e5ac03358bcf77cc1fc3f4aebd2c3d19e3248372aee640e259f',
+    'fd9d5a4a60c438c4e00989e179ff5abcd20a4a197b26b5c947c35491305e98df',
   'app/(drawer)/ai.tsx': '1e1f6b6e86817bb952cd00ddaf5cd0eb32273ef8053b99fd32f15fd79e914371',
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 9d359357...439c.
@@ -1136,7 +1135,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // bc783ca9...b41f.
   // Re-pinned by fix/n112-n119-phone-text-sizes (N115: the No access / not enabled / denied state scrolls; Classic is meant to change). Before this the pin was 18a53788...2dba.
   'app/(drawer)/settings/integrations.tsx':
-    '9810f1e180341e17030d5fb167d824f54cda4c4c97b5451cacee47b346150d01',
+    '25f7809115161da7bf2017275556d9ee55fe31a39ea37b778a71eb77a89bc055',
   // Re-pinned for the "Not sent" heading (Classic is meant to change: the group of changes that
   // were never applied is headed NOT SENT, as the Settings row and the sync badge count it; the
   // owner said yes to changing this file for this change). The Classic projection and the Liquid

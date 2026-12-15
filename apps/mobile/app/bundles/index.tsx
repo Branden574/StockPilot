@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ItemsLoadingLine } from '@/components/items-loading-line';
 import { Card } from '@/components/ui/card';
 import { SceneBackground } from '@/components/ui/glass/scene-background';
 import {
@@ -280,7 +279,6 @@ export default function BundlesList() {
         }
       >
         {body.spinner ? <ActivityIndicator color={c.ink} style={{ marginTop: space.xl }} /> : null}
-        {body.spinner && waitingForPull ? <ItemsLoadingLine /> : null}
         {gate.words ? (
           <Body muted style={styles.empty}>
             {gate.words}
