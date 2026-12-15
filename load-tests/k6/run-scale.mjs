@@ -52,7 +52,17 @@
 //                         ladder value), then one data check over all of them.
 //                         run-all.sh refuses to run unless this runner started it.
 //   --scenario F          k6 scenario, a file in load-tests/k6/scenarios/
-//                         (default scenarios/10-roles-workload.js)
+//                         (default scenarios/10-roles-workload.js; scenarios/11-cadence-workload.js
+//                         with --steps)
+//
+// The cadence mode (scenarios 11 and 12; see load-tests/README.md): instead of --ladder,
+//   --steps "steady=30s:5m,fast=10s:2m,burst=10s:5m,recovery=30s:5m"
+//                         name=cadence:duration, in order. Each account does one action every
+//                         cadence; a step named burst runs scenario 12. --warmup runs at the
+//                         first step's cadence. Needs --accounts N (seeding) or a --manifest of
+//                         the cadence layout; --headcount, --warehouses, --movements-per-item and
+//                         --photos go to the seeder, which also seeds the picking orders and
+//                         cycle counts the rounds of all the runs use.
 //   --manifest M          reuse an organization seeded earlier instead of seeding
 //   --keep                do not tear down at the end
 //   --continue-on-fail    run the next step even when a step failed its thresholds
@@ -76,6 +86,7 @@ import {
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { roundsNeeded } from './lib/cadence.js';
 import { isLoopbackUrl, localTarget } from './lib/safety.js';
 import { assignPhases, parseRefusals } from './tools/outbound-phases.mjs';
 import {
@@ -332,10 +343,33 @@ function run(cmd, args, opts = {}) {
   return res.status;
 }
 
+/** "90s", "3m" or "1h" in seconds. */
+function seconds(d) {
+  const m = /^(\d+(?:\.\d+)?)(s|m|h)$/.exec(String(d));
+  if (!m) return 0;
+  return Number(m[1]) * { s: 1, m: 60, h: 3600 }[m[2]];
+}
+
+/** "steady=30s:5m,burst=10s:5m" to [{ name, cadenceS, duration }]. */
+function parseSteps(text) {
+  const out = [];
+  for (const part of text.split(',')) {
+    const m = /^([a-z][a-z0-9-]*)=(\d+(?:\.\d+)?)s:(\d+(?:\.\d+)?[smh])$/.exec(part.trim());
+    if (!m) throw new Error(`--steps entries look like name=30s:5m (got "${part}").`);
+    if (out.some((s) => s.name === m[1])) throw new Error(`--steps names "${m[1]}" twice.`);
+    const cadenceS = Number(m[2]);
+    if (!(cadenceS > 0)) throw new Error('A step cadence must be above 0 s.');
+    if (seconds(m[3]) > 50 * 60) throw new Error('A step is limited to 50m (sessions last 1 h).');
+    out.push({ name: m[1], cadenceS, duration: m[3] });
+  }
+  if (out.length === 0) throw new Error('--steps is empty.');
+  return out;
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   // Only the suite's own scenarios, before anything else.
-  const scenario = scenarioFile(args.scenario);
+  const scenario = scenarioFile(args.scenario ?? (args.steps ? 'scenarios/11-cadence-workload.js' : undefined));
   if (args['all-scenarios'] && args.scenario)
     throw new Error("--all-scenarios runs run-all.sh's list: give it or --scenario, not both.");
   // Every address, checked before anything connects.
@@ -354,9 +388,14 @@ async function main() {
   if (spawnSync('k6', ['version'], { encoding: 'utf8', env: childEnv() }).status !== 0)
     throw new Error('k6 is not installed (brew install k6).');
 
-  const ladder = String(args.ladder ?? '25,50,100,250')
-    .split(',')
-    .map((s) => Number(s.trim()));
+  const cadenceSteps = args.steps ? parseSteps(String(args.steps)) : null;
+  if (cadenceSteps && args.ladder) throw new Error('--steps and --ladder are two modes: give one.');
+  if (cadenceSteps && args['all-scenarios']) throw new Error('--steps does not combine with --all-scenarios.');
+  const ladder = cadenceSteps
+    ? cadenceSteps.map((s) => s.cadenceS)
+    : String(args.ladder ?? '25,50,100,250')
+        .split(',')
+        .map((s) => Number(s.trim()));
   if (ladder.some((n) => !Number.isFinite(n) || n <= 0))
     throw new Error('--ladder must be positive numbers');
   const duration = String(args.duration ?? '3m');
@@ -392,6 +431,7 @@ async function main() {
       out,
       server,
       mark,
+      cadenceSteps,
     });
   } catch (e) {
     error = e;
@@ -430,11 +470,12 @@ async function runLadder({
   out,
   server,
   mark,
+  cadenceSteps,
 }) {
   const manifestPath = args.manifest ? resolve(String(args.manifest)) : join(out, 'manifest.json');
   if (!args.manifest) {
     mark('seeding');
-    const code = run('node', [
+    const seedArgs = [
       join(TOOLS, 'seed.mjs'),
       '--items',
       String(args.items ?? 1000),
@@ -442,7 +483,16 @@ async function runLadder({
       String(args['users-per-role'] ?? 20),
       '--out',
       manifestPath,
-    ]);
+    ];
+    if (cadenceSteps) {
+      if (args.accounts === undefined) throw new Error('--steps needs --accounts N (or a --manifest of the cadence layout).');
+      // The orders and counts the rounds of every run use: one per round slot, and a margin.
+      const slots = Math.min(400, roundsNeeded(cadenceSteps, seconds(warmup)) + 4);
+      seedArgs.push('--accounts', String(args.accounts), '--pick-orders-per-account', String(slots), '--count-slots', String(slots));
+      for (const name of ['headcount', 'warehouses', 'movements-per-item', 'photos', 'pos'])
+        if (args[name] !== undefined) seedArgs.push(`--${name}`, String(args[name]));
+    }
+    const code = run('node', seedArgs);
     if (code !== 0) throw new Error('seeding failed');
   }
   const manifest = readJson(manifestPath);
@@ -468,13 +518,26 @@ async function runLadder({
         // --all-scenarios runs no warm-up.
         warmup: args['all-scenarios'] ? '0s' : warmup,
         scenario: scenario.split('/load-tests/')[1] || scenario,
+        // Cadence mode only (undefined, so left out, in November's mode).
+        cadence: cadenceSteps
+          ? {
+              steps: cadenceSteps,
+              accounts: manifest.scale.accounts,
+              headcount: manifest.scale.headcount,
+              warehouses: manifest.scale.warehouses,
+              movementsPerItem: manifest.scale.movementsPerItem,
+              photos: manifest.scale.photos,
+              pickSlots: manifest.scale.pickSlots,
+              countSlots: manifest.scale.countSlots,
+            }
+          : undefined,
       },
       null,
       1,
     ),
   );
 
-  const k6Env = (actors, dur, summaryOut) =>
+  const k6Env = (actors, dur, summaryOut, extra = {}) =>
     childEnv({
       LOADTEST_MANIFEST: manifestPath,
       LOADTEST_ACTORS: String(actors),
@@ -483,7 +546,37 @@ async function runLadder({
       K6_NO_USAGE_REPORT: 'true',
       // Each adjust's token, sent and answered, into the console output.
       LOADTEST_WRITE_LOG: '1',
+      ...extra,
     });
+
+  // The steps: November's ladder of actors, or the cadence steps.
+  const steps = cadenceSteps
+    ? cadenceSteps.map((c) => ({
+        name: c.name,
+        cadenceS: c.cadenceS,
+        duration: c.duration,
+        scenario: c.name === 'burst' ? scenarioFile('scenarios/12-burst-workload.js') : scenario,
+        label: `${c.name}: every account one action every ${c.cadenceS} s, for ${c.duration}`,
+      }))
+    : ladder.map((actors) => ({
+        name: String(actors),
+        actors,
+        duration,
+        scenario,
+        label: `${actors} actors for ${duration}`,
+      }));
+  if (cadenceSteps) {
+    const m = manifest.scale;
+    if (!m.cadenceFile) throw new Error('--steps needs a manifest seeded with --accounts (the cadence layout).');
+    const need = roundsNeeded(cadenceSteps, seconds(warmup));
+    if (m.pickSlots < need || m.countSlots < need)
+      throw new Error(
+        `The manifest has ${m.pickSlots} picking-order and ${m.countSlots} count slots and these runs use ${need} rounds: seed again with more.`,
+      );
+  }
+  // The first round of the next k6 run: each run takes new rounds, so a picking order or a count
+  // is never used twice across the warm-up and the steps.
+  let roundBase = 0;
 
   if (args['all-scenarios']) {
     const code = runAllScenarios({ args, manifestPath, ladder, duration, out, server, mark });
@@ -493,13 +586,23 @@ async function runLadder({
 
   let failed = false;
   if (warmup !== '0' && warmup !== '0s') {
-    console.log(`\n== warm-up: ${ladder[0]} actors for ${warmup} (not reported)`);
+    console.log(
+      cadenceSteps
+        ? `\n== warm-up: every account one action every ${ladder[0]} s for ${warmup} (not reported)`
+        : `\n== warm-up: ${ladder[0]} actors for ${warmup} (not reported)`,
+    );
     mark('warm-up');
     mkdirSync(join(out, 'warmup'), { recursive: true });
     const before = refusals(server.outboundLog);
     run('k6', ['run', '-q', '--console-output', join(out, 'warmup', 'k6-console.log'), scenario], {
-      env: k6Env(ladder[0], warmup, join(out, 'warmup', 'summary.json')),
+      env: k6Env(
+        ladder[0],
+        warmup,
+        join(out, 'warmup', 'summary.json'),
+        cadenceSteps ? { LOADTEST_CADENCE_S: String(ladder[0]), LOADTEST_ROUND_BASE: '0' } : {},
+      ),
     });
+    if (cadenceSteps) roundBase += Math.ceil(seconds(warmup) / ladder[0]) + 1;
     if (refusals(server.outboundLog) > before) {
       console.log(
         `!! the app tried to reach outside this machine during the warm-up (${server.outboundLog}).`,
@@ -508,11 +611,26 @@ async function runLadder({
     }
   }
 
-  for (const actors of failed ? [] : ladder) {
-    const dir = join(out, 'steps', String(actors));
+  for (const step of failed ? [] : steps) {
+    const dir = join(out, 'steps', step.name);
     mkdirSync(dir, { recursive: true });
-    console.log(`\n== step: ${actors} actors for ${duration}`);
-    mark(`step ${actors}`);
+    console.log(`\n== step: ${step.label}`);
+    mark(`step ${step.name}`);
+    if (cadenceSteps)
+      writeFileSync(
+        join(dir, 'step.json'),
+        JSON.stringify(
+          {
+            name: step.name,
+            cadenceS: step.cadenceS,
+            duration: step.duration,
+            roundBase,
+            scenario: step.scenario.split('/load-tests/')[1] || step.scenario,
+          },
+          null,
+          1,
+        ),
+      );
     const since = psql('select now();').trim();
     writeFileSync(join(dir, 'since.txt'), since);
     const refusedBefore = refusals(server.outboundLog);
@@ -532,9 +650,17 @@ async function runLadder({
     const stopSampler = () => sampler.kill('SIGTERM');
     process.once('exit', stopSampler);
     const consoleLog = join(dir, 'k6-console.log');
-    const code = run('k6', ['run', '-q', '--console-output', consoleLog, scenario], {
-      env: k6Env(actors, duration, join(dir, 'summary.json')),
+    const code = run('k6', ['run', '-q', '--console-output', consoleLog, step.scenario], {
+      env: k6Env(
+        step.actors ?? 0,
+        step.duration,
+        join(dir, 'summary.json'),
+        cadenceSteps
+          ? { LOADTEST_CADENCE_S: String(step.cadenceS), LOADTEST_ROUND_BASE: String(roundBase) }
+          : {},
+      ),
     });
+    if (cadenceSteps) roundBase += Math.ceil(seconds(step.duration) / step.cadenceS) + 1;
     stopSampler();
     process.removeListener('exit', stopSampler);
     writeFileSync(join(dir, 'k6-exit.txt'), String(code));
@@ -543,7 +669,7 @@ async function runLadder({
     writeFileSync(join(dir, 'outbound-refused.txt'), String(refused));
     // From here (snapshot, correctness, the next step's start) the run-level
     // check still counts every refusal.
-    mark(`after step ${actors}`);
+    mark(`after step ${step.name}`);
     run('node', [join(TOOLS, 'pgstat.mjs'), 'snapshot', '--out', join(dir, 'pg-after.json')]);
     let correctnessOk = false;
     if (existsSync(join(dir, 'summary.json'))) {
