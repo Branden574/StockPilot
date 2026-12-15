@@ -15,6 +15,7 @@ import { hasArrayLongerThan } from '@/lib/oversized-array';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
+import { fetchAllRowsByIds } from '@/server/services/lib/fetch-by-ids';
 import { isLinkOpen } from '@/server/services/public-catalog';
 
 import type { OrderRequestRow } from '@/server/services/order-requests';
@@ -487,17 +488,32 @@ export async function POST(req: NextRequest) {
   };
 
   if (link) {
-    const { data: eligibleRows, error: eligErr } = await admin.rpc(
-      'public_link_eligible_items',
-      { p_link_id: link.id, p_warehouse_id: body.warehouseId },
-    );
-    if (eligErr) {
+    // Asked about EXACTLY the submitted ids (a filter on the function's own
+    // answer), never the link's whole catalog: the data API answers at most
+    // 1,000 rows to one read, and a request for an item past them would be
+    // refused although the page shows it. At most MAX_LINES (100) ids, one
+    // batch; the helper batches a longer list under the address limit, and a
+    // batch that fails fails the submit (an unread item is never eligible).
+    let eligibleRows: Array<{ item_id: string; max_qty: number | null }>;
+    try {
+      eligibleRows = await fetchAllRowsByIds<{ item_id: string; max_qty: number | null }>(
+        itemIds,
+        (batch) => (from, to) =>
+          admin
+            .rpc('public_link_eligible_items', { p_link_id: link.id, p_warehouse_id: body.warehouseId })
+            .in('item_id', batch)
+            .order('item_id', { ascending: true })
+            .range(from, to) as unknown as PromiseLike<{
+            data: Array<{ item_id: string; max_qty: number | null }> | null;
+            error: { message: string } | null;
+          }>,
+        { requireList: 'public_link_eligible_items' },
+      );
+    } catch {
       return NextResponse.json({ error: 'internal_error' }, { status: 500 });
     }
     const maxQtyByItem = new Map<string, number | null>(
-      ((eligibleRows ?? []) as Array<{ item_id: string; max_qty: number | null }>).map(
-        (r) => [r.item_id, r.max_qty],
-      ),
+      eligibleRows.map((r) => [r.item_id, r.max_qty]),
     );
     for (const line of dedupedLines) {
       if (!maxQtyByItem.has(line.itemId)) {

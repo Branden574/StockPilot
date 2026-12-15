@@ -6,7 +6,9 @@ import { LINK_UNCHECKED_DIGEST } from '@/lib/known-error-states';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
 
+import { ServiceError } from './context';
 import { fetchAllRowsByIds, reportDegradedRead, settleAsDataError } from './lib/fetch-by-ids';
+import { fetchAllRows } from './lib/paginate';
 import {
   forgetOrgPublicCatalogs,
   keptPublicCatalog,
@@ -108,7 +110,7 @@ export interface PublicRequestContext {
 const PUBLIC_BUCKET_LOW_THRESHOLD = 5;
 
 /** Hard cap on catalog size, matching the previous loader. */
-const CATALOG_LIMIT = 500;
+export const CATALOG_LIMIT = 500;
 
 /**
  * External cover URL to ship in the initial SSR payload. ISBN-imported books
@@ -368,21 +370,105 @@ function deepFreeze(items: PublicCatalogItem[]): readonly Readonly<PublicCatalog
   return Object.freeze(items);
 }
 
+/**
+ * The link's WHOLE eligible set, in item-id order, one window of 1,000 after
+ * another. One unranged read of the function answered at most 1,000 rows (the
+ * data API's cap) and, with no ORDER BY, an arbitrary 1,000 of a larger set
+ * that a stock write could change. A window that fails throws: a part of the
+ * set is never taken for the whole.
+ */
+export async function readEligibleItems(
+  admin: ReturnType<typeof createAdminClient>,
+  linkId: string,
+  warehouseId: string,
+): Promise<EligibleRow[]> {
+  try {
+    return await fetchAllRows<EligibleRow>(
+      (from, to) =>
+        admin
+          .rpc('public_link_eligible_items', { p_link_id: linkId, p_warehouse_id: warehouseId })
+          .order('item_id', { ascending: true })
+          .range(from, to) as unknown as PromiseLike<{
+          data: EligibleRow[] | null;
+          error: { message: string } | null;
+        }>,
+      { requireList: 'public_link_eligible_items' },
+    );
+  } catch (err) {
+    const detail =
+      err instanceof ServiceError ? (err.internalDetail ?? err.message) : (err as Error).message;
+    throw new Error(`public catalog eligibility failed: ${detail}`);
+  }
+}
+
+/** The page's order: by the name shown, then by id so ties never move. */
+function pageOrder(
+  a: { id: string; name: string; public_display_name: string | null },
+  b: { id: string; name: string; public_display_name: string | null },
+): number {
+  return (
+    (a.public_display_name ?? a.name).localeCompare(b.public_display_name ?? b.name) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+/**
+ * The items the page shows: the first CATALOG_LIMIT of the eligible set by
+ * display name. One rule for the page and the photo map, so every photo is for
+ * a shown item and no item shown lacks one. A set of CATALOG_LIMIT or fewer is
+ * shown whole and reads nothing; a larger set reads each item's name (batched,
+ * three columns) and THROWS on a failed batch.
+ */
+export async function pickShownEligible(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  eligible: readonly EligibleRow[],
+): Promise<EligibleRow[]> {
+  if (eligible.length <= CATALOG_LIMIT) return [...eligible];
+  const names = await fetchAllRowsByIds<{
+    id: string;
+    name: string;
+    public_display_name: string | null;
+  }>(
+    eligible.map((r) => r.item_id),
+    (batch) => (from, to) =>
+      admin
+        .from('inventory_items')
+        .select('id, name, public_display_name')
+        .eq('organization_id', orgId)
+        .in('id', batch)
+        .order('id')
+        .range(from, to),
+  );
+  names.sort(pageOrder);
+  const shown = new Set(names.slice(0, CATALOG_LIMIT).map((n) => n.id));
+  return eligible.filter((r) => shown.has(r.item_id));
+}
+
+/** What the page shows and how many items the link holds in all. */
+export interface PublicCatalogView {
+  items: PublicCatalogItem[];
+  /** Every eligible item of the link in this warehouse (the shown ones are at most CATALOG_LIMIT). */
+  total: number;
+}
+
 export async function getPublicCatalogForLink(
   link: Pick<PublicLinkConfig, 'id' | 'organizationId' | 'availabilityDisplay'>,
   warehouseId: string,
 ): Promise<PublicCatalogItem[]> {
+  return (await getPublicCatalogViewForLink(link, warehouseId)).items;
+}
+
+export async function getPublicCatalogViewForLink(
+  link: Pick<PublicLinkConfig, 'id' | 'organizationId' | 'availabilityDisplay'>,
+  warehouseId: string,
+): Promise<PublicCatalogView> {
   const admin = createAdminClient();
 
   // 1. THE eligibility predicate (shared with submit), on EVERY view: which
   // items are shown and their per-request caps never come from memory.
-  const { data: eligibleRows, error: eligErr } = await admin.rpc('public_link_eligible_items', {
-    p_link_id: link.id,
-    p_warehouse_id: warehouseId,
-  });
-  if (eligErr) throw new Error(`public catalog eligibility failed: ${eligErr.message}`);
-  const eligible = (eligibleRows ?? []) as EligibleRow[];
-  if (eligible.length === 0) return [];
+  const eligible = await readEligibleItems(admin, link.id, warehouseId);
+  if (eligible.length === 0) return { items: [], total: 0 };
   const freshIds = eligible.map((r) => r.item_id);
   const maxQtyByItem = new Map<string, number | null>(eligible.map((r) => [r.item_id, r.max_qty]));
 
@@ -400,7 +486,7 @@ export async function getPublicCatalogForLink(
       await loadPublicCatalogDetails(
         admin,
         link.organizationId,
-        eligible,
+        await pickShownEligible(admin, link.organizationId, eligible),
         link.availabilityDisplay,
       ),
     ),
@@ -417,9 +503,12 @@ export async function getPublicCatalogForLink(
   // 3. Only what this view's answer names, with this view's caps. Each request
   // gets its own array and item objects; the nested availability object is
   // the kept one, frozen.
-  return entry.items
-    .filter((item) => maxQtyByItem.has(item.id))
-    .map((item) => ({ ...item, maxQty: maxQtyByItem.get(item.id) ?? null }));
+  return {
+    items: entry.items
+      .filter((item) => maxQtyByItem.has(item.id))
+      .map((item) => ({ ...item, maxQty: maxQtyByItem.get(item.id) ?? null })),
+    total: eligible.length,
+  };
 }
 
 /**
@@ -479,9 +568,7 @@ async function loadPublicCatalogDetails(
         .range(from, to),
   );
 
-  items.sort((a, b) =>
-    (a.public_display_name ?? a.name).localeCompare(b.public_display_name ?? b.name),
-  );
+  items.sort(pageOrder);
   const page = items.slice(0, CATALOG_LIMIT);
   if (page.length === 0) return [];
   const pageIds = page.map((i) => i.id);
