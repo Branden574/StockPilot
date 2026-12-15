@@ -228,7 +228,9 @@ export async function ensureSchema(db: SchemaDb): Promise<void> {
 
   if (current < SCHEMA_VERSION) {
     // Drop and rebuild the CACHE tables only. pending_actions is deliberately
-    // absent from this list: see the outbox block below.
+    // absent from this list: see the outbox block below. The record of a paged
+    // pull goes with the rows it was filling: continued, its last page would
+    // sweep and write a cursor over a cache that holds only the pages after.
     await db.execAsync(`
       drop table if exists bundle_components;
       drop table if exists bundles;
@@ -238,6 +240,8 @@ export async function ensureSchema(db: SchemaDb): Promise<void> {
       drop table if exists purchase_orders;
       drop table if exists items;
       drop table if exists warehouses;
+      delete from meta where key = 'pull_progress';
+      delete from meta where key = 'full_pull_owed';
     `);
 
     await db.execAsync(`
@@ -492,7 +496,11 @@ export async function setMeta(key: string, value: string): Promise<void> {
  * cycle counts + lines, bundles + components) and every org-scoped `meta`
  * key sync.ts persists on a pull: the sync cursor (`last_synced_at`), the
  * `enabled_modules` set, the `effective_permissions` set and the
- * `warehouse_scope`. Shared by `deleteOrgData` (a workspace switch, the
+ * `warehouse_scope`, and the two keys of the paged pull (snapshot-paging.ts):
+ * `pull_progress`, the record of a pull of several pages that stopped part way,
+ * and `full_pull_owed`, the next pull being a full one. A wipe that left the
+ * record would let the next pull continue pages of a cache that is gone.
+ * Shared by `deleteOrgData` (a workspace switch, the
  * workspace repair, Settings > Offline cache > Clear, a pull for another
  * account), `wipeForSignOut` (sign-out) and `wipeForEviction`.
  *
@@ -548,6 +556,8 @@ async function clearOrgScopedTables(db: SQLite.SQLiteDatabase): Promise<void> {
     delete from meta where key = 'effective_permissions';
     delete from meta where key = 'warehouse_scope';
     delete from meta where key = 'bundles_refill';
+    delete from meta where key = 'pull_progress';
+    delete from meta where key = 'full_pull_owed';
   `);
 }
 
@@ -662,6 +672,8 @@ export async function markCacheUnconfirmed(): Promise<void> {
       delete from meta where key = 'effective_permissions';
       delete from meta where key = 'warehouse_scope';
       delete from meta where key = 'bundles_refill';
+      delete from meta where key = 'pull_progress';
+      delete from meta where key = 'full_pull_owed';
       update items set last_synced_at = ${UNCONFIRMED_ROW_STAMP};
       update purchase_orders set last_synced_at = ${UNCONFIRMED_ROW_STAMP};
       update cycle_counts set last_synced_at = ${UNCONFIRMED_ROW_STAMP};

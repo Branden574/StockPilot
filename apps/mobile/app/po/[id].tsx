@@ -381,7 +381,7 @@ export default function PoReceiveScreen() {
     const lineRows = linesRead.ok ? linesRead.lines : [];
     if (poErr || linesErr) {
       setLoadError(
-        `${(poErr ?? linesErr)!.message}. If the app was just updated, the server may still be catching up — pull to retry.`,
+        `${(poErr ?? linesErr)!.message}. If the app was just updated, the server may still be catching up — tap Try again.`,
       );
       setLines([]);
       setGroups({});
