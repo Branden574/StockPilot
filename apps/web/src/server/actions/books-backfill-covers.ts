@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { revalidateInventoryListForCurrentOrg } from '@/server/loaders/inventory-list';
 import { BooksImportService } from '@/server/services/books-import';
 import { withContext } from '@/server/services/context';
+import { expireOrdersPhotoMaps } from '@/server/services/lib/orders-photo-map-expiry';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { ok, type ActionResult } from '@stockpilot/core';
@@ -36,6 +37,9 @@ export async function backfillBookCoversAction(): Promise<ActionResult<BackfillR
     revalidatePath('/dashboard/books');
     revalidatePath('/dashboard/inventory');
     await revalidateInventoryListForCurrentOrg();
+    // Each rehosted cover is a book's main photo row: the organization's order
+    // photo maps show it from the next read.
+    if (result.rehosted > 0) expireOrdersPhotoMaps(ctx.organizationId, 'books.backfill_covers');
     return ok(result);
   } catch (e) {
     return actionErrorResult(e, 'actions.books_backfill_covers.backfill_book_covers');
