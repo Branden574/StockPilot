@@ -84,3 +84,53 @@ export function storageFailureCause(error: unknown): string {
   }
   return `${describeFetchFailure(original)} status=${statusOf(error)}`;
 }
+
+/**
+ * describeFetchFailure plus the cause's `errno` (an integer of at most six
+ * digits, else "-") and whether the cause carried a hostname at all (yes/no;
+ * the hostname itself is never printed). For a request that failed without an
+ * answer, where the log line should say which resolver or socket step failed.
+ */
+export function describeFetchCause(err: unknown): string {
+  let errno = '-';
+  let hostname = 'no';
+  try {
+    const cause =
+      err !== null && typeof err === 'object' ? (err as { cause?: unknown }).cause : undefined;
+    if (cause !== null && typeof cause === 'object') {
+      const raw = (cause as { errno?: unknown }).errno;
+      if (typeof raw === 'number' && Number.isInteger(raw) && Math.abs(raw) < 1_000_000) {
+        errno = String(raw);
+      }
+      const host = (cause as { hostname?: unknown }).hostname;
+      if (typeof host === 'string' && host.length > 0) hostname = 'yes';
+    }
+  } catch {
+    // a property that throws on read is left out
+  }
+  return `${describeFetchFailure(err)} cause.errno=${errno} cause.hostname=${hostname}`;
+}
+
+type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+/**
+ * `inner` with one log line per failed request: `[label] request failed:
+ * <describeFetchCause>`. The arguments go to `inner` as they are, its response
+ * is handed back as it is, and a rejection (or a synchronous throw) is handed
+ * on as the very same value after the line. Names only: no URL, no query
+ * string, no header, no message.
+ */
+export function withFetchFailureLog(inner: FetchLike, label: string): FetchLike {
+  return async (input, init) => {
+    try {
+      return await inner(input, init);
+    } catch (err) {
+      try {
+        console.warn(`[${label}] request failed: ${describeFetchCause(err)}`);
+      } catch {
+        // a log line must never change what the caller gets
+      }
+      throw err;
+    }
+  };
+}

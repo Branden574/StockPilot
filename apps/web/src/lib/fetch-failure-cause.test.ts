@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { describeFetchFailure, storageFailureCause } from './fetch-failure-cause';
+import {
+  describeFetchCause,
+  describeFetchFailure,
+  storageFailureCause,
+  withFetchFailureLog,
+} from './fetch-failure-cause';
 
 /**
  * The cause of a failed outbound request, as a short fixed-shape text built
@@ -13,6 +18,10 @@ function failedFetch(cause: unknown): Error {
   (err as { cause?: unknown }).cause = cause;
   return err;
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('describeFetchFailure', () => {
   it('names the error, the cause code, the cause name and the syscall', () => {
@@ -151,5 +160,107 @@ describe('storageFailureCause: names plus the HTTP status', () => {
     );
     expect(out).not.toContain('SECRET-TOKEN-123');
     expect(out).not.toContain('message');
+  });
+});
+
+describe('describeFetchCause (adds errno and whether a hostname was present)', () => {
+  const NAMES = 'name=TypeError cause.code=ENOTFOUND cause.name=Error cause.syscall=getaddrinfo';
+
+  it('prints the four names, the errno and yes/no for a hostname, never the hostname', () => {
+    const cause = Object.assign(new Error('getaddrinfo ENOTFOUND db.example.test'), {
+      code: 'ENOTFOUND',
+      errno: -3008,
+      syscall: 'getaddrinfo',
+      hostname: 'db.example.test',
+    });
+    const out = describeFetchCause(failedFetch(cause));
+    expect(out).toBe(`${NAMES} cause.errno=-3008 cause.hostname=yes`);
+    expect(out).not.toContain('example.test');
+  });
+
+  it('says no when there is no hostname, and drops an errno that is not a small integer', () => {
+    const base = { code: 'ENOTFOUND', syscall: 'getaddrinfo' };
+    expect(describeFetchCause(failedFetch(base))).toBe(
+      'name=TypeError cause.code=ENOTFOUND cause.name=- cause.syscall=getaddrinfo cause.errno=- cause.hostname=no',
+    );
+    for (const errno of ['-3008', 1.5, 1e12, NaN, null, {}]) {
+      expect(describeFetchCause(failedFetch({ ...base, errno }))).toContain('cause.errno=-');
+    }
+    expect(describeFetchCause(failedFetch({ ...base, hostname: '' }))).toContain('cause.hostname=no');
+    expect(describeFetchCause(failedFetch({ ...base, hostname: 5 }))).toContain('cause.hostname=no');
+  });
+
+  it('never prints a message, an address or a query string', () => {
+    const address = 'https://db.example.test/rest/v1/rpc/x?apikey=SECRET-TOKEN-123';
+    const cause = Object.assign(new Error(address), { code: 'ECONNRESET', hostname: address });
+    const err = new TypeError(`fetch failed ${address}`);
+    (err as { cause?: unknown }).cause = cause;
+    const out = describeFetchCause(err);
+    expect(out).toContain('cause.code=ECONNRESET');
+    for (const leak of ['SECRET-TOKEN-123', 'example.test', 'https', 'apikey', 'fetch failed']) {
+      expect(out).not.toContain(leak);
+    }
+  });
+
+  it('survives hostile values and non-errors with the same shape', () => {
+    const hostile = new Proxy({}, { get() { throw new Error('no reading'); } });
+    expect(describeFetchCause(failedFetch(hostile))).toBe(
+      'name=TypeError cause.code=- cause.name=- cause.syscall=- cause.errno=- cause.hostname=no',
+    );
+    expect(describeFetchCause(undefined)).toBe(
+      'name=- cause.code=- cause.name=- cause.syscall=- cause.errno=- cause.hostname=no',
+    );
+  });
+});
+
+describe('withFetchFailureLog', () => {
+  const warn = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+  it('hands the same arguments on and the same response back, and logs nothing', async () => {
+    const spy = warn();
+    const response = new Response('ok');
+    const inner = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => response);
+    const wrapped = withFetchFailureLog(inner, 'unit label');
+    const init = { method: 'POST' };
+    expect(await wrapped('https://x.example.test/a?k=1', init)).toBe(response);
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(inner.mock.calls[0]).toEqual(['https://x.example.test/a?k=1', init]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('logs ONE line per failure (names only) and rejects with the very same error', async () => {
+    const spy = warn();
+    const cause = Object.assign(new Error('lookup db.example.test'), {
+      code: 'EBUSY',
+      errno: -16,
+      syscall: 'getaddrinfo',
+      hostname: 'db.example.test',
+    });
+    const err = failedFetch(cause);
+    const wrapped = withFetchFailureLog(async () => Promise.reject(err), 'unit label');
+    await expect(wrapped('https://db.example.test/rest/v1/rpc/x?apikey=SECRET-TOKEN-123')).rejects.toBe(err);
+    expect(spy).toHaveBeenCalledTimes(1);
+    const line = String(spy.mock.calls[0]![0]);
+    expect(line).toBe(
+      '[unit label] request failed: name=TypeError cause.code=EBUSY cause.name=Error ' +
+        'cause.syscall=getaddrinfo cause.errno=-16 cause.hostname=yes',
+    );
+    expect(line).not.toContain('SECRET-TOKEN-123');
+    expect(line).not.toContain('example.test');
+  });
+
+  it('a rejection that is not an error object is handed on as it is', async () => {
+    warn();
+    const wrapped = withFetchFailureLog(async () => Promise.reject('plain'), 'unit label');
+    await expect(wrapped('https://x.example.test')).rejects.toBe('plain');
+  });
+
+  it('a synchronous throw of the inner fetch is the same rejection', async () => {
+    warn();
+    const err = new Error('sync');
+    const wrapped = withFetchFailureLog(() => {
+      throw err;
+    }, 'unit label');
+    await expect(wrapped('https://x.example.test')).rejects.toBe(err);
   });
 });
