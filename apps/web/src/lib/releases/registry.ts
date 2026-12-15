@@ -319,7 +319,7 @@ export const RELEASES: Release[] = [
     // published at the minute below, directly below this one, above the phone photos release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-receive-lines-and-scan-notice (2026-12-15; was: '2026-12-15T10:56:00Z'): the phone receive lines and scan notice release is
     // published at the minute below, directly below this one, above the purchase order lines and import re-parse release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T12:30:00Z',
+    publishedAt: '2026-12-15T11:17:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -407,7 +407,7 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-15T12:30:00Z: A STAND-IN minute. The phone update of sitting 1215-b (pull request #1222, branch phone/sitting-1215-b, head b067edff7b) is not merged or sent yet; scripts/set_minute.sh sets the first whole minute after the update is created, here, in the Liquid Glass placeholder above and in every test that pins it. The update is JS only: app.config.ts is not in the sitting's diff, so the runtime stays 1.5.0.
+  // PUBLISHED 2026-12-15T11:17:00Z: the real minute, the first whole minute after the phone update of sitting 1215-b went out (runtime 1.5.0, update group 39b6baf2-567e-4b5b-8a89-c91d6585efc3, created 2026-12-15T11:16:26Z, from #1222, branch phone/sitting-1215-b). The Liquid Glass placeholder above takes the same minute. The update is JS only: app.config.ts is not in the sitting's diff, so the runtime stays 1.5.0.
   // Where each sentence comes from (apps/mobile on origin/phone/sitting-1215-b b067edff7b; DK/f11/phone1215b/WHATS-NEW-FACTS.md and the second simulator walk in DK/TRACKS.md):
   // - the receive screen reads every line: app/po/[id].tsx load() calls readPoLines (src/lib/po-lines-read.ts), which reads purchase_order_items page by page, in id order, to the end through fetchAllPages (src/lib/id-batches.ts: 1,000 rows a page, MAX_PAGES_PER_BATCH = 20); before, one select that the data API cut at 1,000 rows. The footer button reads 'Fully received' when `receivable` is false, and receivable is computed over lines (app/po/[id].tsx line 511 and 1091), so with a cut list it could read it while later lines were outstanding; a scan that matches no line in the list shows 'Not on this PO' (line 552).
   // - a part that cannot be read: readPoLines returns { ok: false, message } and load() sets loadError, shown under the title 'Could not load this PO' with a Try again button that reads again (lines 770-785). An order past the pager's ceiling fails the same way (fetchAllPages never returns a short set), so the entry says 'longer than the phone can read' and gives no number. The load error's own sentence ends with 'pull to retry', which that screen has no pull for (the walk's finding 1); the entry quotes nothing of it and names Try again.
@@ -428,7 +428,7 @@ export const RELEASES: Release[] = [
     title: 'Phone: the receive screen shows every line of an order, and the import review warns when a scan kept part',
     summary:
       'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the receive screen of a purchase order reads every line of the order before it shows it, and the purchase order import review says when a scan kept only part of the document.',
-    publishedAt: '2026-12-15T12:30:00Z',
+    publishedAt: '2026-12-15T11:17:00Z',
     entries: [
       {
         id: 'phone-receive-screen-reads-every-line-of-the-order',
@@ -459,7 +459,7 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-15T10:56:00Z: A STAND-IN minute. Two of the changes (the import re-parse, pull request #1219, and the phone count lines, #1218) are not live yet; scripts/set_minute.sh sets the first whole minute at or after the last of the three goes live, here, in the Liquid Glass placeholder above and in every test that pins it. The third, #1216 (the order page, PDF, recurring seed and the scan notice), is live on main (8ac78f205a).
+  // PUBLISHED 2026-12-15T10:56:00Z: the real minute, the first whole minute after the last of its changes, #1219, went live at 10:55:54Z (#1218 went live at 10:26Z). The Liquid Glass placeholder above took the same minute then. The third, #1216 (the order page, PDF, recurring seed and the scan notice), is live on main (8ac78f205a).
   // Where each sentence comes from (web, at main 8ac78f205a plus origin/fix/import-parse-claims-only-an-open-import f9082c1847 and origin/fix/phone-sync-carries-every-count-line 63b990eb66; DK/f11/polines, importparse and cclines WHATS-NEW-FACTS.md):
   // - an order carries every line: apps/web/src/server/services/purchase-orders.ts get() reads lines with readAllLines (keyset on the line id, 1,000 a page; a failed read throws, never a short list), used by the order page, the edit page (the draft is saved back from what it loaded) and the PDF (purchase-order-pdf.tsx takes the loaded order); the PDF reads every charge with fetchAllRowsKeyset and a failed read fails the PDF; recurring-pos.ts seeds the template from every line (the Make recurring button is the label in the order page).
   // - the audience of that entry: purchase_orders:read and the purchase_orders module, as the other purchase order entries have it.
