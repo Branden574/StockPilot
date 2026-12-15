@@ -3,6 +3,8 @@ import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { EXPORT_CSV_ROW_LIMIT, EXPORT_FILE_ROW_LIMIT, EXPORT_SORTED_ROW_LIMIT, formatCount } from '@/lib/exports/export-limits';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-purchase-order-lines-and-import-re-parse (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T10:15:00Z): the published release purchase-order-lines-and-import-re-parse-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T10:56:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-photos-and-import-lines (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T09:49:00Z): the published release phone-order-photos-and-import-review-lines-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T10:15:00Z. Nothing is loosened.
 // Re-pinned by docs/whats-new-long-lists-imports-order-form (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T07:44:00Z): the published release long-lists-imports-and-the-public-order-form-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T09:49:00Z. Nothing is loosened.
 
 /**
@@ -39,13 +41,13 @@ describe('the exports, photos, Accounts counts and tabs release: where it sits',
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the item boxes release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[2]!.id).toBe(ID);
-    expect(RELEASES[3]!.id).toBe(PREVIOUS);
+    expect(RELEASES[4]!.id).toBe(ID);
+    expect(RELEASES[5]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe(AT);
     expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
@@ -82,10 +84,9 @@ describe('the exports, photos, Accounts counts and tabs release: who is told wha
     expect(entryIdsFor(viewer('manager', ['orders:request'], []))).toEqual([EXCEL, TABS]);
     expect(entryIdsFor(viewer('manager', ['orders:request'], ['orders']))).toEqual([EXCEL, PHOTOS, TABS]);
     expect(entryIdsFor(viewer('manager', ['customers:manage'], ['b2b_portal']))).toEqual([EXCEL, ACCOUNTS, TABS]);
-    for (const v of [nobody, everything]) {
-      expect(buildReleaseList(RELEASES, v, [], null).latestUnread?.id).toBe('long-lists-imports-and-the-public-order-form-2026-12');
-    }
-    expect(registryFingerprint(RELEASES).startsWith(`long-lists-imports-and-the-public-order-form-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
+    expect(buildReleaseList(RELEASES, nobody, [], null).latestUnread?.id).toBe('long-lists-imports-and-the-public-order-form-2026-12');
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('phone-order-photos-and-import-review-lines-2026-12');
+    expect(registryFingerprint(RELEASES).startsWith(`purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
   });
 });
 
