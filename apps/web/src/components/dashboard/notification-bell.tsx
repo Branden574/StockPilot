@@ -204,23 +204,27 @@ export function NotificationBell({ userId, organizationId }: Props) {
 
   const lastRefreshAtRef = React.useRef(0);
   const refreshPendingRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A hidden tab reads nothing for an event: the read it owes is the one the
+  // visibility handler below runs when the tab is visible again.
+  const runRefresh = React.useCallback(() => {
+    if (document.visibilityState !== 'hidden') void surfaceUnread();
+    refreshNotificationsPage();
+  }, [surfaceUnread, refreshNotificationsPage]);
   const requestRefresh = React.useCallback(() => {
     const now = Date.now();
     const since = now - lastRefreshAtRef.current;
     if (since >= 500) {
       lastRefreshAtRef.current = now;
-      void surfaceUnread();
-      refreshNotificationsPage();
+      runRefresh();
       return;
     }
     if (refreshPendingRef.current) return;
     refreshPendingRef.current = setTimeout(() => {
       refreshPendingRef.current = null;
       lastRefreshAtRef.current = Date.now();
-      void surfaceUnread();
-      refreshNotificationsPage();
+      runRefresh();
     }, 500 - since);
-  }, [surfaceUnread, refreshNotificationsPage]);
+  }, [runRefresh]);
 
   // Realtime path. Each event triggers a surfaceUnread() — the function
   // dedups via seenIds so it's safe to call on every event without

@@ -16,6 +16,17 @@ interface Props {
   role: string;
 }
 
+/**
+ * A visible tab waits a random time between these before it refreshes for a
+ * permission change, so a change to a whole role does not render every open tab
+ * of the role in the same second. Short on purpose: the person whose access
+ * just moved is waiting for their navigation to follow. The ordering pages use
+ * 1-4 s (VISIBILITY_REFRESH_DELAY_* in inventory-realtime.tsx) for a stock
+ * change nobody is waiting on.
+ */
+export const PERMISSION_REFRESH_DELAY_MIN_MS = 300;
+export const PERMISSION_REFRESH_DELAY_SPREAD_MS = 1_700;
+
 export interface PermissionToast {
   title: string;
   description: string;
@@ -100,30 +111,75 @@ export function PermissionsRealtime({ organizationId, userId, role }: Props) {
   // Latest-wins message across a debounced burst: several quick toggles collapse
   // to one refresh, and the toast names the most recent change.
   const pendingMsgRef = React.useRef<PermissionToast | null>(null);
+  // A hidden tab does nothing for a change; it remembers that one arrived and
+  // refreshes once, with one toast, when it is visible again (as the stock
+  // refresh does).
+  const dirtyWhileHiddenRef = React.useRef(false);
+  const isHidden = () => document.visibilityState === 'hidden';
+  // The 800 ms debounce, then the refresh and its toast. Runs only on a
+  // visible tab.
+  const settle = React.useCallback(() => {
+    const fire = () => {
+      lastRefreshRef.current = Date.now();
+      const m = pendingMsgRef.current;
+      pendingMsgRef.current = null;
+      if (m) toast.message(m.title, { description: m.description });
+      router.refresh();
+    };
+    const since = Date.now() - lastRefreshRef.current;
+    if (since >= 800) {
+      fire();
+      return;
+    }
+    pendingRef.current = setTimeout(() => {
+      pendingRef.current = null;
+      // Hidden while the debounce ran: wait for the tab to come back.
+      if (isHidden()) {
+        dirtyWhileHiddenRef.current = true;
+        return;
+      }
+      fire();
+    }, 800 - since);
+  }, [router]);
   const announce = React.useCallback(
     (msg: PermissionToast) => {
       pendingMsgRef.current = msg;
-      const now = Date.now();
-      const fire = () => {
-        lastRefreshRef.current = Date.now();
-        const m = pendingMsgRef.current ?? msg;
-        pendingMsgRef.current = null;
-        toast.message(m.title, { description: m.description });
-        router.refresh();
-      };
-      const since = now - lastRefreshRef.current;
-      if (since >= 800) {
-        fire();
+      if (isHidden()) {
+        dirtyWhileHiddenRef.current = true;
         return;
       }
       if (pendingRef.current) return;
+      // A small random wait first, so a role-wide change does not land in one second.
+      const wait =
+        PERMISSION_REFRESH_DELAY_MIN_MS + Math.random() * PERMISSION_REFRESH_DELAY_SPREAD_MS;
       pendingRef.current = setTimeout(() => {
         pendingRef.current = null;
-        fire();
-      }, 800 - since);
+        if (isHidden()) {
+          dirtyWhileHiddenRef.current = true;
+          return;
+        }
+        settle();
+      }, wait);
     },
-    [router],
+    [settle],
   );
+  React.useEffect(() => {
+    function onVisibilityChange() {
+      if (isHidden() || !dirtyWhileHiddenRef.current) return;
+      dirtyWhileHiddenRef.current = false;
+      // A wait or debounce already running will do the refresh.
+      if (pendingRef.current) return;
+      settle();
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (pendingRef.current) {
+        clearTimeout(pendingRef.current);
+        pendingRef.current = null;
+      }
+    };
+  }, [settle]);
 
   React.useEffect(() => {
     const supabase = supabaseRef.current;
