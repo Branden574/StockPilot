@@ -34,7 +34,7 @@ const REPLACEMENT_WORDS = `${NAME} is a rental item and can't be on an order. A 
 const detail = (extra: Record<string, unknown> = {}) => JSON.stringify({ item_id: ITEM, ...extra });
 const refusal = (hint: string, details: string | null = detail()) => ({
   data: null,
-  error: { code: 'P0001', hint, message: hint, details },
+  error: { code: 'P0001', hint, message: hint, ...(details === null ? {} : { details }) },
 });
 
 function svc(stub: ReturnType<typeof makeSupabaseStub>) {

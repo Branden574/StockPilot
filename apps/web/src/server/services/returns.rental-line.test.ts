@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { makeServiceContext, makeSupabaseStub, type MockCall } from '@/test/supabase-mock';
+import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
 import type { ModuleId } from '@stockpilot/core';
 
