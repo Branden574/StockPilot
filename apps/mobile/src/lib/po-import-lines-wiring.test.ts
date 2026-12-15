@@ -20,7 +20,7 @@ describe('po-import/[id].tsx lines', () => {
 
   it('LINES is the exact count, not lines.length', () => {
     expect(screen).not.toMatch(/label="LINES" value=\{String\(lines\.length\)\}/);
-    expect(screen).toMatch(/label="LINES" value=\{String\(lineTotal \?\? lines\.length\)\}/);
+    expect(screen).toMatch(/label="LINES" value=\{formatLineCount\(lineTotal \?\? lines\.length\)\}/);
   });
 
   it('says it when the shown lines are fewer than the import has, and offers the rest', () => {

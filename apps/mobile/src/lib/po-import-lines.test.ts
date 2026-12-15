@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PO_IMPORT_LINES_PAGE,
   appendLinePage,
+  formatLineCount,
   lineCursor,
   linesCutSentence,
   moreLinesExist,
@@ -105,5 +106,18 @@ describe('when the count could not be read', () => {
     expect(moreLinesExist({ total: null, shown: 500, lastPageSize: 500 })).toBe(true);
     expect(moreLinesExist({ total: null, shown: 620, lastPageSize: 120 })).toBe(false);
     expect(linesCutSentence(500, null)).toBeNull();
+  });
+});
+
+describe('the LINES figure and the sentence write the count the same way (C4)', () => {
+  it('thousands commas', () => {
+    expect(formatLineCount(0)).toBe('0');
+    expect(formatLineCount(999)).toBe('999');
+    expect(formatLineCount(1000)).toBe('1,000');
+    expect(formatLineCount(1203)).toBe('1,203');
+    expect(formatLineCount(1234567)).toBe('1,234,567');
+  });
+  it('is the count the sentence prints', () => {
+    expect(linesCutSentence(500, 1203)).toContain(`of ${formatLineCount(1203)} lines`);
   });
 });

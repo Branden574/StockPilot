@@ -24,8 +24,8 @@ interface NumberedLine {
   readonly line_number: number;
 }
 
-/** 1,203, the same on every engine. */
-function grouped(n: number): string {
+/** 1,203, the same on every engine. The LINES figure and the sentence both use it. */
+export function formatLineCount(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
@@ -61,12 +61,12 @@ export function moreLinesExist(input: {
 /** Said under the lines when some are not shown yet; null otherwise. */
 export function linesCutSentence(shown: number, total: number | null): string | null {
   if (total === null || shown >= total) return null;
-  return `Showing the first ${grouped(shown)} of ${grouped(total)} lines.`;
+  return `Showing the first ${formatLineCount(shown)} of ${formatLineCount(total)} lines.`;
 }
 
 /** The button that reads the next page. */
 export function showMoreLabel(shown: number, total: number | null): string {
   const left = total === null ? PO_IMPORT_LINES_PAGE : Math.max(1, total - shown);
   const n = Math.min(PO_IMPORT_LINES_PAGE, left);
-  return n === 1 ? 'Show 1 more line' : `Show ${grouped(n)} more lines`;
+  return n === 1 ? 'Show 1 more line' : `Show ${formatLineCount(n)} more lines`;
 }
