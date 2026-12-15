@@ -43,7 +43,7 @@ import {
   storefrontNeededByZone,
   submitBlockedBy,
 } from './checkout';
-import { catalogIsStale, catalogItems, initialShipFrom, photosNeedRefresh } from './setup';
+import { catalogIsStale, catalogItems, initialShipFrom, photosDueOnVisit, photosNeedRefresh } from './setup';
 import {
   LEAVE_DRAFT,
   cartFromPendingBody,
@@ -260,6 +260,12 @@ function sameMembers(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true;
 }
 
+function samePhotoMap(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((k) => a[k] === b[k]);
+}
+
 function sameEntries(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
   if (a.size !== b.size) return false;
   for (const [k, v] of a) if (b.get(k) !== v) return false;
@@ -354,6 +360,10 @@ export function createStorefrontSession(deps: SessionDeps): StorefrontSession {
   /** When this warehouse's photo map was last read again for a failed
    *  photo (null: not yet). */
   let photoRetryAt: number | null = null;
+  /** When THIS phone last read the photo map for this warehouse (not the
+   *  server's signing time); null until it has, so a copy on the device is
+   *  read once when the warehouse opens. */
+  let photosReadAt: number | null = null;
   let lastMarks: ReadonlySet<string> = NO_MARKS;
   let lastRefusals: ReadonlyMap<string, string> = NO_REFUSALS;
   /** A storefront read is out (see checkingAnswer). */
@@ -603,6 +613,7 @@ export function createStorefrontSession(deps: SessionDeps): StorefrontSession {
     prepared = EMPTY_PREPARED;
     photos = { answer: null, failed: false };
     photoRetryAt = null;
+    photosReadAt = null;
     refusedItems = new Map();
     recheckPending = false;
     notice = null;
@@ -646,7 +657,7 @@ export function createStorefrontSession(deps: SessionDeps): StorefrontSession {
       .setItem(orderPrefsKey(s), serializeOrderPrefs({ lastWarehouseId: id }))
       .catch(() => undefined);
 
-    if (opts.reads) await Promise.all([readCatalog(gen), readPhotos(gen, false)]);
+    if (opts.reads) await Promise.all([readCatalog(gen), readPhotos(gen, false, true)]);
   }
 
   let catalogRead: { gen: number; promise: Promise<ReadonlyMap<string, StorefrontItem> | null> } | null = null;
@@ -705,15 +716,43 @@ export function createStorefrontSession(deps: SessionDeps): StorefrontSession {
     }
   }
 
-  async function readPhotos(gen: number, force: boolean) {
+  let photosRead: { gen: number; promise: Promise<void> } | null = null;
+
+  /**
+   * One photo read at a time per warehouse: a second ask joins it. `visit` is
+   * a visit to the screen (open, focus): it also reads when this phone has not
+   * read the map in the last minute (photosDueOnVisit). What is on screen
+   * stays until the answer lands; a failed read changes nothing.
+   */
+  function readPhotos(gen: number, force: boolean, visit = false): Promise<void> {
+    if (photosRead && photosRead.gen === gen) return photosRead.promise;
     const cs = callScope();
     const ds = draftScope();
-    if (!cs || !ds) return;
-    if (!force && !photosNeedRefresh(photos.answer, deps.now(), photos.failed)) return;
+    if (!cs || !ds) return Promise.resolve();
+    if (
+      !force &&
+      !(visit && photosDueOnVisit(photosReadAt, deps.now())) &&
+      !photosNeedRefresh(photos.answer, deps.now(), photos.failed)
+    ) {
+      return Promise.resolve();
+    }
+    const promise = readPhotosNow(gen, cs, ds).finally(() => {
+      if (photosRead?.promise === promise) photosRead = null;
+    });
+    photosRead = { gen, promise };
+    return promise;
+  }
+
+  async function readPhotosNow(gen: number, cs: OrderCallScope, ds: DraftScope) {
     try {
       const answer = await deps.api.photos(cs, ds.warehouseId);
       if (gen !== warehouseGen || !accountCurrent()) return;
-      photos = { answer, failed: false };
+      photosReadAt = deps.now();
+      // The same pictures: keep the map object the screen already has, so
+      // nothing that shows a picture is drawn again.
+      const before = photos.answer?.photos;
+      const same = before !== undefined && samePhotoMap(before, answer.photos);
+      photos = { answer: same ? { ...answer, photos: before } : answer, failed: false };
       void deps.store.setItem(orderPhotosKey(ds), serializePhotos(answer)).catch(() => undefined);
       publish();
     } catch {
@@ -844,6 +883,7 @@ export function createStorefrontSession(deps: SessionDeps): StorefrontSession {
     prepared = EMPTY_PREPARED;
     photos = { answer: null, failed: false };
     photoRetryAt = null;
+    photosReadAt = null;
     cart = null;
     refusedItems = new Map();
     recheckPending = false;
@@ -908,7 +948,7 @@ export function createStorefrontSession(deps: SessionDeps): StorefrontSession {
       if (warehouseId && catalogIsStale(catalog.readAt, deps.now(), catalog.answer?.staleAfterSeconds)) {
         await readCatalog(warehouseGen);
       }
-      if (warehouseId) void readPhotos(warehouseGen, false);
+      if (warehouseId) void readPhotos(warehouseGen, false, true);
       void engine?.readStatus();
     },
 
