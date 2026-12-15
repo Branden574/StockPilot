@@ -28,6 +28,7 @@ const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 
 /** File (from apps/mobile) -> classic-projection SHA-256 of that file at b64bd37cc. */
 export const CLASSIC_PINS: Readonly<Record<string, string>> = {
+  // Re-pinned by phone/sitting-1215-c: po/[id].tsx's load error says "tap Try again" instead of "pull to retry"; Classic code changes, no look changes.
   // Re-pinned by phone/sitting-1215-b: po/[id].tsx reads every line of an order and po-import/[id].tsx says when a scan kept only part of the document; Classic code changes, no look changes.
   // Re-pinned by phone/sitting-1215: po-import/[id].tsx (every line of a long import is shown or said not to be, F9) and notifications.tsx (one read per burst of changes) change Classic code; no look changes.
   // Re-pinned for S75 (Classic is meant to change: the Bundles card shows only for a member the
@@ -299,7 +300,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // stock:adjust, and the notice says who receives). Before this the pin was ae76a1de...6e74.
   // Re-pinned for B56 (Classic is meant to change: a purchase order shows who it is billed to; the
   // owner's decision of 2026-12-08, C1). Before this the pin was 0213c026...3b43.
-  'app/po/[id].tsx': 'eb9f60bcd205676e0c90a45179cfffb6b6741506ef891241ad4eeedb3c5882d4',
+  'app/po/[id].tsx': '191a97438c6d109839fe6674e637b9c629357552f232cbf79d665d50f45734e4',
   // Re-pinned for N67 (Classic is meant to change: a Touch ID iPhone, now labelled "Touch ID", keeps
   // the fingerprint glyph that "Fingerprint" had; owner's delegation 2026-12-08). Before this the pin
   // was 2a1823f2...b30e.
