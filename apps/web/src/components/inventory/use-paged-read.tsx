@@ -74,7 +74,9 @@ export function usePagedRead<R extends { id: string }>(
   }
   const active = source !== null;
   const stateRef = React.useRef(state);
-  stateRef.current = state;
+  React.useEffect(() => {
+    stateRef.current = state;
+  });
 
   const loadMore = React.useCallback(async () => {
     const cur = stateRef.current;

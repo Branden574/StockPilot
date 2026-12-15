@@ -1468,7 +1468,6 @@ describe('Books page: a view past the web cap and the paged read', () => {
     const spy = vi.fn(async () => null);
     keysetH.try = spy;
     h.role = 'staff';
-    h.listTotal = 3000;
     m.listPlanRows.mockImplementation(() => Promise.reject(new Error('scan failed')));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     render(await callPage({ q: 'zzqqxx' }));
