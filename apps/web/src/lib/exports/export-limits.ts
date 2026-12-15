@@ -58,6 +58,11 @@ export function exportFileLimitNote(total: number, noun: ExportNoun): string {
 /** A count as the dialog writes it everywhere: thousands separators. */
 export const formatCount = n;
 
+/** The rows a file of this format holds when the view has `total` rows. */
+export function exportFileRows(format: 'csv' | 'xlsx' | 'pdf', total: number): number {
+  return Math.min(total, format === 'csv' ? EXPORT_CSV_ROW_LIMIT : EXPORT_FILE_ROW_LIMIT);
+}
+
 /** Said under the format cards when a CSV is past EXPORT_SORTED_ROW_LIMIT rows. */
 export function exportOrderNote(input: { format: 'csv' | 'xlsx' | 'pdf'; total: number }): string | null {
   if (input.format !== 'csv' || input.total <= EXPORT_SORTED_ROW_LIMIT) return null;

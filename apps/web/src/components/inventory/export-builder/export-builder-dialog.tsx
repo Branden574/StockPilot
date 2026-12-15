@@ -43,7 +43,7 @@ import {
 } from '@/server/actions/export-presets';
 
 import { ExportBuilderFields } from './export-builder-fields';
-import { exportLimitNote, exportOrderNote } from '@/lib/exports/export-limits';
+import { exportFileRows, exportLimitNote, exportOrderNote, formatCount } from '@/lib/exports/export-limits';
 import { ExportBuilderPreview } from './export-builder-preview';
 import { presetsFor, type ExportPreset } from './export-builder-presets';
 import {
@@ -448,7 +448,7 @@ export function ExportBuilderDialog({
 
   const stageLabel =
     stage === 'preparing'
-      ? `Preparing ${rowCount ?? ''} ${itemTypeKind === 'book' ? 'books' : 'items'}…`.replace(
+      ? `Preparing ${rowCount == null ? '' : formatCount(exportFileRows(state.format, rowCount))} ${itemTypeKind === 'book' ? 'books' : 'items'}…`.replace(
           '  ',
           ' ',
         )
@@ -459,7 +459,18 @@ export function ExportBuilderDialog({
         : null;
 
   return (
-    <Dialog open={open} onOpenChange={busy ? () => {} : onOpenChange}>
+    <Dialog
+      open={open}
+      // While a download runs, the X, Escape and a click outside do what Cancel
+      // does: stop the request and stay in the dialog. Otherwise they close it.
+      onOpenChange={(next) => {
+        if (busy) {
+          if (!next) abortRef.current?.abort();
+          return;
+        }
+        onOpenChange(next);
+      }}
+    >
       <DialogContent
         className="flex max-h-[92vh] w-[min(1180px,96vw)] max-w-[min(1180px,96vw)] flex-col gap-4 overflow-y-auto"
         onOpenAutoFocus={() => {
