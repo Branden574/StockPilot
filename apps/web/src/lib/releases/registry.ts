@@ -310,8 +310,8 @@ export const RELEASES: Release[] = [
     // Moved again by docs/whats-new-item-pickers (2026-12-15; was: '2026-12-15T02:30:00Z'): the web release of the five item pickers searching the server is
     // published at 2026-12-15T06:08:00Z, directly below this one, above the Authenticator set-up list release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-export-photos-counts-tabs (2026-12-15; was: '2026-12-15T06:08:00Z'): the web release of larger exports, photo changes in Place an Order, true Accounts counts and background tabs is
-    // published at 2026-12-15T08:30:00Z (a STAND-IN minute until the reviewer sends the real one), directly below this one, above the item boxes release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T08:30:00Z',
+    // published at 2026-12-15T07:44:00Z (the first whole minute at or after the last of the five went live), directly below this one, above the item boxes release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T07:44:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -399,7 +399,7 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-15T08:30:00Z (STAND-IN: the reviewer sends the real minute, the first whole minute at or after the last of the four went live: <LIVE-MINUTE>); the Liquid Glass placeholder above takes the same minute: four web changes, pull requests #1204 (<MERGE-1204>, merged as 378dbee53), #1205 (<MERGE-1205>), #1206 (<MERGE-1206>) and #1208 or its number (<MERGE-TABS>), no database change and no phone change.
+  // PUBLISHED 2026-12-15T07:44:00Z, the first whole minute at or after the last of the five went live (07:43:24Z); the Liquid Glass placeholder above takes the same minute: five web changes, pull requests #1204 (merge 378dbee531, live 07:02:11Z), #1205 (5070eb17b4, live 07:17:18Z), #1206 (c7d6265fa1, live 07:19:56Z), #1208 (444671513c, live 07:24:41Z) and #1209 (6796f1d49c, live 07:43:24Z), no database change and no phone change.
   // Where each sentence comes from:
   // - the CSV limit of 100,000 rows: EXPORT_CSV_ROW_LIMIT in lib/exports/export-limits.ts; the file that reaches it ends with one line that says it stopped there (lib/exports/csv-stream.ts), and the export window says so before the download (exportLimitNote in lib/exports/export-limits.ts, shown by components/inventory/export-builder/export-builder-dialog.tsx).
   // - the list's order up to 10,000 rows: EXPORT_SORTED_ROW_LIMIT in lib/exports/export-limits.ts (inventory-export.ts plans the order and reads the rows by id); past it the window says "Past 10,000 rows the file is not in the list's order." (exportOrderNote). A selection is written in the sort the list showed (app/api/inventory/export/route.tsx, the selected scope) and holds at most 10,000 items: ids max(10_000) in lib/exports/export-request.ts (inventoryExportRequestSchema).
@@ -416,7 +416,7 @@ export const RELEASES: Release[] = [
   // - Accounts: "Catalog (N)" uses customer.catalog_count and "N priced items" uses list.item_count (components/customers/customers-panel.tsx; the counts are the database's own, server/services/customers.ts); the rows drawn stay capped at DETAIL_ROWS_PER_PARENT = 1000 (server/services/customers.ts), and the sentence is entriesCutCopy in lib/list-limit-copy.ts: "Showing the first 1,000 of N entries." Before, the number was the length of the rows drawn, so it stopped at 1,000. Nothing about who can see or change the lists changed (customers.ts diff, the draft DK/f11/custtotals/whats-new.md).
   // - Accounts audience: customers:manage and the b2b_portal module, the page's own gate (app/(dashboard)/dashboard/customers/page.tsx), as the other Accounts entries have it.
   // - tabs: components/realtime/permissions-realtime.tsx: a hidden tab only remembers the change (dirtyWhileHiddenRef) and refreshes once, with one notice, when it is visible again (the visibilitychange handler); a visible tab waits PERMISSION_REFRESH_DELAY_MIN_MS (300) plus a random part of PERMISSION_REFRESH_DELAY_SPREAD_MS (1_700) before the refresh, so about two seconds at most; the notice titles are "Your access was updated", "Access granted" and "Access updated" (permissionChangeMessage). A change that follows another within 800 ms of a refresh waits the existing 800 ms debounce as well, so a burst can run a little past two seconds. The notification bell's matching change (components/dashboard/notification-bell.tsx) is not announced: a person cannot see it.
-  // - Excel entry (#<EXCELJS-PR>, branch fix/excel-library-loads-on-the-server, DK/f11/exceljs/body.md): the Items Excel and PDF export (one route, app/api/inventory/export/route.tsx), the Item cost history Excel download (app/api/reports/item-cost-history/xlsx/route.ts, button "Excel" on reports/item-cost-history/page.tsx) and the ISBN reading from an uploaded .xlsx (app/api/books/extract-isbns and extract-isbns-ai through lib/xlsx-to-csv.ts; the buttons "Extract from file" and "Extract with AI" in components/books/bulk-isbn-import.tsx, page "Bulk ISBN import") could not load their Excel library; CSV export (export.csv) was unaffected. No date or duration is stated: the start is inferred from the code history, not observed. It leads the release because it is a fix for everyone, and no audience because the three screens have different gates (items:export, reports access, books import).
+  // - Excel entry (#1209 (6796f1d49c), branch fix/excel-library-loads-on-the-server, DK/f11/exceljs/body.md): the Items Excel and PDF export (one route, app/api/inventory/export/route.tsx), the Item cost history Excel download (app/api/reports/item-cost-history/xlsx/route.ts, button "Excel" on reports/item-cost-history/page.tsx) and the ISBN reading from an uploaded .xlsx (app/api/books/extract-isbns and extract-isbns-ai through lib/xlsx-to-csv.ts; the buttons "Extract from file" and "Extract with AI" in components/books/bulk-isbn-import.tsx, page "Bulk ISBN import") could not load their Excel library; CSV export (export.csv) was unaffected. No date or duration is stated: the start is inferred from the code history, not observed. It leads the release because it is a fix for everyone, and no audience because the three screens have different gates (items:export, reports access, books import).
   // - audience of the release and of the tabs entry: none, every member is told about the Excel fix and the tabs. The other three entries carry their own audiences because each names a different permission and module, so a reader sees exactly the entries whose screens they can open; the release is hidden from nobody.
   {
     id: 'exports-photos-accounts-counts-and-background-tabs-2026-12',
@@ -425,7 +425,7 @@ export const RELEASES: Release[] = [
     title: 'Exports hold up to 100,000 rows, photo changes show in Place an Order, and Accounts counts are true',
     summary:
       'Excel and PDF exports of items, the Excel download on Item cost history and reading ISBNs from an Excel file had stopped working and work again. A CSV export now holds up to 100,000 rows. A changed item photo shows in Place an Order on the web the next time you open it, and on the phone after a pull down. Accounts shows true counts. A background tab waits for you before it shows an access change.',
-    publishedAt: '2026-12-15T08:30:00Z',
+    publishedAt: '2026-12-15T07:44:00Z',
     entries: [
       {
         id: 'excel-exports-and-excel-isbn-reading-work-again',

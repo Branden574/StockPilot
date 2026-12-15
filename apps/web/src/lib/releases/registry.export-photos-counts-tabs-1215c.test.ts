@@ -6,11 +6,11 @@ import { RELEASES } from './registry';
 
 /**
  * Added by docs/whats-new-export-photos-counts-tabs (2026-12-15): the release
- * `exports-photos-accounts-counts-and-background-tabs-2026-12` covers four web changes: the items export
- * (pull request #1204), the photo maps of Place an Order (#1205), the Accounts counts (#1206) and the background
- * tab rules for permission changes (#1208 or its number). It is published at the STAND-IN minute
- * 2026-12-15T08:30:00Z until the first whole minute at or after the last of the four went live is known, and the
- * Liquid Glass placeholder takes the same minute.
+ * `exports-photos-accounts-counts-and-background-tabs-2026-12` covers five web changes: the items export
+ * (pull request #1204), the photo maps of Place an Order (#1205), the Accounts counts (#1206), the background
+ * tab rules for permission changes (#1208) and the Excel fix (#1209). It is published at 2026-12-15T07:44:00Z, the
+ * first whole minute at or after the last of the five went live (07:43:24Z), and the Liquid Glass placeholder
+ * takes the same minute.
  */
 const ID = 'exports-photos-accounts-counts-and-background-tabs-2026-12';
 const PREVIOUS = 'item-boxes-on-five-screens-search-all-items-2026-12';
@@ -19,7 +19,7 @@ const EXPORT = 'csv-export-holds-100000-rows-and-says-what-each-file-holds';
 const PHOTOS = 'item-photo-changes-show-in-place-an-order-on-the-next-visit';
 const ACCOUNTS = 'accounts-counts-show-the-true-totals';
 const TABS = 'background-tabs-wait-to-show-access-changes';
-const AT = '2026-12-15T08:30:00Z';
+const AT = '2026-12-15T07:44:00Z';
 const rel = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => rel().entries.find((e) => e.id === id)!;
 const texts = () => [
