@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-item-pickers (2026-12-15): the release `item-boxes-on-five-screens-search-all-items-2026-12`
+ * covers the item box on Vendor item mappings, Unit-of-measure conversions, Item cost history, Recurring purchase
+ * orders and Accounts (pull request #1201, 5be4f6ff8). It is published at 2026-12-15T06:08:00Z, the first whole
+ * minute at or after the production deployment of the merge completed (06:07:25Z), and the Liquid Glass placeholder
+ * takes the same minute.
+ */
+const ID = 'item-boxes-on-five-screens-search-all-items-2026-12';
+const ENTRY = 'item-boxes-on-five-screens-search-all-items';
+const PREVIOUS = 'authenticator-set-up-list-on-team-page-and-phone-2026-12';
+const rel = () => RELEASES.find((r) => r.id === ID)!;
+const entry = () => rel().entries.find((e) => e.id === ENTRY)!;
+const texts = () => [
+  rel().title,
+  rel().summary,
+  ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
+];
+
+describe('the item boxes release: where it sits', () => {
+  it('is held once, at revision 1, published directly below the Liquid Glass draft and above the authenticator set-up list release, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]!.id).toBe(ID);
+    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(rel().status).toBe('published');
+    expect(rel().revision).toBe(1);
+    expect(rel().publishedAt).toBe('2026-12-15T06:08:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe(rel().publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+  });
+
+  it('has the one improved entry, with no link and no audience, so every reader is offered it first and it leads the key /api/version serves', () => {
+    expect(rel().entries.map((e) => e.id)).toEqual([ENTRY]);
+    expect(entry().category).toBe('improved');
+    expect(entry().link).toBeUndefined();
+    expect(entry().audience).toBeUndefined();
+    const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
+    expect(visibleReleases(RELEASES, nobody).map((r) => r.id)).toContain(ID);
+    expect(buildReleaseList(RELEASES, nobody, [], null).latestUnread?.id).toBe(ID);
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
+  });
+});
+
+describe('the item boxes release: the words', () => {
+  it('names the five screens, the two limits, the two letters, and promises nothing beyond them', () => {
+    const t = entry().whatChanged;
+    for (const screen of ['Vendor item mappings', 'Unit-of-measure conversions', 'Item cost history', 'Recurring purchase orders', 'Accounts']) {
+      expect(t).toContain(screen);
+    }
+    expect(t).toContain('first 500 items');
+    expect(t).toContain('first 1,000');
+    expect(entry().howItAffectsYou).toContain('Type two or more letters of a name or SKU');
+    expect(entry().howItAffectsYou).toContain('the same kinds of items it offered before');
+    expect(t).toContain("instead of a long code");
+  });
+
+  it('uses no internal term and never the word book', () => {
+    for (const text of texts()) {
+      expect(text).not.toMatch(/\b(server|route|RLS|API|database|books?)\b/i);
+    }
+  });
+});
