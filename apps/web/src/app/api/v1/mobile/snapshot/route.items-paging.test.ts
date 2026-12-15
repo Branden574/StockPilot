@@ -248,6 +248,17 @@ describe('a delta with pages', () => {
     expect('removedCut' in plain).toBe(false);
   });
 
+  it('the removal read stops at the cap: 30,000 changed ids are not all read when pages were asked for', async () => {
+    const archived = Array.from({ length: 30_000 }, (_v, i) =>
+      itemRow(i + 1, { status: 'archived', updated_at: '2026-11-05T00:00:00.000Z' }),
+    );
+    const world = makeWorld({ warehouses: [], inventory_items: archived });
+    await request(world, `?itemsLimit=500&since=${SINCE}`);
+    const idReads = itemReads(world).filter((r) => String(r.call.args[0]?.[0]).trim() === 'id');
+    // 20,001 ids: twenty reads of 1,000 and one of 1.
+    expect(idReads).toHaveLength(21);
+  });
+
   it('a later page has no removal list', async () => {
     const body = await json(
       await request(deltaWorld(), `?itemsLimit=500&itemsAfter=${uid(500)}&since=${SINCE}`),

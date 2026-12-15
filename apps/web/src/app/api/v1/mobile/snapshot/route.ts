@@ -286,6 +286,14 @@ export const GET = handler;
  *   • Items, warehouses, POs, cycle counts, bundles changed since `since`.
  *   • If `since` is missing or invalid, returns a full snapshot.
  *
+ * Optional paging of the items (items-paging.ts; no phone sends it yet):
+ *   • ?itemsLimit=<n>: the whole answer, its items the first page in id order,
+ *     and `itemsNextCursor` (the page's last id) when more remain.
+ *   • ?itemsLimit=<n>&itemsAfter=<item id>: a later page: `serverTime`,
+ *     `items` after that id and `itemsNextCursor`, nothing else. Same checks
+ *     as page one, its own rate-limit bucket.
+ *   • Without itemsLimit the answer is exactly what it was before.
+ *
  * Scope:
  *   • Warehouses + items + POs are filtered to the user's warehouse access.
  *   • POs (with their lines and costs) go to a caller the web would show
