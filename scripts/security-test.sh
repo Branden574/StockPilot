@@ -2430,12 +2430,25 @@ PGTAP_TESTS=(
   # The real-session proofs are scripts/db-concurrency/0630_adjust_once_races.sh
   # and 0630_migration_lock_footprint.sh.
   supabase/tests/0630_stock_operations_quick_adjust_once.test.sql
+  # The paged list read (0631, F11-6): inventory_list_page is SECURITY INVOKER
+  # and answers each member only the rows their own row level security lets
+  # them read, in unit mode and plain mode, with a refused cursor and a
+  # cursor replayed by another member.
+  supabase/tests/0631_inventory_list_page_modes.test.sql
+  supabase/tests/0631_unit_key_parity.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
 # MANIFEST 2 — apps/web vitest, paths relative to apps/web/
 # ═══════════════════════════════════════════════════════════════════════════
 WEB_TESTS=(
+  # The paged list read past the web cap (F11-6 step b): the route validates
+  # every input and re-derives scope from the session; the service reads with
+  # the member's own client (never the admin one), passes only the list's own
+  # filters, and a cursor replayed by another member answers that member's own
+  # rows only.
+  src/app/api/inventory/list-page/route.test.ts
+  src/server/services/inventory.keyset-page.test.ts
   # The request context is asked once per page load and again on every new
   # request: a role change, a removal or an override bites on the next one,
   # in a page load and in a Server Action (nothing is kept across requests).
@@ -4678,6 +4691,9 @@ MOBILE_TESTS=(
 # MANIFEST 4 — packages/core vitest, paths relative to packages/core/
 # ═══════════════════════════════════════════════════════════════════════════
 CORE_TESTS=(
+  # The unit key of the paged list read: one corpus the database function and
+  # the TypeScript side must both answer the same (0631 parity guard).
+  src/inventory/unit-key-corpus.test.ts
   src/constants/permissions.test.ts
   # zod stops at the first over-long list (patches/zod@3.25.76.patch, ESM and
   # CommonJS builds), and a keyed object over its bound is refused before any

@@ -16,6 +16,20 @@ import { isRackShelfLocation, isSystemLocation } from '@/lib/locations/groups';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { INSTANT_MODE_MAX_ROWS } from '@/lib/inventory/instant-mode';
+import {
+  isKeysetSort,
+  isMissingFunctionError,
+  KEYSET_CURSOR_MAX_CHARS,
+  KEYSET_PAGE_ROWS,
+  KEYSET_PAGE_UNITS,
+  KEYSET_UNIT_CEILING,
+  KeysetCursorRefusedError,
+  KeysetUnavailableError,
+  parseKeysetAnswer,
+  type KeysetAnswer,
+  type KeysetSort,
+  type KeysetView,
+} from '@/lib/inventory/keyset-read';
 import { encodedInValueLength, IN_FILTER_MAX_VALUES } from '@/lib/supabase/in-filter';
 
 import type {
@@ -1811,6 +1825,83 @@ export class InventoryService {
     if (opts.narrow) sumQuery = opts.narrow(sumQuery);
     // Stable sort keeps each row on exactly one page across the loop.
     return sumQuery.order('id', { ascending: true }).range(from, to);
+  }
+
+  /**
+   * THE PAGED READ PAST THE WEB CAP (F11-6 step b): one page of the Items or Books list read by the database
+   * function inventory_list_page (migration 0631), as the CALLER (their own client: row level security decides
+   * what is counted and returned; the function is SECURITY INVOKER and only ever sees the filters built here).
+   * Returns the ids of the page in order, each row's unit key, the exact row total, the mode the function
+   * answered in ('units' up to its ceiling, 'plain' above) and the opaque cursor for the next page.
+   *
+   * The filters are the list's own, normalized by buildItemListValueFilters (the same helper the value footer
+   * uses) with the caller's scope: the readable warehouses and a viewer's category grants. Nothing of the
+   * cursor widens anything: scope and filters come from this call every time.
+   *
+   * Throws KeysetUnavailableError when the function is not in the database (the caller keeps today's fixed
+   * slices) and KeysetCursorRefusedError when it refused the cursor (22023: start again from the top). NOT A
+   * SNAPSHOT: a row edited between two pages can move across the cursor.
+   */
+  async listKeysetPage(
+    filters: ItemListFilters,
+    args: {
+      view: KeysetView;
+      sort: KeysetSort;
+      cursor: string | null;
+      units?: number;
+      rows?: number;
+    },
+  ): Promise<KeysetAnswer> {
+    if (!isKeysetSort(args.sort)) {
+      throw new ServiceError('validation_error', 'That sort is not offered for a list this long.');
+    }
+    if (args.cursor !== null && (typeof args.cursor !== 'string' || args.cursor.length === 0 || args.cursor.length > KEYSET_CURSOR_MAX_CHARS)) {
+      throw new KeysetCursorRefusedError('the cursor is not one this list made');
+    }
+    const units = Math.min(Math.max(1, Math.floor(args.units ?? KEYSET_PAGE_UNITS)), 500);
+    const rows = Math.min(Math.max(1, Math.floor(args.rows ?? KEYSET_PAGE_ROWS)), 1000);
+    const viewerGrantsRead = this.viewerCategoryGrants();
+    const access = await getWarehouseAccess(this.ctx);
+    const emptyAnswer: KeysetAnswer = { mode: 'units', ceiling: KEYSET_UNIT_CEILING, total: 0, next: null, rows: [] };
+    // As listPlanRows: a member with no readable warehouse reads nothing, so the function is not asked.
+    if (!access.hasAllAccess && access.readableIds.length === 0) return emptyAnswer;
+    let grants: Set<string> | null = null;
+    try {
+      grants = await viewerGrantsRead;
+    } catch {
+      // As list(): the row level security policy still enforces the same visibility.
+    }
+    if (grants !== null && grants.size === 0 && this.ctx.role === 'viewer') {
+      // A viewer with an empty grant set is unrestricted (getGrantedCategoryIdsForViewer returns null then).
+      grants = null;
+    }
+    const pFilters = buildItemListValueFilters(filters, { access, categoryGrants: grants ? [...grants] : null });
+    const { data, error } = await (
+      this.ctx.supabase as unknown as {
+        rpc: (
+          fn: string,
+          args: Record<string, unknown>,
+        ) => PromiseLike<{ data: unknown; error: { code?: string; message?: string; hint?: string } | null }>;
+      }
+    ).rpc('inventory_list_page', {
+      p_organization_id: this.ctx.organizationId,
+      p_view: args.view,
+      p_filters: pFilters,
+      p_sort: args.sort,
+      p_cursor: args.cursor,
+      p_units: units,
+      p_rows: rows,
+    });
+    if (error) {
+      if (isMissingFunctionError(error)) throw new KeysetUnavailableError();
+      if (error.code === '22023') throw new KeysetCursorRefusedError();
+      throw new ServiceError('internal_error', postgrestErrorText(error));
+    }
+    const answer = parseKeysetAnswer(data);
+    if (!answer) {
+      throw new ServiceError('internal_error', 'The paged list read came back in a shape that was not expected.');
+    }
+    return answer;
   }
 
   /**

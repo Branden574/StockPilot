@@ -83,6 +83,15 @@ const m = vi.hoisted(() => ({
   charterLabels: vi.fn(),
 }));
 
+const keysetH = vi.hoisted(() => ({ try: (..._a: unknown[]): unknown => null }));
+
+vi.mock('@/server/services/lib/keyset-page', async () => {
+  const actual = await vi.importActual<typeof import('@/server/services/lib/keyset-page')>(
+    '@/server/services/lib/keyset-page',
+  );
+  return { ...actual, tryKeysetFirstPage: (...a: unknown[]) => keysetH.try(...a) };
+});
+
 vi.mock('next/link', async () => {
   const React = await import('react');
   return {
@@ -1745,5 +1754,60 @@ describe('Items page: only for a member who holds items:read', () => {
     expect(events).toEqual(expect.arrayContaining(['savedViews:start', 'list:start']));
     racks.resolve(['1-A']);
     render(await page);
+  });
+});
+
+describe('Items page: a view past the web cap and the paged read', () => {
+  const answer = (over: Record<string, unknown> = {}) => ({
+    mode: 'units',
+    ceiling: 10000,
+    total: 2500,
+    next: 'cursor-1',
+    rows: [{ ...ROW, id: 'it-9' }],
+    trends: {},
+    elsewhereUnavailable: false,
+    ...over,
+  });
+  afterEach(() => {
+    keysetH.try = () => null;
+  });
+
+  it('the paged read is not tried while the view fits the cap', async () => {
+    const spy = vi.fn(() => null);
+    keysetH.try = spy;
+    h.planRows = { rows: [], total: 0, valueOnHand: 0 };
+    h.listTotal = 1;
+    render(await callPage({ q: 'zzqqxx' }));
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('past the cap with the paged read answering nothing: today fixed slices, no pager props', async () => {
+    const spy = vi.fn(() => null);
+    keysetH.try = spy;
+    h.listTotal = 3000;
+    render(await callPage({ q: 'zzqqxx' }));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(m.inventoryList).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: expect.any(Number), offset: 0 }),
+    );
+    const props = m.tableProps.mock.calls[0]![0] as Record<string, unknown>;
+    expect(props.pagedRead ?? null).toBeNull();
+  });
+
+  it('past the cap with a paged answer: the table gets the rows and the pager info, no fixed slice read of rows', async () => {
+    keysetH.try = vi.fn(async () => answer());
+    h.listTotal = 3000;
+    render(await callPage({ q: 'zzqqxx' }));
+    const props = m.tableProps.mock.calls[0]![0] as Record<string, unknown>;
+    expect(props.pagedRead).toMatchObject({ mode: 'units', total: 2500, next: 'cursor-1' });
+    expect(m.inventoryList).toHaveBeenCalledWith(expect.objectContaining({ limit: 1, offset: 0 }));
+  });
+
+  it('a sort the paged read does not offer keeps fixed slices', async () => {
+    const spy = vi.fn(async () => answer());
+    keysetH.try = spy;
+    h.listTotal = 3000;
+    render(await callPage({ q: 'zzqqxx', sort: 'created_desc' }));
+    expect(spy).not.toHaveBeenCalled();
   });
 });

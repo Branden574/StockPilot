@@ -687,6 +687,10 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/services/inventory.ts::inventory_distinct_racks': RO(),
   'server/services/inventory.ts::inventory_distinct_racks_for_org': RO(),
+  'server/services/inventory.ts::inventory_list_page': [
+    'takes_org',
+    "Passes the active organization; the paged list read, as the caller (SECURITY INVOKER), so row level security and the viewer's category grants bound every row.",
+  ],
   'server/services/inventory.ts::inventory_list_value': [
     'takes_org',
     "Passes the active organization; the list's value total, read as the caller (STABLE, SECURITY INVOKER).",

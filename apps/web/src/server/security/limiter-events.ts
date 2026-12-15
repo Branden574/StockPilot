@@ -278,6 +278,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'maintenance:finalize:': SIGNED_IN,
   'maintenance:upload:': SIGNED_IN,
   'maintenance:share-link:': SIGNED_IN,
+  'list-page:': SIGNED_IN,
   'member-category-access:': SIGNED_IN,
   'member-role:': SIGNED_IN,
   'mobile-snapshot:user:': SIGNED_IN,
