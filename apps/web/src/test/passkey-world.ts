@@ -136,7 +136,7 @@ export function makeWorld() {
     passkeys: [] as FakePasskeyRow[],
     bridges: new Map<string, FakeBridge>(),
     challenges: [] as FakeChallenge[],
-    /** The rows of the service role's permission table (insert and delete only, as granted). */
+    /** The rows of the service role's permission table (written by delete and insert, never read back). */
     permissions: [] as FakePermission[],
     auditLogs: [] as Array<{
       id: string;
@@ -701,7 +701,7 @@ export function makeWorld() {
     return q;
   }
 
-  /** The permission table as the service role reaches it: insert and delete, nothing read back. */
+  /** The permission table as the service role reaches it: delete and insert, nothing read back. */
   function permissionTable() {
     return {
       delete: () => {

@@ -7,8 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * The module's rules: the permission names the factor id and the account id
  * and lasts 90 seconds; the account's expired rows are swept first, then the
- * factor's own row is replaced (delete, then insert: the service role holds
- * INSERT and DELETE on the table, nothing else); a table that is not there
+ * factor's own row is replaced (delete, then insert: neither asks for the
+ * row back; the service role holds SELECT, INSERT and DELETE, no UPDATE); a table that is not there
  * answers "not_installed"; any other error answers "failed" and is reported
  * (a code and a hash of the account, never an id), at most once an hour per
  * account; nothing throws. The retention sweep removes rows a day past their
@@ -28,6 +28,8 @@ const h = vi.hoisted(() => ({
   limiter: [] as string[],
   limiterAllows: true,
   fromTables: [] as string[],
+  /** Every call that asks for a row back (a select on any chain). */
+  selects: 0,
 }));
 
 vi.mock('@/lib/error-reporter', () => ({
@@ -53,6 +55,10 @@ vi.mock('@/lib/supabase/admin', () => ({
         delete: () => {
           const filters: Array<[string, string, unknown]> = [];
           const q = {
+            select: () => {
+              h.selects += 1;
+              return q;
+            },
             eq: (c: string, v: unknown) => (filters.push([c, 'eq', v]), q),
             lte: (c: string, v: unknown) => (filters.push([c, 'lte', v]), q),
             lt: (c: string, v: unknown) => (filters.push([c, 'lt', v]), q),
@@ -67,9 +73,15 @@ vi.mock('@/lib/supabase/admin', () => ({
           };
           return q;
         },
-        insert: async (row: unknown) => {
+        insert: (row: unknown) => {
           h.ops.push({ op: 'insert', filters: [], row });
-          return { error: next('insert') };
+          const result = Promise.resolve({ error: next('insert') });
+          return Object.assign(result, {
+            select: () => {
+              h.selects += 1;
+              return result;
+            },
+          });
         },
       };
     },
@@ -95,6 +107,7 @@ beforeEach(() => {
   h.limiter = [];
   h.limiterAllows = true;
   h.fromTables = [];
+  h.selects = 0;
   vi.useRealTimers();
 });
 
@@ -189,6 +202,18 @@ describe('allowFactorConfirm', () => {
     expect(await allowFactorConfirm(USER, FACTOR)).toBe('failed');
     expect(h.reports).toEqual([]);
     expect(h.limiter).toEqual([`factor-confirm-report:${USER}`]);
+  });
+});
+
+describe('no row is asked back', () => {
+  it('no write, drop or sweep calls select', async () => {
+    await allowFactorConfirm(USER, FACTOR);
+    await dropFactorConfirm(FACTOR);
+    await sweepFactorConfirmPermissions();
+    h.errors.insert = [{ code: '23505' }];
+    await allowFactorConfirm(USER, FACTOR);
+    expect(h.ops.length).toBeGreaterThan(0);
+    expect(h.selects).toBe(0);
   });
 });
 

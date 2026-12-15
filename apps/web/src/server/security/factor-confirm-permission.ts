@@ -14,9 +14,9 @@ import { createAdminClient } from '@/lib/supabase/admin';
  * then made only while the permission is live, and the database removes it
  * when it is used. The server removes what is left after the answer.
  *
- * The service role holds INSERT and DELETE on the table and nothing else (no
- * SELECT, no UPDATE), so a write is a delete of the factor's old row and then
- * an insert; neither asks for the row back. Nothing here throws.
+ * The service role holds SELECT, INSERT and DELETE on the table, no UPDATE, so
+ * a write is a delete of the factor's old row and then an insert; neither asks
+ * for the row back. Nothing here throws.
  *
  * A table that is not there (PGRST205 from the API's schema cache, 42P01 from
  * Postgres) answers 'not_installed': the caller goes on without a permission,
