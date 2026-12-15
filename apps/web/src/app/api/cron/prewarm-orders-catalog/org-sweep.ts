@@ -26,62 +26,65 @@ export const KNOWN_HOT_ORG_IDS = [
 ] as const;
 
 /**
- * DISCLOSED CAP (repo rule: no silent caps) on how many orgs one cron
- * invocation warms: the known-hot orgs plus a window of the rest. Budget
- * math, measured on the prod-shaped load test (50k items):
- *   • per-org prewarmInventoryList('all') — Items + Books default views
- *     + instant datasets: ~150–400ms when the shared Data Cache is
- *     still warm, ~1–3s fully cold (4 sub-loaders × 2 views + dataset
- *     head-count/fetch; image signs mostly hit the 25-day per-path
- *     cache).
- *   • 50 orgs × ~1s ≈ 50s worst case — right at the route's
- *     maxDuration=60 window, so the cap alone is NOT the safety net:
- *     route.ts also stops starting new orgs at a ~50s soft deadline
- *     (same pattern as cron/price-pull) and reports the orgs it skipped
- *     for time in its response + a warning line.
- * Past the cap the rest of the orgs take turns (planOrgSweep): the ones
- * least recently warmed go first, by the time the cron last started each
- * (cron_sweep_attempts, job 'prewarm', 0469), and an org the deadline left
- * keeps its old time, so it goes first next run. With C orgs warmed per run
- * (ORG_SWEEP_WINDOW when no run is cut by its deadline, fewer when one is),
- * every active org is warmed within ceil(N / C) runs (N = active orgs other
- * than the known-hot ones; every 30 minutes).
+ * No count cap. How many organizations one run warms is decided by the
+ * route's time budget alone (route.ts: it stops STARTING organizations at a
+ * ~50 s soft deadline, maxDuration 60, and an organization already started
+ * always finishes). A warm costs ~150-400 ms when the shared Data Cache is
+ * still warm and ~1-3 s fully cold, so a run takes as many as the time
+ * allows instead of a fixed 48. The ones it does not reach keep their old
+ * attempt time (cron_sweep_attempts, job 'prewarm', 0469) and go first next
+ * run, so every active organization is reached within a bounded number of
+ * runs, and the response says how many were left.
  */
-export const ORG_SWEEP_CAP = 50;
 
-/** The rotating part of the cap: what is left after the known-hot orgs. */
-export const ORG_SWEEP_WINDOW = ORG_SWEEP_CAP - KNOWN_HOT_ORG_IDS.length;
+/** Organizations warmed at once in the broad sweep. One, on purpose: the
+ *  database API has 15 connections that a visitor waiting on a page shares
+ *  (route.ts), so the budget, not parallelism, is what is widened. */
+export const ORG_SWEEP_CONCURRENCY = 1;
+
+/** An organization counts as recently active when a member had StockPilot
+ *  open in it within this long (member_activity.last_seen_at). */
+export const RECENT_ACTIVITY_MS = 14 * 24 * 60 * 60_000;
+
+/** Most member_activity rows one run reads (ids only). */
+export const ACTIVITY_READ_CAP = 20_000;
+
+/** Of every IDLE_EVERY slots in the sweep order, one goes to an organization
+ *  with no recent activity, so a large active fleet can slow the idle ones
+ *  down but never starve them. */
+export const IDLE_EVERY = 4;
 
 export interface OrgSweepPlan {
-  /** Known-hot orgs first, then this run's window, deduped. */
+  /** Known-hot orgs first, then every other active org in sweep order. */
   orgIds: string[];
-  /** The window alone (the orgs whose attempt the route records). */
-  windowOrgIds: string[];
-  /** Active orgs other than the known-hot ones (the line's N). */
+  /** The orgs after the known-hot ones (the orgs whose attempt the route records). */
+  restOrgIds: string[];
+  /** Active orgs other than the known-hot ones. */
   rotating: number;
-  /** Of those, how many are outside this run's window (warmed in a later run). */
-  outsideWindow: number;
-  /** Runs the line takes to reach every one of them, when no run is cut by
-   *  its deadline. */
-  runsToCoverAll: number;
+  /** Of those, how many were recently active; null when that was not read. */
+  recent: number | null;
 }
 
 /**
- * Plans one run's orgs. Known-hot ids are seeded FIRST so they can never
- * fall outside the window or starve behind the deadline. `activeOrgIds` is
- * the route's enumeration (every organization with ≥1 ACCEPTED member, in id
- * order), which may or may not contain the known-hot ids. The rest go least
- * recently warmed first (`lastWarmed`: epoch ms of the cron's last attempt,
- * per org); an org with none goes first, in id order. The first `windowSize`
- * of them are this run's window. With N ≤ windowSize every run takes all of
- * them. When the attempt records could not be read (`lastWarmed` null) the
- * rest go in rotateByClock order instead (`now`, a 30-minute slot), so the
- * window still moves from run to run rather than being the first by id.
+ * Plans one run's order of organizations (all of them: the route's time
+ * budget decides how far it gets). Known-hot ids are seeded FIRST so they can
+ * never fall behind the deadline. `activeOrgIds` is the route's enumeration
+ * (every organization with at least one ACCEPTED member, in id order).
+ *
+ * The rest are split into recently active (`recentOrgIds`) and idle, each
+ * group least recently warmed first (`lastWarmed`: epoch ms of the cron's last
+ * attempt, per org; an org with none goes first, in id order), then merged
+ * with one idle organization after every (IDLE_EVERY - 1) active ones; when
+ * one group is used up the other continues. With `recentOrgIds` null (the
+ * activity could not be read) everyone counts as recent, which is the plain
+ * least-recently-warmed order. When the attempt records could not be read
+ * (`lastWarmed` null) each group goes in rotateByClock order (`now`, a
+ * 30-minute slot), so the order still moves from run to run.
  */
 export function planOrgSweep(opts: {
   knownHotOrgIds: readonly string[];
   activeOrgIds: readonly string[];
-  windowSize: number;
+  recentOrgIds: ReadonlySet<string> | null;
   lastWarmed: ReadonlyMap<string, number> | null;
   now: number;
 }): OrgSweepPlan {
@@ -92,22 +95,35 @@ export function planOrgSweep(opts: {
     seen.add(id);
     hot.push(id);
   }
-  const rest: string[] = [];
+  const recent: string[] = [];
+  const idle: string[] = [];
   for (const id of opts.activeOrgIds) {
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    rest.push(id);
+    if (opts.recentOrgIds === null || opts.recentOrgIds.has(id)) recent.push(id);
+    else idle.push(id);
   }
-  const width = Math.max(0, Math.floor(opts.windowSize));
-  const window = sweepOrder(rest, opts.lastWarmed, {
-    now: opts.now,
-    slotMs: ORG_SWEEP_SLOT_MS,
-  }).slice(0, width);
+  const order = (ids: string[]): string[] =>
+    sweepOrder(ids, opts.lastWarmed, { now: opts.now, slotMs: ORG_SWEEP_SLOT_MS });
+  const recentOrder = order(recent);
+  const idleOrder = order(idle);
+  const rest: string[] = [];
+  let r = 0;
+  let i = 0;
+  while (r < recentOrder.length || i < idleOrder.length) {
+    const idleTurn = (rest.length + 1) % IDLE_EVERY === 0;
+    if ((idleTurn && i < idleOrder.length) || r >= recentOrder.length) {
+      rest.push(idleOrder[i] as string);
+      i += 1;
+    } else {
+      rest.push(recentOrder[r] as string);
+      r += 1;
+    }
+  }
   return {
-    orgIds: [...hot, ...window],
-    windowOrgIds: window,
+    orgIds: [...hot, ...rest],
+    restOrgIds: rest,
     rotating: rest.length,
-    outsideWindow: rest.length - window.length,
-    runsToCoverAll: Math.max(1, Math.ceil(rest.length / Math.max(1, width))),
+    recent: opts.recentOrgIds === null ? null : recent.length,
   };
 }
