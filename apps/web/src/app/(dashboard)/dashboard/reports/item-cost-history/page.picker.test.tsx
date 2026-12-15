@@ -98,7 +98,8 @@ describe('Item cost history, an item past the loaded rows', () => {
     expect(reads.oneReads).toBe(1);
     expect(reads.eqCalls).toContainEqual(['id', PAST_ID]);
     expect(reads.eqCalls).toContainEqual(['organization_id', 'org-1']);
-    expect(reads.isCalls).toContainEqual(['deleted_at', null]);
+    // The list read and the one-item read both leave deleted items out.
+    expect(reads.isCalls.filter(([c, v]) => c === 'deleted_at' && v === null)).toHaveLength(2);
   });
 
   it('says not found for an item the member cannot read (no row comes back)', async () => {

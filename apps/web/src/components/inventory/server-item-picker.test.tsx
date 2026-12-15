@@ -102,6 +102,14 @@ describe('ServerItemPicker', () => {
     expect(screen.getAllByRole('option').length).toBeGreaterThan(0);
   });
 
+  it('asks the server at exactly 2 characters', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: /pick item/i }));
+    await user.type(screen.getByRole('combobox', { name: /search items/i }), 'SK');
+    await waitFor(() => expect(requests.length).toBe(1));
+  });
+
   it('says in one sentence that the empty-box list is the first 500 of 1,200', async () => {
     const user = userEvent.setup();
     render(<Harness />);
