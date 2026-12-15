@@ -84,57 +84,7 @@ begin;
 -- Re-pinned by 0613: the plan counts INV-60 and INV-60b.
 -- Re-pinned by 0623: the plan counts INV-64 and INV-64b.
 select plan(108);
--- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: the two member insert rules and the INSERT and UPDATE privileges the migration 0629 removes are put back first (rolled back with the file), as this file proves the rules and privileges as they stood before it.
-create policy "po_attachments manage insert" on public.po_attachments for insert to authenticated
-  with check (
-    ( ( select public.has_org_role(po_attachments.organization_id, 'manager') )
-      or ( select public.has_permission(po_attachments.organization_id, 'purchase_orders:manage') ) )
-    and exists (
-      select 1 from public.purchase_orders p
-       where p.id = po_attachments.purchase_order_id
-         and p.organization_id = po_attachments.organization_id
-    )
-  );
-comment on policy "po_attachments manage insert" on public.po_attachments is
-  'A manager or purchase_orders:manage, and the purchase order readable by the caller, which also keeps it in the row''s organization (0491).';
-create policy "order_request_attachments manager insert" on public.order_request_attachments for insert to authenticated
-  with check (
-    organization_id in (select public.rls_orgs_with_permission('orders:approve'))
-    and organization_id in (select public.rls_orgs_with_module('orders'))
-    and exists (
-      select 1 from public.order_requests o
-      where o.id = order_request_attachments.order_request_id
-        and o.organization_id = order_request_attachments.organization_id
-        and o.status in (
-          'staged_for_pickup', 'staged_for_delivery',
-          'in_transit', 'signature_requested', 'completed'
-        )
-        and public.user_can_access_warehouse((select auth.uid()), o.warehouse_id, 'write')
-    )
-    and split_part(storage_path, '/', 1) = organization_id::text
-    and storage_path = organization_id::text || '/' || order_request_id::text || '/'
-                       || split_part(storage_path, '/', 3)
-    and split_part(storage_path, '/', 3) ~ '^[A-Za-z0-9_-]{1,120}(\.[A-Za-z0-9]{1,10}){1,3}$'
-    and exists (
-      select 1 from storage.objects so
-       where so.bucket_id = 'order-attachments'
-         and so.name = order_request_attachments.storage_path
-         and public.order_attachment_object_readable(so.name, coalesce(so.owner_id, so.owner::text))
-    )
-    and (uploaded_by is null or uploaded_by = (select auth.uid()))
-  );
-comment on policy "order_request_attachments manager insert" on public.order_request_attachments is
-  'S11-F: a member who holds orders:approve, with the Orders module on, adds an attachment to an order of the '
-  'organization in a delivery or completed status whose warehouse they may write in; its path is exactly '
-  '{organization}/{order}/{file} with the web''s file-name rule, the stored file is in the bucket and readable to the '
-  'caller under order_attachment_object_readable, and uploaded_by is the caller or empty. The name is historical.';
-revoke all on table public.po_attachments from anon, authenticated, service_role;
-grant select, insert, update, delete on table public.po_attachments to anon;
-grant select, insert, update, delete on table public.po_attachments to authenticated;
-grant select, insert, update, delete, truncate, references, trigger, maintain on table public.po_attachments to service_role;
-revoke all on table public.order_request_attachments from authenticated, service_role;
-grant select, insert, delete on table public.order_request_attachments to authenticated;
-grant select, insert, update, delete, truncate, references, trigger, maintain on table public.order_request_attachments to service_role;
+-- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: INV-50, INV-57 and INV-57b hold the state the migration 0629 leaves (no INSERT rule and no INSERT or UPDATE privilege on the attachment tables for the API roles).
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -3846,10 +3796,10 @@ select is(
           unnest(array['public.order_request_attachments', 'public.shipments', 'public.shipment_lines', 'public.order_requests']) t,
           unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
     where has_table_privilege(r, t, p)
-      and not (r = 'authenticated' and t = 'public.order_request_attachments' and p in ('SELECT', 'INSERT', 'DELETE'))
+      and not (r = 'authenticated' and t = 'public.order_request_attachments' and p in ('SELECT', 'DELETE'))
       and not (r = 'authenticated' and t = 'public.order_requests' and p = 'SELECT')),
   'none',
-  'INV-50: anon holds no data privilege on order_request_attachments, shipments or shipment_lines; authenticated holds none on the shipment tables, no UPDATE on attachments and no DELETE on order_requests'
+  'INV-50: anon holds no data privilege on order_request_attachments, shipments or shipment_lines; authenticated holds none on the shipment tables, only SELECT and DELETE on attachments and no DELETE on order_requests'
 );
 
 -- INV-51. A Wet signature photo (kind signature) is read and removed only by
@@ -4110,24 +4060,24 @@ select is(
             || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'order_attachment_object_writable'
    ) q),
-  'att:order_request_attachments manager delete:true,att:order_request_attachments manager insert:true,'
+  'att:order_request_attachments manager delete:true,'
   'bucket:order-attachments manager delete:true,bucket:order-attachments manager update:true,bucket:order-attachments manager write:true,'
   'ev:schedule_events_delete:true,ev:schedule_events_update:true,'
   'fn:order_attachment_object_writable:true:search_path="":false:false',
-  'INV-57: the attachment insert and delete policies, the bucket write, update and delete policies and the event update and delete policies carry the orders:approve, module, warehouse-write and schedule:manage terms; the file helper is SECURITY DEFINER, search_path empty, executable by neither anon nor PUBLIC'
+  'INV-57: the attachment delete policy (the table has no INSERT policy), the bucket write, update and delete policies and the event update and delete policies carry the orders:approve, module, warehouse-write and schedule:manage terms; the file helper is SECURITY DEFINER, search_path empty, executable by neither anon nor PUBLIC'
 );
 
 -- INV-57b. VACUITY + MUTATION CONTROL for INV-57: a bucket rule without the
 -- helper and an event rule with the role term back are each seen by the same reads.
-alter policy "order_request_attachments manager insert" on public.order_request_attachments with check (true);
+create policy "order_request_attachments manager insert" on public.order_request_attachments for insert to authenticated with check (true);
 alter policy schedule_events_delete on public.schedule_events using (public.has_org_role(organization_id, 'manager'));
 select is(
   (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments'
-     and policyname = 'order_request_attachments manager insert' and coalesce(with_check, '') like '%rls_orgs_with_permission(''orders:approve''::text)%')
+     and permissive = 'PERMISSIVE' and cmd in ('INSERT', 'ALL'))
   || '|' || (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'schedule_events'
      and policyname = 'schedule_events_delete' and coalesce(qual, '') like '%user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)%'),
-  '0|0',
-  'INV-57b control: an attachment insert rule without the permission term and an event delete rule without the warehouse term are each seen'
+  '1|0',
+  'INV-57b control: a permissive insert rule on the attachment table and an event delete rule without the warehouse term are each seen'
 );
 
 -- INV-58. Three actions start with the session check (0578): the first

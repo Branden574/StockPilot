@@ -2079,7 +2079,8 @@ actually fire.
   stored file is named by at most one row (`order_request_attachments_storage_path_key`).
   `anon` holds no privilege on `order_request_attachments`, `shipments` or
   `shipment_lines`; `authenticated` holds no `SELECT`, `INSERT`, `UPDATE` or
-  `DELETE` on the two shipment tables, no `UPDATE` on attachments and no
+  `DELETE` on the two shipment tables, only `SELECT` and `DELETE` on
+  attachments (the table has no `INSERT` rule since 0629, INV-C42) and no
   `DELETE` on `order_requests`. A `schedule_events` insert, update or delete
   asks `schedule:manage` and the Schedule module (an insert or update also a
   kit of the event's organization, `bundle_in_org`), and the insert keeps its
