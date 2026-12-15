@@ -128,12 +128,26 @@ export async function tryKeysetFirstPage(
     return await readKeysetPageRows({ ...rest, ctx: await getCtx(), cursor: null });
   } catch (err) {
     if (err instanceof KeysetUnavailableError) {
-      console.warn(`${args.logLabel} the paged list read is not in the database yet; keeping the fixed pages:`, err.message);
+      // One line, not one per render: a page is rendered again for each prefetch and refresh, and the cause (the
+      // function is not in the database yet) does not change between them.
+      const now = Date.now();
+      const last = lastMissingFunctionWarnAt.get(args.logLabel) ?? 0;
+      if (now - last >= MISSING_FUNCTION_WARN_EVERY_MS) {
+        lastMissingFunctionWarnAt.set(args.logLabel, now);
+        console.warn(`${args.logLabel} the paged list read is not in the database yet; keeping the fixed pages:`, err.message);
+      }
     } else {
       console.warn(`${args.logLabel} the paged list read failed; keeping the fixed pages:`, err);
     }
     return null;
   }
+}
+
+const MISSING_FUNCTION_WARN_EVERY_MS = 60_000;
+const lastMissingFunctionWarnAt = new Map<string, number>();
+/** For tests: forget when the missing-function line was last written. */
+export function resetKeysetWarnThrottleForTests(): void {
+  lastMissingFunctionWarnAt.clear();
 }
 
 export { KeysetCursorRefusedError, KeysetUnavailableError };

@@ -36,7 +36,7 @@ vi.mock('../movements', () => ({
 
 import { InventoryService } from '../inventory';
 
-import { readKeysetPageRows, tryKeysetFirstPage } from './keyset-page';
+import { readKeysetPageRows, resetKeysetWarnThrottleForTests, tryKeysetFirstPage } from './keyset-page';
 
 const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
@@ -51,6 +51,7 @@ const imagesSvc = { primaryImagesWithThumbsForItems: vi.fn(async () => new Map()
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  resetKeysetWarnThrottleForTests();
 });
 
 describe('the fallback: the function is not in the database', () => {
@@ -73,6 +74,24 @@ describe('the fallback: the function is not in the database', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toContain('not in the database yet');
     expect(adminClient).not.toHaveBeenCalled();
+  });
+
+  it('repeated renders while the function is missing write the line once (a page renders again for each prefetch)', async () => {
+    const { ctx } = ctxWith({ 'rpc:inventory_list_page': { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 4; i++) {
+      const out = await tryKeysetFirstPage({
+        getCtx: async () => ctx,
+        inventorySvc: new InventoryService(ctx),
+        imagesSvc,
+        viewFilters: { itemType: 'product' },
+        view: 'items',
+        sort: 'updated_desc',
+        logLabel: '[inventory page]',
+      });
+      expect(out).toBeNull();
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('answers null with one log line for any other failure too (the list still shows)', async () => {
