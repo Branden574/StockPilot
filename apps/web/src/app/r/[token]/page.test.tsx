@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import * as React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,10 +13,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const SUPABASE = 'https://lab.supabase.test';
 
+// Re-pinned by fix/public-order-form-agrees-with-its-submit-check: the page reads the catalog view (items and the true total) instead of the bare item list.
 const svc = vi.hoisted(() => ({
   resolvePublicRequestToken: vi.fn(),
   isLinkOpen: vi.fn(),
-  getPublicCatalogForLink: vi.fn(),
+  getPublicCatalogViewForLink: vi.fn(),
 }));
 vi.mock('@/server/services/public-catalog', () => svc);
 
@@ -162,7 +163,7 @@ beforeEach(() => {
   ];
   svc.resolvePublicRequestToken.mockReset().mockResolvedValue({ org: ORG, link: LINK });
   svc.isLinkOpen.mockReset().mockReturnValue(true);
-  svc.getPublicCatalogForLink.mockReset().mockResolvedValue(ITEMS);
+  svc.getPublicCatalogViewForLink.mockReset().mockResolvedValue({ items: ITEMS, total: ITEMS.length });
 });
 
 describe('/r/<token>: links that do not resolve', () => {
@@ -202,7 +203,7 @@ describe('/r/<token>: a closed link', () => {
 
     // Nothing is read for a closed link and no catalog is drawn.
     expect(db.calls).toEqual([]);
-    expect(svc.getPublicCatalogForLink).not.toHaveBeenCalled();
+    expect(svc.getPublicCatalogViewForLink).not.toHaveBeenCalled();
     expect(captured.props).toBeNull();
   });
 
@@ -242,6 +243,16 @@ describe('/r/<token>: an open link', () => {
     ).toHaveAttribute('href', '/r/track');
   });
 
+  it('says the page shows the first 500 of more only when the link holds more than 500', async () => {
+    svc.getPublicCatalogViewForLink.mockResolvedValue({ items: ITEMS, total: 500 });
+    await renderPage();
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
+    cleanup();
+    svc.getPublicCatalogViewForLink.mockResolvedValue({ items: ITEMS, total: 501 });
+    await renderPage();
+    expect(screen.getByText('Showing the first 500 of 501 items.')).toBeInTheDocument();
+  });
+
   it('hands the storefront only public fields: warehouses as id and name, active sites as id, name and code, and the service items', async () => {
     await renderPage();
     const props = captured.props!;
@@ -273,7 +284,7 @@ describe('/r/<token>: an open link', () => {
   it('keeps the warehouse a reload asked for (?w=) when it still takes requests', async () => {
     await renderPage({ w: 'wh-s' });
     expect(captured.props!.initialWarehouseId).toBe('wh-s');
-    expect(svc.getPublicCatalogForLink).toHaveBeenCalledWith(LINK, 'wh-s');
+    expect(svc.getPublicCatalogViewForLink).toHaveBeenCalledWith(LINK, 'wh-s');
   });
 
   it('draws the logo only from the public org-logos bucket, else the initial letter', async () => {
