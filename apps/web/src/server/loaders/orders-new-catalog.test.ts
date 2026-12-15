@@ -1477,8 +1477,8 @@ describe('loadChartersForWarehouse: every delivery site, past 1000 links', () =>
     });
   });
 
-  // F11-3: the sites entry is one value per warehouse; past 2 MB Next drops it.
-  it('past 75 % of 2 MB: reports the entry once, with the organization read only then', async () => {
+  // Re-pinned by perf/large-cached-lists-stay-cacheable (F11-3): the sites entry no longer reports its size (past the budget it is stored in pieces, so Next's 2 MB limit is not a cliff for it).
+  it('past 75 % of 2 MB: reports nothing and never reads the organization', async () => {
     const big = Array.from({ length: 1100 }, (_, i) => {
       const l = link(i, 'active');
       return { ...l, charter: { ...l.charter, name: `${'n'.repeat(1400)}${String(i).padStart(4, '0')}` } };
@@ -1491,28 +1491,8 @@ describe('loadChartersForWarehouse: every delivery site, past 1000 links', () =>
 
     const sites = await loadChartersForWarehouse(WH);
     expect(sites).toHaveLength(1100);
-
-    const sizeReports = () =>
-      reportError.mock.calls.filter(
-        (c) => (c[1] as { tag?: string } | undefined)?.tag === 'cache_entry_size.orders_new_delivery_sites',
-      );
-    await vi.waitFor(() => expect(sizeReports()).toHaveLength(1));
-    expect(sizeReports()[0]?.[1]).toEqual({
-      tag: 'cache_entry_size.orders_new_delivery_sites',
-      level: 'warning',
-      organizationId: ORG,
-      extra: {
-        entry: 'orders_new_delivery_sites',
-        bytes: JSON.stringify(JSON.stringify(sites)).length,
-        limitBytes: 2 * 1024 * 1024,
-        warehouseId: WH,
-        count: 1100,
-      },
-    });
-
-    // a second recompute inside the hour reports nothing more
-    await loadChartersForWarehouse(WH);
-    expect(sizeReports()).toHaveLength(1);
+    expect(stub.fromCalls).not.toContain('warehouses');
+    expect(reportError).not.toHaveBeenCalled();
   });
 
   it('a normal warehouse reports nothing and never reads the organization', async () => {
