@@ -7828,6 +7828,12 @@ export class InventoryService {
           ...(drawMode ? { p_mode: drawMode } : {}),
         });
     if (error) {
+      // 0395: adjust_stock refuses a caller without stock:adjust itself (42501
+      // forbidden, hint permission). assertPermission above stops that first,
+      // so this is a permission revoked mid-request; checked before the
+      // 'forbidden' arm below, which reads any other 42501 as a warehouse one.
+      const guard = dbGuardRefusal(error, 'adjust');
+      if (guard) throw guard;
       // A keyed call has three refusals an unkeyed one cannot meet (the
       // function is missing, the id was used for another request, the
       // operation's lock was busy); each wrote nothing and none falls back to
@@ -7836,12 +7842,6 @@ export class InventoryService {
         const keyedFailure = keyedCallFailure(error);
         if (keyedFailure) throw keyedFailure;
       }
-      // 0395: adjust_stock refuses a caller without stock:adjust itself (42501
-      // forbidden, hint permission). assertPermission above stops that first,
-      // so this is a permission revoked mid-request; checked before the
-      // 'forbidden' arm below, which reads any other 42501 as a warehouse one.
-      const guard = dbGuardRefusal(error, 'adjust');
-      if (guard) throw guard;
       // 'insufficient_placed_stock' does NOT contain the substring
       // 'insufficient_stock', so it used to fall through to internal_error and
       // reach the user as "Something went wrong". Match the specific class first.

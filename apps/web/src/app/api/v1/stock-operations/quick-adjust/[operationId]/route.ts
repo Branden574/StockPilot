@@ -1,3 +1,4 @@
+import { isUuid } from '@stockpilot/core';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { reportError } from '@/lib/error-reporter';
@@ -12,7 +13,6 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_STORE = { 'Cache-Control': 'private, no-store' } as const;
 
 /**
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ oper
   }
 
   const { operationId } = await params;
-  if (!ID_RE.test(operationId)) {
+  if (!isUuid(operationId)) {
     return NextResponse.json(
       {
         organizationId: ctx.organizationId,

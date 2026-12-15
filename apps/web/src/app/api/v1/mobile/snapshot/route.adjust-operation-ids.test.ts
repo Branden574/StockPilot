@@ -67,10 +67,6 @@ function makeClient(respond: Responder) {
   };
 }
 
-/** True when this query carries an `.eq(col, value)` filter. */
-const hasEq = (q: Query, col: string, value: unknown) =>
-  q.calls.some((c) => c.method === 'eq' && c.args[0] === col && c.args[1] === value);
-
 /** The `.range(from, to)` window a paged read asked for. */
 const rangeOf = (q: Query) => q.calls.find((c) => c.method === 'range')?.args as
   | [number, number]

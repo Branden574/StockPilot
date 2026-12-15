@@ -16,7 +16,7 @@ describe('keyedCallFailure', () => {
     expect(keyedCallFailure({ code, message: 'x' })).toBeInstanceOf(StockOperationUnavailableError);
   });
   it('P0001 idempotency_conflict is the conflict', () => {
-    expect(keyedCallFailure({ code: 'P0001', message: 'idempotency_conflict' })).toBeInstanceOf(StockOperationConflictError);
+    expect(keyedCallFailure({ code: 'P0001', message: 'idempotency_conflict', hint: 'idempotency_conflict' })).toBeInstanceOf(StockOperationConflictError);
   });
   it('a different P0001 (insufficient_stock) is not the conflict', () => {
     expect(keyedCallFailure({ code: 'P0001', message: 'insufficient_stock' })).toBeNull();

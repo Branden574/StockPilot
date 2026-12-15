@@ -315,6 +315,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'size-count-scan:': SIGNED_IN,
   'size-count-training:': SIGNED_IN,
   'stock-adjust:': SIGNED_IN,
+  'stock-operation-status:': SIGNED_IN,
   'stock-remove:': SIGNED_IN,
   'stock-transfer:': SIGNED_IN,
   'support:user:': SIGNED_IN,

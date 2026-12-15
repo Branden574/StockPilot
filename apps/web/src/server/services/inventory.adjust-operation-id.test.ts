@@ -56,7 +56,7 @@ const ITEM = {
 };
 const INPUT = { itemId: ITEM_ID, quantityChange: -2, movementType: 'remove' as const, reasonCode: 'damaged_or_lost' };
 
-function stub(onceAnswer: unknown, onceError: { code?: string; message: string } | null = null, unkeyed = true) {
+function stub(onceAnswer: unknown, onceError: { code?: string; message: string; hint?: string } | null = null, unkeyed = true) {
   return makeSupabaseStub({
     'inventory_items.select': { data: ITEM, error: null },
     'item_stock_levels.select': { data: [], error: null },
@@ -146,7 +146,7 @@ describe('with an operation id: refusals', () => {
   });
 
   it('the same id with another request: StockOperationConflictError, nothing after the write runs', async () => {
-    const s = stub(null, { code: 'P0001', message: 'idempotency_conflict' });
+    const s = stub(null, { code: 'P0001', message: 'idempotency_conflict', hint: 'idempotency_conflict' });
     const err = await new InventoryService(makeServiceContext(s.client))
       .adjustStockByHand(INPUT, { operationId: OP })
       .catch((e: unknown) => e);

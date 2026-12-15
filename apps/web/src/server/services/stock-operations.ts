@@ -68,7 +68,7 @@ export function isStockOperationReplay(value: unknown): value is StockOperationR
   );
 }
 
-type DbError = { code?: unknown; message?: unknown } | null | undefined;
+type DbError = { code?: unknown; hint?: unknown; message?: unknown } | null | undefined;
 
 /**
  * The error a keyed database call raised, as one of the three typed refusals,
@@ -78,7 +78,8 @@ export function keyedCallFailure(error: DbError): Error | null {
   if (!error) return null;
   const code = String(error.code ?? '');
   if (MISSING_FUNCTION_CODES.has(code)) return new StockOperationUnavailableError();
-  if (code === 'P0001' && String(error.message ?? '').includes('idempotency_conflict')) {
+  // The database names the refusal in the error's hint (adjust_stock_once raises it so).
+  if (code === 'P0001' && error.hint === 'idempotency_conflict') {
     return new StockOperationConflictError();
   }
   if (code === '55P03') return new StockOperationBusyError();
