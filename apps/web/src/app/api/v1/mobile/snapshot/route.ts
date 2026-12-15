@@ -14,6 +14,7 @@ import { fetchAllRows } from '@/server/services/lib/paginate';
 import { ModulesUnavailableError, moduleSetUnreadable } from '@/lib/modules/module-state';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
+import { withEveryCountLine } from './cc-lines';
 import { withEveryPoLine } from './po-lines';
 
 /**
@@ -694,7 +695,14 @@ async function snapshotGET(req: NextRequest) {
   const { data: countsRead, error: ccErr } = unwrap(await countsP);
   if (ccErr) return dbError(ctx, 'cycle_counts', ccErr);
   const openCycleCountsCut = (countsRead ?? []).length > SNAPSHOT_OPEN_COUNT_LIMIT;
-  const counts = (countsRead ?? []).slice(0, SNAPSHOT_OPEN_COUNT_LIMIT);
+  const countsSent = (countsRead ?? []).slice(0, SNAPSHOT_OPEN_COUNT_LIMIT);
+  // A count of 1,000 lines or more may have come back cut: read it in full.
+  const countLines = await withEveryCountLine(
+    ctx,
+    countsSent as unknown as Array<{ id: string; lines?: unknown }>,
+  );
+  if (countLines.error) return dbError(ctx, 'cycle_count_lines', countLines.error);
+  const counts = countLines.counts as unknown as typeof countsSent;
 
   const bundleReads = unwrap(await bundlesP);
   if (!bundleReads.ok) return dbError(ctx, 'bundles', bundleReads.error);
