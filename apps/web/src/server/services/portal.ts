@@ -502,6 +502,17 @@ export async function resolvePortalContext(
  * anything added here becomes orderable — never relax the allowlist.
  */
 export async function portalCatalog(ctx: PortalContext): Promise<PortalCatalogItem[]> {
+  // A rental item is lent and returned through Rentals; it is never offered
+  // here, and checkout (which re-validates against this set) refuses it.
+  return (await portalCatalogWithRentals(ctx))
+    .filter((c) => !c.isRental)
+    .map(({ isRental: _isRental, ...rest }) => rest);
+}
+
+/** The catalog read, each row marked with whether the item is a rental. */
+async function portalCatalogWithRentals(
+  ctx: PortalContext,
+): Promise<Array<PortalCatalogItem & { isRental: boolean }>> {
   const admin = createAdminClient();
   const noCharge = ctx.pricingMode === 'no_charge';
 
@@ -558,7 +569,7 @@ export async function portalCatalog(ctx: PortalContext): Promise<PortalCatalogIt
       (batch) => (from, to) =>
         admin
           .from('inventory_items')
-          .select('id, name, sku, quantity_on_hand, status')
+          .select('id, name, sku, quantity_on_hand, status, is_rental')
           .eq('organization_id', ctx.organizationId)
           .in('id', batch)
           .eq('status', 'active')
@@ -595,6 +606,7 @@ export async function portalCatalog(ctx: PortalContext): Promise<PortalCatalogIt
     // Real on-hand (owner decision 2026-07-24, replacing the in-stock badge).
     // Still never cost or bin — those remain org-internal.
     quantityAvailable: Number(i.quantity_on_hand) || 0,
+    isRental: i.is_rental === true,
   }));
 }
 
@@ -845,13 +857,23 @@ export async function portalSubmitOrder(
     throw portalKeyReadError({ message: 'key read answered an unknown outcome' });
   }
 
-  const catalog = await portalCatalog(ctx);
-  const byId = new Map(catalog.map((c) => [c.itemId, c]));
+  const withRentals = await portalCatalogWithRentals(ctx);
+  const seenById = new Map(withRentals.map((c) => [c.itemId, c]));
   for (const line of parsed.lines) {
-    if (!byId.has(line.itemId)) {
+    const row = seenById.get(line.itemId);
+    if (!row) {
       throw refused('validation_error', 'One of the items is no longer available to order.');
     }
+    // A rental item is lent through Rentals, not ordered: the whole cart is
+    // refused, before anything is written (the same point as a kit's refusal).
+    if (row.isRental) {
+      throw refused(
+        'validation_error',
+        `${row.name?.trim() || 'One of the items'} is a rental item and can't be put on an order. Remove it to continue.`,
+      );
+    }
   }
+  const byId = new Map(withRentals.filter((c) => !c.isRental).map((c) => [c.itemId, c]));
 
   // Resolve item cost + warehouse for every line (org-scoped). The order header
   // needs ONE warehouse and the approve pipeline rejects mixed-warehouse lines
