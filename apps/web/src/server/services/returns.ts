@@ -686,7 +686,6 @@ export class RMAService {
     return new RMAService(ctx);
   }
 
-  /** Writes: module on, returns:manage, and the MFA floor. */
   /**
    * A rental line's refusal from an RMA action that issues or changes a
    * replacement, named. Null for any other error (the caller maps it as
@@ -736,6 +735,7 @@ export class RMAService {
     return orderRentalRefusal(error, 'return', name);
   }
 
+  /** Writes: module on, returns:manage, and the MFA floor. */
   private gate() {
     assertModuleEnabled(this.ctx, 'returns');
     assertPermission(this.ctx, 'returns:manage');

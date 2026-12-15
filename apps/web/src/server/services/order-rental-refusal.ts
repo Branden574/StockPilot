@@ -2,8 +2,8 @@ import { ServiceError } from './context';
 
 /**
  * An order with a rental line answers with its own sentence when the database
- * refuses it. Two refusals carry a hint and a JSON detail naming the first
- * rental item: `order_line_rental` (an order moves into approved or
+ * refuses it. Two refusals carry a hint and a JSON detail holding only the id of
+ * the first rental item: `order_line_rental` (an order moves into approved or
  * pick_slip_generated) and `order_hold_rental` (stock is held for an order).
  * They are read by hint, never by message text, the way the order and return
  * refusals beside them are.
@@ -23,7 +23,7 @@ export const ORDER_RENTAL_HINTS: readonly string[] = ['order_line_rental', 'orde
 
 export type OrderRentalScreen = 'order' | 'replacement' | 'return';
 
-/** The item named when the detail does not give a readable name. */
+/** The name used when the caller's own read finds no name for the item. */
 const UNNAMED_ITEM = 'One of the items';
 
 const NEXT_STEP: Record<OrderRentalScreen, string> = {
