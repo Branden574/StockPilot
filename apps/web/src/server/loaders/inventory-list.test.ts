@@ -1118,6 +1118,17 @@ describe('loadInventoryValueOnHand', () => {
     await expect(loadInventoryValueOnHand('org-1', 'all', 'items')).resolves.toBe(12.5);
   });
 
+  it('asks for its failed requests to be named in the log, and answers the same', async () => {
+    createAdminClientMock.mockClear();
+    createAdminClientMock.mockReturnValue(
+      makeAdmin({}, { inventory_value_on_hand: { data: '12.5', error: null } }),
+    );
+    await expect(loadInventoryValueOnHand('org-named', 'all', 'items')).resolves.toBe(12.5);
+    expect(createAdminClientMock).toHaveBeenCalledWith({
+      logFetchFailureAs: 'inventory-list value',
+    });
+  });
+
   it('throws (never caches) when the RPC fails', async () => {
     createAdminClientMock.mockReturnValue(
       makeAdmin({}, { inventory_value_on_hand: { data: null, error: { message: 'rpc boom' } } }),
@@ -1271,6 +1282,17 @@ describe('loadInventoryTrendBuckets + deriveInventoryTrends (filtered-view trend
       { item_id: 'i1', day_index: 3, quantity_change: '2.5', move_count: '4' },
     ]);
     expect(buckets['i1']![3]).toEqual({ change: 2.5, count: 4 });
+  });
+
+  it('asks for its failed requests to be named in the log, and answers the same', async () => {
+    createAdminClientMock.mockClear();
+    createAdminClientMock.mockReturnValue(
+      makeAdmin({}, { inventory_trend_buckets: { data: [], error: null } }),
+    );
+    await expect(loadInventoryTrendBuckets('org-named')).resolves.toEqual({});
+    expect(createAdminClientMock).toHaveBeenCalledWith({
+      logFetchFailureAs: 'inventory-list trend-buckets',
+    });
   });
 
   it('throws (never caches) when the RPC fails', async () => {

@@ -33,3 +33,13 @@ export function itemPickerCutCopy(shown: number, total: number): string | null {
   if (!(total > shown) || shown <= 0) return null;
   return `Showing the first ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} items. Type 2 or more characters to search all of them.`;
 }
+
+/**
+ * A parent's rows (an account's catalog, a price list's prices) when the page
+ * shows the first rows of more (docket F11 piece 2). `total` is the count the
+ * database holds; null when every entry is shown.
+ */
+export function entriesCutCopy(shown: number, total: number): string | null {
+  if (!(total > shown) || shown <= 0) return null;
+  return `Showing the first ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} entries.`;
+}

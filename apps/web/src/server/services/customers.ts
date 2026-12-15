@@ -81,6 +81,11 @@ export interface PriceRow {
  * Catalog entries per customer, and prices per price list, that the Accounts
  * page shows: the cap each per-customer read had (`.limit(1000)`), kept when
  * the reads became one read per list of customers.
+ *
+ * The cap only limits the rows drawn. The numbers the page prints are the
+ * database's own counts (`catalog_count` from list(), `item_count` from
+ * listPriceLists(): embedded counts read through the same client, so the same
+ * row security), and the panel says when it draws fewer rows than the count.
  */
 const DETAIL_ROWS_PER_PARENT = 1000;
 
