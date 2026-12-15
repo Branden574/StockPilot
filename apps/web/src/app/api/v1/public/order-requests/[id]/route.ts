@@ -223,9 +223,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // link on the tracking page. Only when the order is terminal-fulfilled —
   // 'completed', or the legacy 'delivered' status every other returns surface
   // also treats as returnable — with at least one fulfilled unit, a
-  // return_token was minted (0156 — happens on completion when the returns
-  // module is on), AND the org still has the module enabled (the portal 404s
-  // without it — never render a dead link). Only for a read authorized by the
+  // return link that exists or is created here (below), AND the org still has
+  // the module enabled (the portal 404s without it — never render a dead link). Only for a read authorized by the
   // request's OWN track token (what the status emails embed): the return
   // token files a return as the requester, while a catalog or link token is
   // shared by everyone the link reached and the order id and requester email
