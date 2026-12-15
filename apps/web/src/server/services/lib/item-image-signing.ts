@@ -1,5 +1,8 @@
 import 'server-only';
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { describeFetchFailure } from '@/lib/fetch-failure-cause';
 import { reportError } from '@/lib/error-reporter';
 import { isValidStoragePath, itemImageAnyPathShape } from '@/lib/storage-path';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -94,6 +97,64 @@ export function isSignableItemImagePath(storagePath: string): boolean {
   return isValidStoragePath(storagePath, itemImageAnyPathShape());
 }
 
+/**
+ * The cause of a failed storage call as short names (fetch-failure-cause.ts).
+ * supabase-js hands a failed fetch back as a storage error that carries the
+ * thrown error in `originalError`; that is what is described when present.
+ * Never reads a message.
+ */
+export function storageFailureCause(error: unknown): string {
+  let original: unknown = error;
+  try {
+    const inner =
+      error !== null && typeof error === 'object'
+        ? (error as { originalError?: unknown }).originalError
+        : undefined;
+    if (inner !== null && typeof inner === 'object') original = inner;
+  } catch {
+    // keep the error itself
+  }
+  return describeFetchFailure(original);
+}
+
+/** One line for a failed batch call: how many paths it asked for, how many
+ *  came back, and the cause names. Never a path, an address or a message. */
+function logBatchSignFailure(asked: number, answered: number, error: unknown): void {
+  try {
+    console.warn(
+      `[item-image] batch sign failed: asked=${asked} answered=${answered} ${storageFailureCause(error)}`,
+    );
+  } catch {
+    // a log line must never change the answer
+  }
+}
+
+/** Totals of the signer's work for one run of a job (the warm-up route). */
+export interface SignTally {
+  calls: number;
+  asked: number;
+  signedByBatch: number;
+  signedSingly: number;
+  failed: number;
+}
+
+export function newSignTally(): SignTally {
+  return { calls: 0, asked: 0, signedByBatch: 0, signedSingly: 0, failed: 0 };
+}
+
+const signTallyStorage = new AsyncLocalStorage<SignTally>();
+
+/** Count the signer's work done inside `fn` (and what it starts) into
+ *  `tally`. Changes nothing the signer answers or calls. */
+export function runWithSignTally<T>(tally: SignTally, fn: () => Promise<T>): Promise<T> {
+  return signTallyStorage.run(tally, fn);
+}
+
+export function tallyAdd(field: keyof SignTally, n = 1): void {
+  const tally = signTallyStorage.getStore();
+  if (tally) tally[field] += n;
+}
+
 /** createSignedUrls covering `paths`, in calls of at most
  *  SIGN_PATHS_PER_CALL (storage-api answers 400 for the whole call past 1000
  *  paths, L17), run together inside one sign slot. Never throws — per-path
@@ -115,7 +176,20 @@ export async function batchSignPaths(paths: string[]): Promise<Map<string, strin
     const bucket = admin.storage.from('item-images');
     const answers = await withStorageSignSlot(() =>
       Promise.all(
-        chunks.map((chunk) => bucket.createSignedUrls(chunk, SIGNED_URL_TTL_SEC).catch(() => null)),
+        chunks.map((chunk) =>
+          bucket.createSignedUrls(chunk, SIGNED_URL_TTL_SEC).then(
+            (answer) => {
+              if (!answer || answer.error || !answer.data) {
+                logBatchSignFailure(chunk.length, 0, answer?.error);
+              }
+              return answer;
+            },
+            (err: unknown) => {
+              logBatchSignFailure(chunk.length, 0, err);
+              return null;
+            },
+          ),
+        ),
       ),
     );
     for (const answer of answers) {
@@ -127,8 +201,9 @@ export async function batchSignPaths(paths: string[]): Promise<Map<string, strin
         }
       }
     }
-  } catch {
+  } catch (err) {
     // fall through — misses single-sign individually
+    logBatchSignFailure(safePaths.length, 0, err);
   }
   return out;
 }
