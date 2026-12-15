@@ -39,11 +39,24 @@ describe('withStorageSignSlot: failed single calls', () => {
     const out = await withStorageSignSlot(async () => result);
     expect(out).toBe(result);
     expect(lines()).toEqual([
-      '[item-image] sign call failed: name=TypeError cause.code=EBUSY cause.name=Error cause.syscall=x',
+      '[storage-sign] call failed: name=TypeError cause.code=EBUSY cause.name=Error cause.syscall=x status=-',
     ]);
     for (const leak of [SECRET, 'files.example.test', 'message with', '/object/sign']) {
       expect(lines()[0]).not.toContain(leak);
     }
+  });
+
+  it('an answer carrying an HTTP status: the status is in the line', async () => {
+    const error = Object.assign(new Error(`rate ${ADDRESS}`), {
+      name: 'StorageApiError',
+      status: 429,
+      statusCode: '429',
+    });
+    const result = { data: null, error };
+    expect(await withStorageSignSlot(async () => result)).toBe(result);
+    expect(lines()).toEqual([
+      '[storage-sign] call failed: name=StorageApiError cause.code=- cause.name=- cause.syscall=- status=429',
+    ]);
   });
 
   it('a rejection: one line, and the very same error object rejects', async () => {

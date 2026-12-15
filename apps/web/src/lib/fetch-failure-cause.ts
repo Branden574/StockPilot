@@ -46,11 +46,30 @@ export function describeFetchFailure(err: unknown): string {
   );
 }
 
+/** The HTTP status a storage answer carries: its own `status` when an integer
+ *  from 100 to 599, else its `statusCode` when a string of exactly three
+ *  digits in that range, else "-". Read from the error itself only (never
+ *  from a wrapped `originalError`). */
+function statusOf(error: unknown): string {
+  try {
+    if (error === null || typeof error !== 'object') return '-';
+    const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
+      return String(status);
+    }
+    if (typeof statusCode === 'string' && /^[1-5][0-9]{2}$/.test(statusCode)) return statusCode;
+  } catch {
+    // a property that throws on read is left out
+  }
+  return '-';
+}
+
 /**
- * The cause of a failed storage call as short names. supabase-js hands a
- * failed fetch back as a storage error that carries the thrown error in
- * `originalError`; that is what is described when present, else the value
- * itself. Never reads a message.
+ * The cause of a failed storage call as short names plus the HTTP status. A
+ * storage call fails either without an answer (a thrown fetch error: the names
+ * come from `originalError` when supabase-js wrapped it) or with an HTTP
+ * answer (an api error with a `status`): `status=` tells a rate limit from a
+ * server error from a missing object. Never reads a message.
  */
 export function storageFailureCause(error: unknown): string {
   let original: unknown = error;
@@ -63,5 +82,5 @@ export function storageFailureCause(error: unknown): string {
   } catch {
     // keep the error itself
   }
-  return describeFetchFailure(original);
+  return `${describeFetchFailure(original)} status=${statusOf(error)}`;
 }

@@ -88,7 +88,7 @@ describe('the batch signing call', () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toBe(
       '[item-image] batch sign failed: asked=2 answered=0 ' +
-        'name=TypeError cause.code=EBUSY cause.name=Error cause.syscall=getaddrinfo',
+        'name=TypeError cause.code=EBUSY cause.name=Error cause.syscall=getaddrinfo status=-',
     );
     for (const leak of [SECRET, 'files.example.test', ORG, 'primary.webp']) {
       expect(found[0]).not.toContain(leak);
@@ -100,7 +100,7 @@ describe('the batch signing call', () => {
     await batchSignPaths([path('b', 1)]);
     expect(batchLines()).toEqual([
       '[item-image] batch sign failed: asked=1 answered=0 ' +
-        'name=TimeoutError cause.code=- cause.name=- cause.syscall=-',
+        'name=TimeoutError cause.code=- cause.name=- cause.syscall=- status=-',
     ]);
   });
 
@@ -177,8 +177,8 @@ describe('the single signing failure line', () => {
     expect(lines().filter((l) => l.includes('master sign failed'))).toEqual([
       `[item-image] master sign failed (${p}): sign master failed: fetch failed`,
     ]);
-    expect(lines().filter((l) => l.includes('sign call failed'))).toEqual([
-      '[item-image] sign call failed: name=TypeError cause.code=EBUSY cause.name=Error cause.syscall=getaddrinfo',
+    expect(lines().filter((l) => l.includes('[storage-sign] call failed'))).toEqual([
+      '[storage-sign] call failed: name=TypeError cause.code=EBUSY cause.name=Error cause.syscall=getaddrinfo status=-',
     ]);
   });
 

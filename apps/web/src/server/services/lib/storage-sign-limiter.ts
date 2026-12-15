@@ -71,7 +71,7 @@ function release(): void {
 function noteSingleFailure(error: unknown): void {
   try {
     tallyAdd('singleFailed');
-    console.warn(`[item-image] sign call failed: ${storageFailureCause(error)}`);
+    console.warn(`[storage-sign] call failed: ${storageFailureCause(error)}`);
   } catch {
     // a log line must never change the answer
   }
