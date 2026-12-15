@@ -129,6 +129,7 @@ export default async function CustomersPage() {
         customers={customers}
         priceLists={priceLists}
         items={items}
+        itemsTotal={inventory.total ?? inventory.items.length}
         usersByCustomer={usersByCustomer}
         catalogByCustomer={catalogByCustomer}
         pricesByList={pricesByList}

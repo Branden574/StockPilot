@@ -50,7 +50,22 @@ const SIGNED_URL_CACHE_SEC = 6 * 24 * 60 * 60;
 
 // THROWS on failure so unstable_cache never persists a null for 6 days
 // (recurring-bug pattern #6). The wrapper below catches → null per path.
+/**
+ * Key of the signer's entries.
+ *
+ * Stated key: unstable_cache keys an entry on the callback's COMPILED text plus
+ * the key parts, and the bundler renames module-level names per chunk, so any
+ * edit to this file (or to a module it imports that lands in the same chunk)
+ * could silently move every stored entry. The callback states its own text:
+ * its toString answers the constant, so the key is that constant in every chunk
+ * and every build. It moves ONLY when the constant is bumped: change it only to
+ * mean "drop every stored entry". The source pin in the test file asks the
+ * question in the same commit as any edit to the callback.
+ */
+export const PROCEDURE_VIDEO_SIGNED_KEY = 'procedure-video-signed-v2';
+
 const signProcedureVideoPath = unstable_cache(
+  Object.defineProperty(
   async (storagePath: string): Promise<string> => {
     const admin = createAdminClient();
     // The procedures list signs one poster per procedure through here; a cold
@@ -63,7 +78,10 @@ const signProcedureVideoPath = unstable_cache(
     }
     return data.signedUrl;
   },
-  ['procedure-video-signed-url-v1'],
+  'toString',
+  { value: () => PROCEDURE_VIDEO_SIGNED_KEY },
+  ),
+  [PROCEDURE_VIDEO_SIGNED_KEY],
   { revalidate: SIGNED_URL_CACHE_SEC, tags: ['procedure-video-signed-url'] },
 );
 async function cachedVideoUrl(

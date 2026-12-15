@@ -31,8 +31,15 @@ import { CustomersPanel, ITEM_MATCH_ROW } from './customers-panel';
 
 import type { CustomerRow } from '@/server/services/customers';
 
+// Re-pinned by fix/item-pickers-search-the-server: the item box asks the server from 2 characters; with no server here it falls back to the loaded rows.
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw new TypeError('offline');
+    }),
+  );
   h.addCatalog.mockResolvedValue({ ok: true, data: null });
   h.removeUser.mockResolvedValue({ ok: true, data: null });
 });
@@ -121,8 +128,11 @@ describe('CustomersPanel', () => {
       screen.getByPlaceholderText("Add an item to this customer's catalog…"),
       'notebook',
     );
-    const matches = screen.getAllByRole('button').filter((b) => b.className === ITEM_MATCH_ROW);
-    expect(matches).toHaveLength(8);
+    const matches = await waitFor(() => {
+      const found = screen.getAllByRole('button').filter((b) => b.className === ITEM_MATCH_ROW);
+      expect(found).toHaveLength(8);
+      return found;
+    });
     expect(matches.map((m) => m.textContent)).not.toContain('Notebook 0NB-0');
     await user.click(matches[0]!);
     await waitFor(() =>
@@ -157,7 +167,11 @@ describe('CustomersPanel', () => {
       screen.getByPlaceholderText("Add an item to this customer's catalog…"),
       'notebook 1',
     );
-    const row = screen.getAllByRole('button').find((b) => b.className === ITEM_MATCH_ROW)!;
+    const row = await waitFor(() => {
+      const found = screen.getAllByRole('button').find((b) => b.className === ITEM_MATCH_ROW);
+      expect(found).toBeDefined();
+      return found!;
+    });
     expect(row).toHaveTextContent('Notebook 1');
     await user.tab();
     expect(row).toHaveFocus();

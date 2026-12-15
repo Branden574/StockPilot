@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import { ChevronRight, Loader2, Mail, Plus, Tag, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 
+import {
+  ITEM_SEARCH_UNAVAILABLE_COPY,
+  useServerItemSearch,
+} from '@/components/inventory/server-item-picker';
 import { StatePanel } from '@/components/patterns/state-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -66,6 +70,8 @@ interface Props {
   customers: CustomerRow[];
   priceLists: PriceListRow[];
   items: ItemOption[];
+  /** How many items the item box offers in all; `items` may hold only the first rows. */
+  itemsTotal?: number;
   usersByCustomer: Record<string, PortalUser[]>;
   catalogByCustomer: Record<string, CatalogRow[]>;
   pricesByList: Record<string, PriceRow[]>;
@@ -113,6 +119,7 @@ export function CustomersPanel({
   customers,
   priceLists,
   items,
+  itemsTotal,
   usersByCustomer,
   catalogByCustomer,
   pricesByList,
@@ -194,6 +201,7 @@ export function CustomersPanel({
                 onToggle={() => toggle(c.id)}
                 priceLists={priceLists}
                 items={items}
+                itemsTotal={itemsTotal}
                 users={usersByCustomer[c.id] ?? []}
                 catalog={catalogByCustomer[c.id] ?? []}
                 entitled={entitled}
@@ -209,6 +217,7 @@ export function CustomersPanel({
         priceLists={priceLists}
         pricesByList={pricesByList}
         items={items}
+        itemsTotal={itemsTotal}
         busy={busy}
         setBusy={setBusy}
       />
@@ -284,6 +293,7 @@ function CustomerCard({
   onToggle,
   priceLists,
   items,
+  itemsTotal,
   users,
   catalog,
   entitled,
@@ -295,6 +305,7 @@ function CustomerCard({
   onToggle: () => void;
   priceLists: PriceListRow[];
   items: ItemOption[];
+  itemsTotal?: number;
   users: PortalUser[];
   catalog: CatalogRow[];
   entitled: boolean;
@@ -564,6 +575,7 @@ function CustomerCard({
             )}
             <ItemSearchAdd
               items={items}
+              itemsTotal={itemsTotal}
               excludeIds={catalogIds}
               disabled={busy === `cat-${customer.id}`}
               onPick={(itemId) => void addToCatalog(itemId)}
@@ -582,12 +594,14 @@ function PriceListsSection({
   priceLists,
   pricesByList,
   items,
+  itemsTotal,
   busy,
   setBusy,
 }: {
   priceLists: PriceListRow[];
   pricesByList: Record<string, PriceRow[]>;
   items: ItemOption[];
+  itemsTotal?: number;
   busy: string | null;
   setBusy: (v: string | null) => void;
 }) {
@@ -663,6 +677,7 @@ function PriceListsSection({
               list={pl}
               prices={pricesByList[pl.id] ?? []}
               items={items}
+              itemsTotal={itemsTotal}
               expanded={expanded.has(pl.id)}
               onToggle={() =>
                 setExpanded((prev) => {
@@ -686,6 +701,7 @@ function PriceListCard({
   list,
   prices,
   items,
+  itemsTotal,
   expanded,
   onToggle,
   busy,
@@ -694,6 +710,7 @@ function PriceListCard({
   list: PriceListRow;
   prices: PriceRow[];
   items: ItemOption[];
+  itemsTotal?: number;
   expanded: boolean;
   onToggle: () => void;
   busy: string | null;
@@ -848,6 +865,7 @@ function PriceListCard({
           ) : (
             <ItemSearchAdd
               items={items}
+              itemsTotal={itemsTotal}
               excludeIds={pricedIds}
               disabled={false}
               onPickItem={(item) => setPendingItem(item)}
@@ -875,6 +893,7 @@ export const ITEM_MATCH_ROW =
 
 function ItemSearchAdd({
   items,
+  itemsTotal,
   excludeIds,
   disabled,
   onPick,
@@ -882,21 +901,32 @@ function ItemSearchAdd({
   placeholder,
 }: {
   items: ItemOption[];
+  /** How many items the box offers in all; `items` may hold only the first rows. */
+  itemsTotal?: number;
   excludeIds: Set<string>;
   disabled: boolean;
   onPick?: (itemId: string) => void;
   onPickItem?: (item: ItemOption) => void;
   placeholder: string;
 }) {
-  const [query, setQuery] = React.useState('');
-  const matches = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return items
-      .filter((i) => !excludeIds.has(i.id))
-      .filter((i) => i.name.toLowerCase().includes(q) || (i.sku ?? '').toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [query, items, excludeIds]);
+  // The shared picker's behaviour (components/inventory/server-item-picker.tsx):
+  // 2 or more characters ask the server, fewer filter the loaded rows, a failed
+  // request falls back to them and says so. This box lists once something is
+  // typed, so an empty box shows no rows; at most 8 are drawn.
+  const search = useServerItemSearch({
+    set: 'customer-items',
+    active: true,
+    items,
+    itemsTotal,
+    excludeIds,
+    emptyList: 'none',
+  });
+  const { query, setQuery } = search;
+  const matches: ItemOption[] = search.rows.slice(0, 8).map((r) => ({
+    id: r.id,
+    name: r.name,
+    sku: r.sku ?? null,
+  }));
 
   return (
     <div className="max-w-xl">
@@ -907,6 +937,19 @@ function ItemSearchAdd({
         aria-label={placeholder}
         disabled={disabled}
       />
+      {search.failed && (
+        <p role="status" className="text-warning mt-1 text-[12px]">
+          {ITEM_SEARCH_UNAVAILABLE_COPY}
+        </p>
+      )}
+      {search.pending && matches.length === 0 && (
+        <p role="status" className="text-muted-foreground mt-1 text-[12px]">
+          Searching…
+        </p>
+      )}
+      {search.cutCopy && (
+        <p className="text-muted-foreground mt-1 text-[12px]">{search.cutCopy}</p>
+      )}
       {matches.length > 0 && (
         <ul className="border-border bg-popover divide-border mt-1 divide-y overflow-hidden rounded-lg border">
           {matches.map((m) => (
