@@ -307,7 +307,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-14T22:17:00Z, directly below this one, above the authenticator code release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-authenticator-set-up-list (2026-12-15; was: '2026-12-14T22:17:00Z'): the web and phone release of the Authenticator set-up list is
     // published at 2026-12-15T02:30:00Z, directly below this one, above the pending invitations release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T02:30:00Z',
+    // Moved again by docs/whats-new-item-pickers (2026-12-15; was: '2026-12-15T02:30:00Z'): the web release of the five item pickers searching the server is
+    // published at 2026-12-15T06:08:00Z, directly below this one, above the Authenticator set-up list release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T06:08:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -391,6 +393,37 @@ export const RELEASES: Release[] = [
           "Before, the app always followed your phone's light or dark setting, with no way to choose.",
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T06:08:00Z, the first whole minute at or after the web was live (the production deployment of the merge, 5be4f6ff8, completed 06:07:25Z); the Liquid Glass placeholder above takes the same minute: one web change, pull request #1201, no database change and no phone change.
+  // Where each sentence comes from:
+  // - the five screens: Vendor item mappings and Unit-of-measure conversions (Admin), Item cost history (Reports), Recurring purchase orders (Purchase orders), Accounts (Customers). Before, the first two offered the first 500 items and the other three the first 1,000.
+  // - the search: the shared item box in components/inventory/server-item-picker.tsx (two or more characters ask for matches by name or SKU; with fewer, the loaded items are listed); the sets each screen offers are fixed in lib/item-picker-sets.ts and are the sets the screens offered before.
+  // - the names: the Vendor item mappings and Unit-of-measure conversions pages read the name of a mapped or converted item that is not among the loaded ones (server/lib/item-picker-labels.ts); the Item cost history page reads a linked item by its id when it is not among the loaded ones.
+  // - the count line: itemPickerCutCopy in lib/list-limit-copy.ts, shown only when there are more items than the list holds.
+  // - audience: none. The five screens have different permission and module checks, which one audience cannot name together, so the entry is shown to every member, as the entries whose screens differ are.
+  {
+    id: 'item-boxes-on-five-screens-search-all-items-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Any item can be chosen on five screens, however many items you have',
+    summary:
+      'The item box on Vendor item mappings, Unit-of-measure conversions, Item cost history, Recurring purchase orders and Accounts searches all of your items as you type. Before, the first two offered only the first 500 items and the other three only the first 1,000.',
+    publishedAt: '2026-12-15T06:08:00Z',
+    entries: [
+      {
+        id: 'item-boxes-on-five-screens-search-all-items',
+        category: 'improved',
+        area: 'Items and reports',
+        title: 'Type two or more letters of a name or SKU to find any item on five screens',
+        whatChanged:
+          'The item box on Vendor item mappings, Unit-of-measure conversions, Item cost history, Recurring purchase orders and Accounts now searches all of your items as you type. Before, Vendor item mappings and Unit-of-measure conversions offered only the first 500 items, and the other three screens only the first 1,000, so a later item could not be chosen. An existing mapping or conversion now shows the item\'s name instead of a long code, and a link to Item cost history for any item you can see now opens it. When the list under an empty box shows only the first items, it says how many items there are.',
+        whyItMatters:
+          'An organization with more items than a box offered could not choose some of them on these screens.',
+        howItAffectsYou:
+          'Type two or more letters of a name or SKU and the matching items appear. Each screen offers the same kinds of items it offered before.',
         whatToDo: 'No action needed.',
       },
     ],
