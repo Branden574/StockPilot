@@ -1803,6 +1803,16 @@ describe('Items page: a view past the web cap and the paged read', () => {
     expect(m.inventoryList).toHaveBeenCalledWith(expect.objectContaining({ limit: 1, offset: 0 }));
   });
 
+  it('a plan that FAILED to read (not a list over the cap) keeps fixed slices and never asks the paged read', async () => {
+    const spy = vi.fn(async () => null);
+    keysetH.try = spy;
+    h.listTotal = 3000;
+    m.listPlanRows.mockImplementation(() => Promise.reject(new Error('scan failed')));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(await callPage({ q: 'zzqqxx' }));
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('a sort the paged read does not offer keeps fixed slices', async () => {
     const spy = vi.fn(async () => answer());
     keysetH.try = spy;

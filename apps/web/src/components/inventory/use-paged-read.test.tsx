@@ -57,6 +57,11 @@ describe('the pager of a list past the cap', () => {
     expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
   });
 
+  it('counts items, not rack lines: an item on two racks is one of the total', () => {
+    render(<Probe source={info({ total: 3 })} rows={[{ id: 'a' }, { id: 'a' }, { id: 'b' }]} />);
+    expect(screen.getByText('Showing 2 of 3')).toBeTruthy();
+  });
+
   it('load more appends the next page, drops an item already shown, and ends when next is null', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(answer(['b', 'c', 'd'], 'c2')).mockResolvedValueOnce(answer(['e'], null));
     vi.stubGlobal('fetch', fetchMock);
