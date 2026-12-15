@@ -1,3 +1,4 @@
+// Re-pinned by fix/order-delivery-driver-list-and-schedule-update: the two schedule_events updates in order-requests.ts now carry the organization filter, so their entries are no longer listed.
 /**
  * RECURRENCE GUARD (S39): a database function called with a row id from a
  * request that runs in one organization must not act on another
@@ -1589,15 +1590,6 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'own_row',
     "The caller's own notification.",
   ],
-  'server/services/order-requests.ts#OrderRequestsService.assignDelivery::schedule_events.update': [
-    'read_first:requireWarehouseAccess',
-    'The order is read in the organization first; its schedule entry is named by the order id.',
-  ],
-  'server/services/order-requests.ts#OrderRequestsService.bringOrderEventInStep::schedule_events.update':
-    [
-      'row_in_hand',
-      'The schedule entry this method just read for an order of the organization, by id and start time.',
-    ],
   'server/services/order-requests.ts#OrderRequestsService.cancel::delivery_locations.delete': [
     'read_first:readInActiveOrg',
     'S39 site 1: after the order is read in the organization.',
@@ -3624,7 +3616,7 @@ describe('every table write in apps/web/src stays in the active organization and
     // hour (noteCountSheetPrinted, N72, a rate limit bucket).
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
-    expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
+    expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(4);
     expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(67);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a

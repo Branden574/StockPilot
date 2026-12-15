@@ -3578,6 +3578,7 @@ export class OrderRequestsService {
           reminded_1h_at: null,
           updated_by: this.ctx.userId,
         })
+        .eq('organization_id', orgId)
         .eq('id', ev.id)
         .eq('starts_at', ev.starts_at)
         .in('status', OPEN_EVENT_STATUSES)
@@ -5086,10 +5087,16 @@ export class OrderRequestsService {
     // this wraps the builder in a real async fn).
     defer(async () => {
       try {
-        await createAdminClient()
+        // The service client is held by no row rule, so the update names the
+        // organization it acts in. supabase-js answers a failed UPDATE with
+        // { error } and does not throw: it is raised here so the catch
+        // reports it, and the assignment itself is never failed by it.
+        const { error: scheduleError } = await createAdminClient()
           .from('schedule_events')
           .update({ assigned_user_id: deliveryUserId })
+          .eq('organization_id', this.ctx.organizationId)
           .eq('order_request_id', id);
+        if (scheduleError) throw new Error(`schedule_events update: ${scheduleError.message}`);
       } catch (e) {
         void reportSrvError(e, {
           tag: 'orders.auto-schedule.assign',
