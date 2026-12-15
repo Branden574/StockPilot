@@ -43,3 +43,14 @@ export function entriesCutCopy(shown: number, total: number): string | null {
   if (!(total > shown) || shown <= 0) return null;
   return `Showing the first ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} entries.`;
 }
+
+/**
+ * The public order page, when its link holds more items than the page shows
+ * (the page shows the first 500 by name). `total` is every item the link
+ * offers in the warehouse; null when the page shows them all.
+ */
+export function publicCatalogCutCopy(total: number): string | null {
+  const shown = 500;
+  if (!(total > shown)) return null;
+  return `Showing the first ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} items.`;
+}
