@@ -104,6 +104,7 @@ describe('the long lists, imports and public order form release: the words', () 
   it('quotes the public order sentence, and says nothing about a phone', () => {
     const e = entry(PUBLIC);
     expect(e.whatChanged).toContain('"Showing the first 500 of N items."');
+    expect(e.whatChanged).toContain('Every item shown can be ordered, and its photo is shown when it has one.');
     expect(e.whatChanged).toContain('more than 500 items');
     expect(e.whatChanged).toContain('500 items or fewer is unchanged');
     for (const text of texts()) expect(text).not.toMatch(/\b(phone|iPhone|app)\b/i);
