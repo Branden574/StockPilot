@@ -26,13 +26,41 @@
 //
 // The manifest (no keys, no tokens) lists the organization, the accounts and
 // the id pools the k6 workload draws from. teardown.mjs removes all of it.
+//
+// CADENCE LAYOUT (every option below is off unless given; without them the
+// seeder writes exactly what it always wrote):
+//   --accounts N              N accounts over seven personas (owner, admin, manager,
+//                             staff, staff_one_warehouse, viewer, viewer_one_warehouse),
+//                             head-count from --headcount "5,25,60,120,160,80,50" or
+//                             scaled from those shares. The restricted personas get one
+//                             warehouse each, spread evenly over the warehouses. Items
+//                             are spread evenly over the warehouses, and each warehouse
+//                             gets its own purchase orders and write pools. The ids the
+//                             cadence workload draws from go to <manifest>.cadence.json.
+//   --pick-orders-per-account S  per account that can pick, for each of S round slots, one
+//                             order in the picking stage with one line, in every warehouse
+//                             the account can write to, so two accounts never share one
+//   --count-slots S           per account that can count and post (manager and above), for
+//                             each of S round slots, one open cycle count with one line of
+//                             an item no other write touches
+//   --movements-per-item N    opening movement plus (N-1 rounded down to pairs) +1/-1
+//                             movements per item with stock (default 1: the opening only)
+//   --photos N                N rows of photo METADATA (no object is stored)
 import { createHmac, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+import { headcounts, parseHeadcounts, PERSONAS, restrictedWarehouse } from '../lib/cadence.js';
 import { authAdmin, lit, localSupabase, parseArgs, pool, psql, psqlJson } from './local.mjs';
 
 export const ROLES = ['owner', 'admin', 'manager', 'staff', 'viewer', 'staff_one_warehouse'];
+/** Personas limited to one warehouse (cadence layout). */
+const RESTRICTED = ['staff_one_warehouse', 'viewer_one_warehouse'];
+/** The member role each persona signs in as. */
+const MEMBER_ROLE = { staff_one_warehouse: 'staff', viewer_one_warehouse: 'viewer' };
+/** Personas that can pick an order (items:update) and that can count and post a cycle count. */
+const PICKERS = ['owner', 'admin', 'manager', 'staff', 'staff_one_warehouse'];
+const COUNTERS = ['owner', 'admin', 'manager'];
 const ITEM_BATCH = 12000;
 const EMAIL_DOMAIN = 'example.com';
 
@@ -120,14 +148,255 @@ function emailFor(runId, role, n) {
   return `loadtest+${runId}-${role.replace(/_/g, '-')}-${n}@${EMAIL_DOMAIN}`;
 }
 
+/**
+ * The cadence layout's extra data (see the header): history movements, purchase
+ * orders and write pools for every warehouse, picking orders, open cycle counts
+ * and photo metadata rows. Returns what goes into <manifest>.cadence.json.
+ * Everything is in the throwaway organization; ids come from the database.
+ */
+function seedCadence({ orgId, runId, owner, users, whIds, supIds, poCount, linesPerPo, movementsPerItem, pickSlots, countSlots, photos, log }) {
+  const W = whIds.length;
+  const org = lit(orgId);
+  // History: pairs of +1/-1 movements per item with stock, so the item's quantity does not move.
+  const pairs = Math.floor((movementsPerItem - 1) / 2);
+  if (pairs > 0) {
+    const maxG = Number(psql(`select coalesce(max((substring(sku from '[0-9]{6}$'))::int), 0) from public.inventory_items where organization_id = ${org};`).trim());
+    const batch = Math.max(500, Math.floor(30000 / (2 * pairs)));
+    for (let a = 1; a <= maxG; a += batch) {
+      psql(`
+begin;
+set local stockpilot.derived_write = 'on';
+insert into public.stock_movements (organization_id, item_id, movement_type, quantity_change,
+                                    previous_quantity, new_quantity, user_id, reason)
+select i.organization_id, i.id, case when k = 1 then 'add' else 'remove' end,
+       case when k = 1 then 1 else -1 end,
+       case when k = 1 then i.quantity_on_hand else i.quantity_on_hand + 1 end,
+       case when k = 1 then i.quantity_on_hand + 1 else i.quantity_on_hand end,
+       ${lit(owner.id)}, 'Opening history'
+  from public.inventory_items i
+ cross join generate_series(1, ${pairs}) p
+ cross join generate_series(1, 2) k
+ where i.organization_id = ${org} and i.quantity_on_hand > 0
+   and (substring(i.sku from '[0-9]{6}$'))::int between ${a} and ${Math.min(maxG, a + batch - 1)};
+commit;
+`);
+    }
+    log(`history: ${pairs * 2} extra movements per item with stock`);
+  }
+
+  // Purchase orders for the warehouses after the first (the first has November's).
+  for (let w = 1; w < W; w++) {
+    const ids = Array.from({ length: poCount }, () => randomUUID());
+    psql(`
+begin;
+insert into public.purchase_orders (id, organization_id, po_number, supplier_id, status, ordered_at, created_by)
+values ${ids
+      .map(
+        (p, i) =>
+          `(${lit(p)}, ${org}, ${lit(`LT-${runId}-PO-W${w + 1}-${String(i + 1).padStart(3, '0')}`)}, ${lit(supIds[i % supIds.length])}, 'ordered', now(), ${lit(owner.id)})`,
+      )
+      .join(',\n')};
+insert into public.purchase_order_items (organization_id, purchase_order_id, item_id, quantity_ordered, unit_cost)
+select ${org}, (array[${ids.map(lit).join(',')}]::uuid[])[1 + (rn - 1) / ${linesPerPo}], id, 1000000, unit_cost
+  from (select id, unit_cost, row_number() over (order by sku) rn
+          from public.inventory_items
+         where organization_id = ${org} and warehouse_id = ${lit(whIds[w])}
+           and status = 'active' and item_type = 'product') s
+ where rn <= ${poCount * linesPerPo};
+commit;
+`);
+  }
+  log(`purchase orders in every warehouse (${poCount} x ${linesPerPo} lines each)`);
+
+  // Accounts, in the order of the manifest (PERSONAS order, then number).
+  const accounts = [];
+  for (const persona of PERSONAS)
+    for (const u of users.filter((x) => x.role === persona))
+      accounts.push({ userId: u.id, persona, ordinal: u.n - 1 });
+  const counters = accounts.filter((a) => COUNTERS.includes(a.persona));
+  const pickers = accounts.filter((a) => PICKERS.includes(a.persona));
+  for (const a of accounts)
+    a.wh = RESTRICTED.includes(a.persona) ? restrictedWarehouse(a.ordinal, W) : null;
+
+  // Items that no write pool uses: one per count slot of each counter, fixed to a warehouse.
+  const countWh = (a, slot) => (counters.indexOf(a) + slot) % W;
+  const needCount = Array.from({ length: W }, () => 0);
+  for (const a of counters) for (let s = 0; s < countSlots; s++) needCount[countWh(a, s)]++;
+
+  const eligible = (w) => `
+    select i.id, i.sku, i.barcode, i.name, i.quantity_on_hand, row_number() over (order by md5(i.id::text)) rn
+      from public.inventory_items i
+     where i.organization_id = ${org} and i.warehouse_id = ${lit(whIds[w])} and i.status = 'active'
+       and i.item_type = 'product' and i.quantity_on_hand >= 40 and i.order_catalog_visible
+       and not exists (select 1 from public.purchase_order_items l where l.item_id = i.id)`;
+  const pools = psqlJson(`
+select json_build_object(
+${whIds
+    .map(
+      (_id, w) => `  'w${w}', json_build_object(
+    'read', (select coalesce(json_agg(r), '[]') from (
+        select id, sku, barcode, name from public.inventory_items
+         where organization_id = ${org} and warehouse_id = ${lit(whIds[w])} and status = 'active'
+         order by md5(id::text) limit 500) r),
+    'other', (select coalesce(json_agg(r), '[]') from (
+        select id, sku from public.inventory_items
+         where organization_id = ${org} and warehouse_id <> ${lit(whIds[w])} and status = 'active'
+         order by md5(id::text) limit 100) r),
+    'receive', (select coalesce(json_agg(r), '[]') from (
+        select l.purchase_order_id as "poId", l.item_id as "itemId", ${lit(whIds[w])} as "warehouseId"
+          from public.purchase_order_items l join public.inventory_items i on i.id = l.item_id
+         where l.organization_id = ${org} and i.warehouse_id = ${lit(whIds[w])}
+         order by l.purchase_order_id, l.item_id) r),
+    'eligibleCount', (select count(*) from (${eligible(w)}) e),
+    'adjust', (select coalesce(json_agg(r), '[]') from (
+        select id from (${eligible(w)}) e
+         where rn <= (select count(*) from (${eligible(w)}) e2) - ${needCount[w]}
+         order by rn limit 400) r),
+    'count', (select coalesce(json_agg(r), '[]') from (
+        select id, quantity_on_hand as expected from (${eligible(w)}) e
+         where rn > (select count(*) from (${eligible(w)}) e2) - ${needCount[w]}
+         order by rn) r)
+  )`,
+    )
+    .join(',\n')}
+);`);
+  for (let w = 0; w < W; w++) {
+    const p = pools[`w${w}`];
+    if (p.adjust.length < 5 || p.count.length < needCount[w])
+      throw new Error(
+        `Warehouse ${w + 1} has ${p.eligibleCount} items fit for the write pools and needs ${needCount[w]} of them for cycle counts: seed more items or fewer --count-slots.`,
+      );
+    if (p.receive.length === 0) throw new Error(`Warehouse ${w + 1} has no purchase order line.`);
+  }
+
+  // Picking orders: one per (account that can pick, slot), one line, in every warehouse the account can write to.
+  if (pickSlots > 0) {
+    const targets = [];
+    for (const a of pickers) {
+      const whs = a.wh === null ? whIds.map((_x, i) => i) : [a.wh];
+      for (const w of whs) targets.push(`(${lit(a.userId)}, ${a.ordinal}, ${w})`);
+    }
+    const rows = psqlJson(`
+begin;
+create temp table _pick_targets(user_id uuid, ord int, w int) on commit drop;
+insert into _pick_targets values ${targets.join(',\n')};
+create temp table _picks on commit drop as
+  select t.user_id, t.ord, t.w, s as slot, gen_random_uuid() as order_id, gen_random_uuid() as line_id,
+         coalesce(${whIds.map((_x, w) => `case when t.w = ${w} then (array[${pools[`w${w}`].adjust.slice(0, 300).map((r) => lit(r.id)).join(',')}]::uuid[])[1 + (t.ord * 7 + s * 13) % ${Math.min(300, pools[`w${w}`].adjust.length)}] end`).join(',\n          ')}
+         ) as item_id
+    from _pick_targets t cross join generate_series(0, ${pickSlots - 1}) s;
+insert into public.order_requests (id, organization_id, warehouse_id, status, requester_user_id, requester_name,
+                                   source, fulfillment_type, assigned_picker_id, picking_claimed_at, picking_claimed_by,
+                                   pick_slip_generated_at, notes)
+select p.order_id, ${org}, (array[${whIds.map(lit).join(',')}]::uuid[])[p.w + 1], 'picking_in_progress', p.user_id, 'Load test',
+       'internal', 'pickup', p.user_id, now(), p.user_id, now(), 'Load test pick'
+  from _picks p;
+insert into public.order_request_lines (id, order_request_id, item_id, quantity_requested)
+select p.line_id, p.order_id, p.item_id, 1 from _picks p;
+select coalesce(json_agg(json_build_object('u', user_id, 's', slot, 'w', w, 'o', order_id, 'l', line_id, 'i', item_id)), '[]') from _picks;
+commit;
+`);
+    for (const r of rows) {
+      const a = accounts.find((x) => x.userId === r.u);
+      (a.picks ||= [])[r.s] ||= [];
+      a.picks[r.s].push({ w: r.w, o: r.o, l: r.l, i: r.i });
+    }
+    log(`${rows.length} picking orders (${pickSlots} slots)`);
+  }
+
+  // Cycle counts: one open count per (counter, slot), one line, an item nothing else writes.
+  if (countSlots > 0) {
+    const used = Array.from({ length: W }, () => 0);
+    const vals = [];
+    const list = [];
+    for (const a of counters)
+      for (let s = 0; s < countSlots; s++) {
+        const w = countWh(a, s);
+        const it = pools[`w${w}`].count[used[w]++];
+        const countId = randomUUID();
+        const lineId = randomUUID();
+        vals.push(`(${lit(countId)}, ${lit(lineId)}, ${lit(a.userId)}, ${lit(whIds[w])}, ${lit(it.id)}, ${Number(it.expected)})`);
+        list.push({ a, s, w, c: countId, l: lineId, i: it.id, e: Number(it.expected) });
+      }
+    psql(`
+begin;
+create temp table _counts(count_id uuid, line_id uuid, user_id uuid, wh uuid, item_id uuid, expected numeric) on commit drop;
+insert into _counts values ${vals.join(',\n')};
+insert into public.cycle_counts (id, organization_id, warehouse_id, status, started_by, assigned_to, scope)
+select count_id, ${org}, wh, 'in_progress', user_id, user_id, 'selection' from _counts;
+insert into public.cycle_count_lines (id, cycle_count_id, item_id, expected_quantity, warehouse_id)
+select line_id, count_id, item_id, expected, wh from _counts;
+commit;
+`);
+    for (const x of list) (x.a.counts ||= [])[x.s] = { c: x.c, l: x.l, i: x.i, e: x.e, w: x.w };
+    log(`${list.length} open cycle counts of one line (${countSlots} slots)`);
+  }
+
+  // Photo metadata only: no object is stored, so a signed address would not open one.
+  if (photos > 0) {
+    psql(`
+begin;
+insert into public.item_images (organization_id, item_id, storage_path, alt, sort_order, is_primary)
+select ${org}, i.id, 'loadtest/' || ${lit(runId)} || '/' || i.id || '.jpg', 'Load test photo', 0, true
+  from public.inventory_items i
+ where i.organization_id = ${org} and i.status = 'active'
+ order by i.sku limit ${photos};
+commit;
+`);
+    log(`${photos} photo metadata rows (no objects)`);
+  }
+
+  psql(`analyze public.stock_movements; analyze public.order_requests; analyze public.order_request_lines;
+analyze public.cycle_counts; analyze public.cycle_count_lines; analyze public.purchase_order_items; analyze public.item_images;`);
+
+  return {
+    version: 1,
+    warehouses: whIds.map((id, i) => ({ id, code: `LT-W${i + 1}` })),
+    accounts,
+    byWarehouse: whIds.map((_id, w) => {
+      const p = pools[`w${w}`];
+      return { read: p.read, other: p.other, receive: p.receive, adjust: p.adjust.map((r) => r.id) };
+    }),
+    // The hot item: the first of the first warehouse's adjust pool. The hot location is that
+    // warehouse's Unplaced location, which holds every item's stock.
+    hot: { itemId: pools.w0.adjust[0].id, warehouse: 0 },
+    pickSlots,
+    countSlots,
+  };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const items = Number(args.items ?? 1000);
   const usersPerRole = Number(args['users-per-role'] ?? 20);
   const warehouseCount = Math.max(2, Number(args.warehouses ?? 2));
-  const poCount = Number(args.pos ?? 8);
+  const poCount = Number(args.pos ?? (args.accounts !== undefined ? 2 : 8));
   const linesPerPo = Number(args['lines-per-po'] ?? 25);
   const out = args.out;
+  // The cadence layout: only when --accounts is given (see the header).
+  const cadence = args.accounts !== undefined;
+  const accounts = cadence ? Number(args.accounts) : 0;
+  const headcount = cadence
+    ? args.headcount
+      ? parseHeadcounts(args.headcount)
+      : headcounts(accounts)
+    : null;
+  if (cadence && Object.values(headcount).reduce((a, b) => a + b, 0) !== accounts)
+    throw new Error('--headcount must add up to --accounts.');
+  const pickSlots = Number(args['pick-orders-per-account'] ?? 0);
+  const countSlots = Number(args['count-slots'] ?? 0);
+  const movementsPerItem = Number(args['movements-per-item'] ?? 1);
+  const photos = Number(args.photos ?? 0);
+  for (const [name, v, max] of [
+    ['--pick-orders-per-account', pickSlots, 400],
+    ['--count-slots', countSlots, 400],
+    ['--movements-per-item', movementsPerItem, 100],
+    ['--photos', photos, 200000],
+  ])
+    if (!Number.isInteger(v) || v < (name === '--movements-per-item' ? 1 : 0) || v > max)
+      throw new Error(`${name} must be a whole number up to ${max}.`);
+  if (!cadence && (pickSlots || countSlots || photos || args.headcount))
+    throw new Error('--pick-orders-per-account, --count-slots, --photos and --headcount need --accounts.');
   if (!out) throw new Error('--out <manifest.json> is required');
   if (!Number.isInteger(items) || items < 100 || items > 200000)
     throw new Error('--items must be 100..200000');
@@ -151,7 +420,11 @@ async function main() {
 
   // ── Accounts (GoTrue admin API, so each account is a complete auth user) ──
   const wanted = [];
-  for (const role of ROLES) for (let n = 1; n <= usersPerRole; n++) wanted.push({ role, n });
+  if (cadence) {
+    for (const role of PERSONAS) for (let n = 1; n <= headcount[role]; n++) wanted.push({ role, n });
+  } else {
+    for (const role of ROLES) for (let n = 1; n <= usersPerRole; n++) wanted.push({ role, n });
+  }
   const users = await pool(wanted, 8, async ({ role, n }) => {
     const email = emailFor(runId, role, n);
     const u = await authAdmin(sb, 'POST', '/admin/users', {
@@ -172,14 +445,18 @@ async function main() {
   // ── Organization, members, warehouses, categories, suppliers ──
   const memberRows = users
     .map((u) => {
-      const role = u.role === 'staff_one_warehouse' ? 'staff' : u.role;
+      const role = MEMBER_ROLE[u.role] ?? u.role;
       return `(${lit(orgId)}, ${lit(u.id)}, ${lit(role)}, now(), false)`;
     })
     .join(',\n');
   const assignRows = [];
   for (const u of users) {
-    if (!['staff', 'viewer', 'staff_one_warehouse'].includes(u.role)) continue;
-    const whs = u.role === 'staff_one_warehouse' ? [whIds[0]] : whIds;
+    if (!['staff', 'viewer', ...RESTRICTED].includes(u.role)) continue;
+    // November: the one restricted persona has the first warehouse. Cadence: each
+    // restricted account has the warehouse its ordinal gives, evenly over all.
+    const whs = RESTRICTED.includes(u.role)
+      ? [cadence ? whIds[restrictedWarehouse(u.n - 1, warehouseCount)] : whIds[0]]
+      : whIds;
     whs.forEach((w, i) => assignRows.push(`(${lit(orgId)}, ${lit(u.id)}, ${lit(w)}, ${i === 0})`));
   }
   psql(`
@@ -211,7 +488,10 @@ commit;
   const adjArr = `array[${ADJECTIVES.map(lit).join(',')}]`;
   const nounArr = `array[${NOUNS.map(lit).join(',')}]`;
   // Warehouse of item g: the first warehouse for 7 in 10, the rest share 3 in 10.
-  const whExpr = `case when g % 10 < 7 then 1 else 2 + (g % 10 - 7) % ${warehouseCount - 1} end`;
+  // Cadence layout: even over the warehouses.
+  const whExpr = cadence
+    ? `1 + g % ${warehouseCount}`
+    : `case when g % 10 < 7 then 1 else 2 + (g % 10 - 7) % ${warehouseCount - 1} end`;
   for (let start = 1; start <= items; start += ITEM_BATCH) {
     const end = Math.min(items, start + ITEM_BATCH - 1);
     psql(`
@@ -305,6 +585,25 @@ select json_build_object(
        order by l.purchase_order_id, l.item_id) r)
 );`);
 
+  let cadenceData = null;
+  if (cadence) {
+    cadenceData = seedCadence({
+      orgId,
+      runId,
+      owner,
+      users,
+      whIds,
+      supIds,
+      poCount,
+      linesPerPo,
+      movementsPerItem,
+      pickSlots,
+      countSlots,
+      photos,
+      log,
+    });
+  }
+
   const manifest = {
     kind: 'stockpilot-loadtest-manifest',
     version: 1,
@@ -312,12 +611,29 @@ select json_build_object(
     createdAt: new Date().toISOString(),
     organizationId: orgId,
     slug: `loadtest-${runId}`,
-    scale: { items, usersPerRole, warehouses: warehouseCount, purchaseOrders: poCount, linesPerPo },
+    scale: {
+      items,
+      usersPerRole,
+      warehouses: warehouseCount,
+      purchaseOrders: poCount,
+      linesPerPo,
+      ...(cadence
+        ? { accounts, headcount, pickSlots, countSlots, movementsPerItem, photos, cadenceFile: true }
+        : {}),
+    },
     warehouses: whIds.map((id, i) => ({ id, code: `LT-W${i + 1}` })),
     users: Object.fromEntries(
-      ROLES.map((r) => [
+      (cadence ? PERSONAS : ROLES).map((r) => [
         r,
-        users.filter((u) => u.role === r).map((u) => ({ id: u.id, email: u.email })),
+        users
+          .filter((u) => u.role === r)
+          .map((u) => ({
+            id: u.id,
+            email: u.email,
+            ...(cadence && RESTRICTED.includes(r)
+              ? { wh: restrictedWarehouse(u.n - 1, warehouseCount) }
+              : {}),
+          })),
       ]),
     ),
     searchTerms: [...NOUNS.map((n) => n.split(' ')[0].toLowerCase()), 'LT-W1-00', 'LTB000'],
@@ -326,6 +642,7 @@ select json_build_object(
   };
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify(manifest, null, 1));
+  if (cadenceData) writeFileSync(out.replace(/\.json$/, '') + '.cadence.json', JSON.stringify(cadenceData));
   log(`manifest ${out}`);
 }
 
