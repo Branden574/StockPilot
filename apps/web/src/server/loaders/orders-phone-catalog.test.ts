@@ -223,29 +223,17 @@ describe('loadPhoneThumbMapCached', () => {
     expect(createSignedUrls).not.toHaveBeenCalled();
   });
 
-  it('warns past 1.5 MB serialized, with the warehouse and the count, and not below', async () => {
+  // Re-pinned by perf/order-catalog-signs-the-shown-photos (F11-2): the 1.5 MB warning is dropped with the 2 MB cliff.
+  it('no longer warns or reports past 1.5 MB serialized: the map is stored in pieces, so there is no cliff', async () => {
     const long = 'x'.repeat(600);
-    const big = Array.from({ length: 2700 }, (_, i) => imageRow(`item-${pad(i)}`));
+    const big = Array.from({ length: 2300 }, (_, i) => imageRow(`item-${pad(i)}`));
     mapClient(big, (paths) => ({
       data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}?token=${long}`, error: null })),
       error: null,
     }));
-    const map = await loadPhoneThumbMapCached(ORG, WH);
-    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${WH}: 2700 entries`)));
-    // F11-3: and one report to the error reporter, ids and numbers only.
-    await vi.waitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
-    expect(reportError.mock.calls[0]?.[1]).toEqual({
-      tag: 'cache_entry_size.orders_phone_thumbmap',
-      level: 'warning',
-      organizationId: ORG,
-      extra: {
-        entry: 'orders_phone_thumbmap',
-        bytes: JSON.stringify(map).length,
-        limitBytes: 2 * 1024 * 1024,
-        warehouseId: WH,
-        count: 2700,
-      },
-    });
+    await loadPhoneThumbMapCached(ORG, WH);
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(reportError).not.toHaveBeenCalled();
     vi.mocked(console.warn).mockClear();
     reportError.mockClear();
     mapClient(big.slice(0, 100));
@@ -318,7 +306,13 @@ describe('orders-phone-catalog.ts source', () => {
     const text = [
       d.buildPhoneThumbMap,
       d.PHONE_THUMB_MAP_KEY,
+      d.PHONE_THUMB_MAP_PIECE_KEY,
+      d.buildPhoneThumbMapOrMarker,
+      d.buildPhoneThumbMapPiece,
       d.buildPhoneThumbMapKeyed,
+      d.buildPhoneThumbMapPieceKeyed,
+      d.loadPhoneThumbMapEntryCached,
+      d.loadPhoneThumbMapPieceCached,
       d.loadPhoneThumbMapCached,
     ].join('\n');
     expect(createHash('sha256').update(text).digest('hex')).toBe(PHONE_THUMB_MAP_PIN);
@@ -329,4 +323,4 @@ describe('orders-phone-catalog.ts source', () => {
 // reporter past 75 % of Next's 2 MB entry limit. The map's answer is unchanged
 // and the key stays orders-phone-thumbmap-v1 (it is a stated constant, so this
 // edit rotates nothing).
-const PHONE_THUMB_MAP_PIN = '68c658289ab13d512530a4753a5d5289ea53935ff7150fac84113ef83649d1a7';
+const PHONE_THUMB_MAP_PIN = '2db92495604c40682c72a0f0ab1c6b2100120dc805d74d309375123a8f040eca';

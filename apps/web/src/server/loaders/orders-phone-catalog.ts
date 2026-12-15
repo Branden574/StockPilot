@@ -26,9 +26,28 @@ import { ORDER_PHOTO_URL_TTL_SECONDS } from '@stockpilot/core';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { ServiceError } from '@/server/services/context';
 import {
+  cacheEntryBytes,
+  claimHourlyLogSlot,
   tripCacheEntrySize,
 } from '@/server/services/lib/cache-entry-size';
 import { fetchAllRows } from '@/server/services/lib/paginate';
+import {
+  isPartialPhotoSign,
+  oldestSignedAt,
+  PartialPhotoSign,
+  signatureHasTimeLeft,
+} from '@/server/services/lib/photo-signature-age';
+import {
+  isPieceOverBudget,
+  isSplitMarker,
+  SPLIT_ENTRY_BUDGET_BYTES,
+  SPLIT_PIECE_OVER_BUDGET,
+  splitCountFor,
+  uuidSlice,
+  type SplitCount,
+  type SplitMarker,
+  type UuidSlice,
+} from '@/server/services/lib/split-cache';
 
 /**
  * One warehouse's photo URLs for the phone: item id to a signed URL of the
@@ -58,14 +77,6 @@ export const PHONE_SIGN_PATHS_PER_CALL = 1000;
  */
 const SIGN_FAILURE_THROW_RATIO = 0.1;
 
-/**
- * Serialized-size warning. Next 16 does not cache an unstable_cache entry over
- * 2 MB (it warns and skips the write), so every request would then re-page the
- * image rows and re-sign every photo. Each entry is one signed URL (~500
- * bytes); 1.5 MB is ~3,000 photographed items.
- */
-const PHONE_THUMB_MAP_WARN_CHARS = 1.5 * 1024 * 1024;
-
 type ImageRow = {
   item_id: string;
   thumb_path: string | null;
@@ -93,28 +104,34 @@ type ImageRow = {
 async function buildPhoneThumbMap(
   organizationId: string,
   warehouseId: string,
+  slice: UuidSlice | null,
 ): Promise<PhoneThumbMap> {
   const supabase = createAdminClient();
   let rows: ImageRow[];
   try {
-    rows = await fetchAllRows<ImageRow>(
-      (from, to) =>
-        supabase
-          .from('item_images')
-          .select(
-            'item_id, thumb_path, storage_path, is_primary, sort_order, item:inventory_items!inner(warehouse_id)',
-          )
-          .eq('organization_id', organizationId)
-          .eq('item.warehouse_id', warehouseId)
-          .is('item.deleted_at', null)
-          .order('is_primary', { ascending: false })
-          .order('sort_order', { ascending: true })
-          .order('id', { ascending: true })
-          .range(from, to) as unknown as PromiseLike<{
-          data: ImageRow[] | null;
-          error: { message: string } | null;
-        }>,
-    );
+    rows = await fetchAllRows<ImageRow>((from, to) => {
+      let q = supabase
+        .from('item_images')
+        .select(
+          'item_id, thumb_path, storage_path, is_primary, sort_order, item:inventory_items!inner(warehouse_id)',
+        )
+        .eq('organization_id', organizationId)
+        .eq('item.warehouse_id', warehouseId)
+        .is('item.deleted_at', null);
+      // A piece reads only the images of the items whose id is in its slice
+      // (all the rows of one item are in one slice, so the first row per item
+      // below is the row the whole read picks).
+      if (slice?.gte) q = q.gte('item_id', slice.gte);
+      if (slice?.lt) q = q.lt('item_id', slice.lt);
+      return q
+        .order('is_primary', { ascending: false })
+        .order('sort_order', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to) as unknown as PromiseLike<{
+        data: ImageRow[] | null;
+        error: { message: string } | null;
+      }>;
+    });
   } catch (err) {
     const cause =
       err instanceof ServiceError
@@ -170,18 +187,12 @@ async function buildPhoneThumbMap(
   }
 
   const map: PhoneThumbMap = { signedAt: signedAt.toISOString(), photos };
-  const chars = JSON.stringify(map).length;
-  if (chars > PHONE_THUMB_MAP_WARN_CHARS) {
-    console.warn(
-      `[orders-phone] photo map for warehouse ${warehouseId}: ${Object.keys(photos).length} entries, ${chars} chars serialized, past the 1.5 MB warning line; Next does not cache an entry over 2 MB, so past that every request rebuilds and re-signs it`,
-    );
-    void tripCacheEntrySize({
-      entry: 'orders_phone_thumbmap',
-      bytes: chars,
-      organizationId,
-      warehouseId,
-      count: Object.keys(photos).length,
-    });
+  // PARTLY SIGNED (F11-2): a whole map leaves its few failed items out (up to
+  // the 10 % rule above); a PIECE that signed partly is not stored for its 4
+  // hours as if it were complete. It throws with what it has, the reader serves
+  // that for this request, and the next request builds the piece again.
+  if (slice !== null && failed > 0) {
+    throw new PartialPhotoSign<PhoneThumbMap>(map, failed, toSign.length);
   }
   return map;
 }
@@ -193,8 +204,41 @@ async function buildPhoneThumbMap(
  * served in the new shape for up to 4 hours. The source pin in
  * orders-phone-catalog.test.ts fails on every edit to the builder, so the
  * question is asked in the commit that changes it.
+ *
+ * F11-2 kept it: an entry made before the split is a whole map in the same
+ * shape, and is still read as one.
  */
 export const PHONE_THUMB_MAP_KEY = 'orders-phone-thumbmap-v1';
+
+/** The pieces' own key (same rule: stated, one key in every chunk and build). */
+export const PHONE_THUMB_MAP_PIECE_KEY = 'orders-phone-thumbmap-piece-v1';
+
+/**
+ * The whole map, or a marker when its measured size is past the entry budget
+ * (the pieces then hold it). The builder is called by this wrapper so the
+ * cache's key text stays the stated key (below).
+ */
+async function buildPhoneThumbMapOrMarker(
+  organizationId: string,
+  warehouseId: string,
+): Promise<PhoneThumbMap | SplitMarker> {
+  const map = await buildPhoneThumbMap(organizationId, warehouseId, null);
+  const bytes = cacheEntryBytes(map);
+  if (bytes > SPLIT_ENTRY_BUDGET_BYTES) return { cacheSplit: splitCountFor(bytes) };
+  return map;
+}
+
+/** One piece: the photographed items whose id is in slice `index` of `count`. */
+async function buildPhoneThumbMapPiece(
+  organizationId: string,
+  warehouseId: string,
+  count: SplitCount,
+  index: number,
+): Promise<PhoneThumbMap> {
+  const piece = await buildPhoneThumbMap(organizationId, warehouseId, uuidSlice(count, index));
+  if (cacheEntryBytes(piece) > SPLIT_ENTRY_BUDGET_BYTES) throw new Error(SPLIT_PIECE_OVER_BUDGET);
+  return piece;
+}
 
 /**
  * ONE KEY IN EVERY CHUNK. unstable_cache keys an entry on cb.toString(), the
@@ -210,19 +254,101 @@ export const PHONE_THUMB_MAP_KEY = 'orders-phone-thumbmap-v1';
  * and every build, and it moves only when that constant is bumped.
  */
 const buildPhoneThumbMapKeyed = Object.defineProperty(
-  (organizationId: string, warehouseId: string) => buildPhoneThumbMap(organizationId, warehouseId),
+  (organizationId: string, warehouseId: string) =>
+    buildPhoneThumbMapOrMarker(organizationId, warehouseId),
   'toString',
   { value: () => PHONE_THUMB_MAP_KEY },
 );
 
-export const loadPhoneThumbMapCached = unstable_cache(
-  buildPhoneThumbMapKeyed,
-  [PHONE_THUMB_MAP_KEY],
+const buildPhoneThumbMapPieceKeyed = Object.defineProperty(
+  (organizationId: string, warehouseId: string, count: SplitCount, index: number) =>
+    buildPhoneThumbMapPiece(organizationId, warehouseId, count, index),
+  'toString',
+  { value: () => PHONE_THUMB_MAP_PIECE_KEY },
+);
+
+const loadPhoneThumbMapEntryCached = unstable_cache(buildPhoneThumbMapKeyed, [PHONE_THUMB_MAP_KEY], {
+  revalidate: 4 * 60 * 60,
+  tags: ['orders-phone-thumbmap'],
+});
+
+const loadPhoneThumbMapPieceCached = unstable_cache(
+  buildPhoneThumbMapPieceKeyed,
+  [PHONE_THUMB_MAP_PIECE_KEY],
   {
     revalidate: 4 * 60 * 60,
     tags: ['orders-phone-thumbmap'],
   },
 );
+
+/**
+ * The phone's photo map, cached per (organization, warehouse) for 4 hours (the
+ * URLs are valid 30 days, so a 4-hour-old URL has weeks left), whole while it
+ * fits the entry budget and in pieces past it (F11-2). The answer is the same
+ * object either way: `signedAt` is the OLDEST piece's, so the route's
+ * expiresAt (signedAt + 30 days) is never later than any address's own.
+ *
+ * AGE GUARD: a value read from the cache with under one day of its signature
+ * left (ORDER_PHOTO_URL_TTL_SECONDS) is not served; the map is built for this
+ * visit without the cache, by the same builder and under the same fail-closed
+ * rule. One old piece among fresh ones rebuilds the whole map the same way.
+ *
+ * ALL OR NOTHING: a failed piece, a piece past the 10 % rule or one that
+ * cannot be rebuilt throws; never a map with fewer photos than the whole read.
+ */
+export async function loadPhoneThumbMapCached(
+  organizationId: string,
+  warehouseId: string,
+): Promise<PhoneThumbMap> {
+  const entry = await loadPhoneThumbMapEntryCached(organizationId, warehouseId);
+  if (!isSplitMarker(entry)) {
+    if (signatureHasTimeLeft(entry.signedAt, ORDER_PHOTO_URL_TTL_SECONDS)) return entry;
+    return buildPhoneThumbMap(organizationId, warehouseId, null);
+  }
+  try {
+    const pieces = await Promise.all(
+      Array.from({ length: entry.cacheSplit }, (_, index) =>
+        loadPhoneThumbMapPieceCached(organizationId, warehouseId, entry.cacheSplit, index).catch(
+          (err: unknown) => {
+            if (!isPartialPhotoSign<PhoneThumbMap>(err)) throw err;
+            if (claimHourlyLogSlot(`log:orders_phone_thumbmap_partial:${warehouseId}:${index}`)) {
+              console.warn(
+                `[orders-phone] photo map for warehouse ${warehouseId}: piece ${index} of ${entry.cacheSplit} signed ${err.attempted - err.failed} of ${err.attempted} photos; serving it for this request, not storing it`,
+              );
+            }
+            return err.value;
+          },
+        ),
+      ),
+    );
+    if (!pieces.every((p) => signatureHasTimeLeft(p.signedAt, ORDER_PHOTO_URL_TTL_SECONDS))) {
+      return await buildPhoneThumbMap(organizationId, warehouseId, null);
+    }
+    return {
+      signedAt: oldestSignedAt(pieces.map((p) => p.signedAt)),
+      photos: Object.assign({}, ...pieces.map((p) => p.photos)) as Record<string, string>,
+    };
+  } catch (err) {
+    if (!isPieceOverBudget(err)) throw err;
+    // A slice holds far more than its share (skewed ids): the map whole for
+    // this visit, uncached, said once an hour.
+    const built = await buildPhoneThumbMap(organizationId, warehouseId, null);
+    if (claimHourlyLogSlot(`log:orders_phone_thumbmap_piece:${warehouseId}`)) {
+      console.warn(
+        `[orders-phone] photo map for warehouse ${warehouseId}: a piece is over the entry budget, building the map whole for this request; Next does not cache an entry over 2 MB`,
+      );
+    }
+    void tripCacheEntrySize({
+      entry: 'orders_phone_thumbmap_piece',
+      tag: 'cache_entry_split.orders_phone_thumbmap_piece',
+      bytes: cacheEntryBytes(built),
+      organizationId,
+      warehouseId,
+      count: Object.keys(built.photos).length,
+    });
+    return built;
+  }
+}
 
 export interface PhoneThumbMapPrewarmResult {
   organizationId: string;
