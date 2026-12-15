@@ -148,6 +148,7 @@
  *   - "keeps a query builder": chain the query on its `.from(` call, so the
  *     scan can read what it writes.
  */
+// Re-pinned by fix/public-order-form-agrees-with-its-submit-check: the photo map reads the eligible set through public-catalog.ts now, so its own call site is gone.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -291,7 +292,6 @@ const REGISTRY: Record<string, Entry> = {
     "The caller's own last-seen stamp in the organization it names.",
   ],
   'app/api/v1/movements/[id]/note/route.ts::edit_movement_note': S39('12 (phone movement note)'),
-  'app/api/v1/public/catalog-thumbnails/route.ts::public_link_eligible_items': RO(),
   'app/api/v1/public/order-requests/route.ts::cleanup_expired_unconfirmed_order_requests': [
     'not_org_data',
     "The public order form's reaper: removes unconfirmed public requests past their expiry in every organization; no active organization.",
