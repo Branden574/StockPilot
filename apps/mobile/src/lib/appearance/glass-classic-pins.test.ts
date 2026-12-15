@@ -309,8 +309,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // wraps at a large text size is centred like the glyph and words under it; with it off both
   // headings are drawn as before; the owner said yes on 2026-12-03). Before this the pin was
   // 63de1a32...2058.
+  // Re-pinned by S131 (Classic is meant to change: the Team screen shows the read-only Authenticator set-up list after its rows, to an owner or admin who holds Invite members, and the list screen takes an optional footer; data-list-screen was 1520810c...6ff7, team was ed5e5e4b...162a).
   'src/components/data-list-screen.tsx':
-    '1520810c2d1d037e2a563b1998ad1902935945678410ae7850c72ee63ff76ff7',
+    '4a5e32dba6444b5867c77942d6ca10d116abb2167b4e3d2aca2bb660dda933ee',
   // Re-pinned for the picker choosing the rack on the phone (Classic is meant to change: each
   // line shows the racks holding its item, the suggested one first, and once a quantity is entered
   // the picker may choose another rack or split the line across racks; Complete picking then always
@@ -1152,7 +1153,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 last round (Classic is meant to change: the rows are kept with the
   // account as well as the workspace they were read for, drawn only for both, and read again when
   // the account changes). Before this the pin was 5914a8f7...3063.
-  'app/(drawer)/team.tsx': 'ed5e5e4b11bb843c4e94986fa96da6176a3e2a6278c61698d5fcd00da1b0162a',
+  'app/(drawer)/team.tsx': '27bd7b1beeb4df04154ece79ae8b6c8ea7f4393b5b63fa3e8253188a95d8cb6f',
   'app/(drawer)/zendesk.tsx': '53a784e1a2119769e0669f9da86b2c22a782f4455b20aa04a347950dbb6464be',
   // Re-pinned for B83 (Classic is meant to change: the AI chat holds Send during an upload and shows
   // the approved sentences; owner's yes 2026-12-05, OWNER-DECISIONS Group 2 row "AI chat | B83").
