@@ -979,3 +979,94 @@ describe('GET /api/items/search - a list table hit carries its page row placemen
     }
   });
 });
+
+// Item cost history lists archived items AND rentals (docket F11 piece 1).
+// The Items list never includes a rental and `rentalsOnly` returns rentals
+// alone, so the picker asks for both through `includeRentals=1`: the same
+// listing twice, as the same member, merged by name. The parameter takes one
+// value; anything else is refused before anything is read.
+describe('GET /api/items/search - ?includeRentals=1 (item cost history picker)', () => {
+  const row = (id: string, name: string) => ({
+    id,
+    sku: `SKU-${id}`,
+    name,
+    barcode: null,
+    item_type: 'product',
+    unit_cost: 1,
+    group_id: null,
+    variant_size: null,
+  });
+  const BASE = 'q=pen&slim=1&sort=name_asc&limit=3&type=all&status=all&expected=any';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    withApiContextMock.mockResolvedValue({
+      supabase: {} as never,
+      organizationId: 'org-1',
+      userId: 'u-1',
+      email: 'a@b.c',
+      role: 'manager',
+    });
+    primaryImagesMock.mockResolvedValue(new Map());
+  });
+
+  it('reads the plain listing and the rentals listing as the same member, merges by name, and adds the totals', async () => {
+    inventoryListMock.mockImplementation(async (f: { rentalsOnly?: boolean }) =>
+      f.rentalsOnly
+        ? { items: [row('r1', 'Pen A rental'), row('r2', 'Zed rental')], total: 2 }
+        : { items: [row('p1', 'Pen B'), row('p2', 'Pen C'), row('p3', 'Pen D')], total: 40 },
+    );
+    const res = await GET(makeReq(`${BASE}&includeRentals=1`));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.items.map((i: { id: string }) => i.id)).toEqual(['r1', 'p1', 'p2']);
+    expect(body.total).toBe(42);
+    expect(inventoryListMock).toHaveBeenCalledTimes(2);
+    const [plain, rentals] = inventoryListMock.mock.calls.map((c) => c[0] as Record<string, unknown>);
+    expect(plain).not.toHaveProperty('rentalsOnly');
+    expect(rentals).toMatchObject({ rentalsOnly: true });
+    const { rentalsOnly: _r, ...rest } = rentals!;
+    expect(rest).toEqual(plain);
+    expect(plain).toMatchObject({ itemType: 'all', status: 'all', expected: 'any', limit: 3, offset: 0 });
+  });
+
+  it.each(['includeRentals=0', 'includeRentals=true', 'includeRentals=', 'includeRentals=1&includeRentals=2'])(
+    'refuses %s before reading anything',
+    async (flag) => {
+      const res = await GET(makeReq(`${BASE}&${flag}`));
+      expect(res.status).toBe(400);
+      expect(inventoryListMock).not.toHaveBeenCalled();
+      expect(lineLabelsMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    'rentalsOnly=1',
+    'rank=relevance',
+    'ids=11111111-1111-4111-8111-111111111111',
+    'offset=10',
+    'sort=sku_asc',
+    'groups=1',
+  ])('refuses it together with %s', async (other) => {
+    const base = BASE.replace('&sort=name_asc', other.startsWith('sort=') ? '' : '&sort=name_asc');
+    const res = await GET(makeReq(`${base}&includeRentals=1&${other}`));
+    expect(res.status).toBe(400);
+    expect(inventoryListMock).not.toHaveBeenCalled();
+    expect(searchForPickerMock).not.toHaveBeenCalled();
+    expect(lineLabelsMock).not.toHaveBeenCalled();
+  });
+
+  it('without the parameter nothing changes: one listing, no rentals key', async () => {
+    inventoryListMock.mockResolvedValue({ items: [], total: 0 });
+    await GET(makeReq(BASE));
+    expect(inventoryListMock).toHaveBeenCalledTimes(1);
+    expect(inventoryListMock.mock.calls[0]![0]).not.toHaveProperty('rentalsOnly');
+  });
+
+  it('a signed-out request is still refused, and a failed read is still a server error', async () => {
+    withApiContextMock.mockResolvedValueOnce(null);
+    expect((await GET(makeReq(`${BASE}&includeRentals=1`))).status).toBe(401);
+    inventoryListMock.mockRejectedValue(new Error('boom'));
+    await expect(GET(makeReq(`${BASE}&includeRentals=1`))).rejects.toThrow();
+  });
+});
