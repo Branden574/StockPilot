@@ -2420,6 +2420,16 @@ PGTAP_TESTS=(
   # from the recorded statements and kills its mutation controls. The lock
   # footprint is scripts/db-concurrency/0629_migration_lock_footprint.sh.
   supabase/tests/0629_attachment_rows_are_inserted_by_the_server_only.test.sql
+
+  # A quick stock adjustment carrying an operation id is applied once (0630,
+  # F11-4): stock_operations (own rows, flag-gated insert, no update or delete),
+  # adjust_stock_once (replay, conflict with no detail, isolation between
+  # members and organizations, refusals leave no record), stock_operation_status
+  # (exact answers), the 400-day retention (service_role only), the migration's
+  # own preflight and post-check replayed, and public.adjust_stock unchanged.
+  # The real-session proofs are scripts/db-concurrency/0630_adjust_once_races.sh
+  # and 0630_migration_lock_footprint.sh.
+  supabase/tests/0630_stock_operations_quick_adjust_once.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

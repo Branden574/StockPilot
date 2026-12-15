@@ -45,7 +45,7 @@ create temporary table expected_junctions (junction text, a text, b text, a_fk t
 create temporary table expected_pairs (a text, b text, relationships text) on commit drop;
 
 -- BEGIN GENERATED: scripts/gen-postgrest-embed-snapshot.mjs from scripts/postgrest-embeds/relationships.snapshot.json. Do not edit by hand.
--- 436 foreign keys, 9 junctions, 37 ambiguous pairs.
+-- 437 foreign keys, 9 junctions, 37 ambiguous pairs.
 insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('activity_logs', 'activity_logs_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('activity_logs', 'activity_logs_user_id_fkey', 'user_profiles', 'user_id', 'id'),
@@ -431,6 +431,7 @@ insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('stock_movements', 'stock_movements_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('stock_movements', 'stock_movements_to_location_id_fkey', 'locations', 'to_location_id', 'id'),
   ('stock_movements', 'stock_movements_user_id_fkey', 'user_profiles', 'user_id', 'id'),
+  ('stock_operations', 'stock_operations_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('stock_reservations', 'stock_reservations_item_id_fkey', 'inventory_items', 'item_id', 'id'),
   ('stock_reservations', 'stock_reservations_order_request_id_fkey', 'order_requests', 'order_request_id', 'id'),
   ('stock_reservations', 'stock_reservations_organization_id_fkey', 'organizations', 'organization_id', 'id'),
