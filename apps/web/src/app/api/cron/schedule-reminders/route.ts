@@ -13,6 +13,7 @@ import {
 import { memberUnsubscribeDelivery } from '@/lib/email/member-unsubscribe';
 import { sendEmail } from '@/lib/email/resend';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { runAuthenticatorChangeMails } from '@/server/security/authenticator-change-mails';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
 import { createNotification } from '@/server/services/notifications';
 
@@ -169,6 +170,19 @@ export async function GET(req: Request) {
   };
 
   const startedAt = now;
+  // The authenticator change mails (server/security/authenticator-change-mails.ts)
+  // ride this run, after its own work is done (or has failed), with what is
+  // left of the run's time. They never throw; a failure there cannot change
+  // this job's answer.
+  const authenticatorChangeMails = async (): Promise<void> => {
+    const roomMs = 270_000 - (Date.now() - startedAt);
+    if (roomMs < 10_000) return;
+    try {
+      await runAuthenticatorChangeMails({ budgetMs: Math.min(40_000, roomMs) });
+    } catch (e) {
+      void reportError(e, { tag: 'cron.schedule-reminders.authenticator-change-mails' });
+    }
+  };
   const deadlineAt = startedAt + RUN_DEADLINE_MS;
   const eventColumns =
     'id, organization_id, title, starts_at, ends_at, all_day, location_text, details, warehouse_id, assigned_user_id, reminded_24h_at, reminded_1h_at';
@@ -237,6 +251,7 @@ export async function GET(req: Request) {
       .limit(PAGE_SIZE);
     if (error) {
       void reportError(new Error(error.message), { tag: 'cron.schedule-reminders' });
+      await authenticatorChangeMails();
       return NextResponse.json({ error: 'internal_error' }, { status: 500 });
     }
     const events = (data ?? []) as EventRow[];
@@ -537,6 +552,8 @@ export async function GET(req: Request) {
       extra: { read, remindersSent: sent, leftForNextRun },
     });
   }
+
+  await authenticatorChangeMails();
 
   // One line per run, counts only (no event or org ids). leftForNextRun is
   // -1 when the deadline stopped the run and the count could not be read.

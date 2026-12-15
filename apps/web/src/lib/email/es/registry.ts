@@ -415,6 +415,60 @@ export const ES_EMAILS: readonly EsEmailDefinition[] = [
     motionAsset: null,
     footer: 'ess',
   }),
+  // The database recorded an authenticator added to or removed from an
+  // account (migration 0572); sent by the notifier
+  // (server/security/authenticator-change-mails.ts), once per recorded row.
+  // No link that signs anyone in, no secret, no detail beyond the type.
+  d({
+    id: 'authenticator-changed',
+    family: 'security',
+    name: 'Authenticator Added or Removed',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'The database recorded an authenticator added to or removed from the account',
+    to: 'Account holder (current address)',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: (p: { change: 'added' | 'removed' }) =>
+      p.change === 'added'
+        ? 'An authenticator was added to your StockPilot account'
+        : 'An authenticator was removed from your StockPilot account',
+    preheader: (p: { change: 'added' | 'removed' }) =>
+      `An authenticator was ${p.change} ${p.change === 'added' ? 'to' : 'from'} your account. If this was not you, contact your administrator or StockPilot support right away.`,
+    badge: {
+      variant: 'sec',
+      label: (p: { change: 'added' | 'removed' }) =>
+        p.change === 'added' ? 'Authenticator added' : 'Authenticator removed',
+    },
+    cta: 'Contact support',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+  // To the owners and admins of the account's organization when the database
+  // recorded an added authenticator and the app has no record of its own set-up.
+  d({
+    id: 'authenticator-added-unrecorded',
+    family: 'security',
+    name: 'Authenticator Added, No Set-up Record',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger:
+      'The database recorded an authenticator added to a member\'s account and the app has no record of its own set-up for it (sent to the owners and admins)',
+    to: 'Organization owners and admins',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'An authenticator was added to a member\'s account',
+    preheader: () =>
+      'StockPilot has no record of its own set-up for it. If the member did not do this, contact StockPilot support.',
+    badge: { variant: 'sec', label: () => 'No set-up record' },
+    cta: 'Contact support',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
   // A recovery code was used (2026-11-21, answers Q6 and Q7 of the passkey
   // plan): every authenticator app (and passkey) of the account was removed
   // and its other sessions ended. Sent to every account that spends a code.

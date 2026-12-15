@@ -54,6 +54,9 @@ const EVENT_LABELS: Readonly<Record<string, string>> = {
   'supplier.updated': 'Supplier details changed',
   'location.updated': 'Location details changed',
   'inventory.exported': 'Items exported to a file',
+  // Rows the authenticator change mails write (server/security/authenticator-change-mails.ts).
+  'auth_factor.added_unrecorded': 'Authenticator added, no set-up record',
+  'auth_factor.change_handled': 'Authenticator change handled',
   'mfa.recovery.platform_cleared': 'Authenticators cleared by a platform administrator',
   // Rows the database writes itself (membership, sign-in and member-write
   // recorders). Plain words, never the stored name.

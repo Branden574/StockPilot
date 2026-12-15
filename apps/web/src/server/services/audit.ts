@@ -501,6 +501,16 @@ export type AuditEvent =
   | 'mfa.enrolled'
   | 'mfa.unenrolled'
   | 'mfa.policy.changed'
+  // The authenticator change mails (server/security/authenticator-change-mails.ts),
+  // written by the notifier with the service role under made ids (one each per
+  // recorded row). added_unrecorded: the database recorded an added
+  // authenticator and the app had no record of its own set-up for it, in the
+  // account's organization (metadata target_user_id, recorded_audit_id,
+  // factor_type; never the factor id or a secret). change_handled: the marker
+  // that a part (person or admin) of a recorded row is done (no organization;
+  // metadata recorded_audit_id, part, outcome).
+  | 'auth_factor.added_unrecorded'
+  | 'auth_factor.change_handled'
   // An authenticator code GoTrue judged wrong, on the web's sign-in code, the
   // step-up or the reset's code step (lib/auth/mfa-code-attempts.ts). No
   // organization: not shown to the organization's admins, and never counted

@@ -1653,3 +1653,194 @@ export function renderRecoveryCodeUsedEmail(params: RecoveryCodeUsedEmailParams)
 
   return { id: def.id, subject, preheader, html, text, from: def.from };
 }
+
+// ── authenticator-changed / authenticator-added-unrecorded ──────────
+
+export interface AuthenticatorChangedEmailParams {
+  /** Recipient: the account's current sign-in address. */
+  email: string;
+  change: 'added' | 'removed';
+  /** The kind of authenticator in plain words ("an authenticator app"), or null when it is not known. */
+  kind?: string | null;
+  /** Preformatted time of the change, e.g. "Nov 21, 2026, 9:41 AM UTC". */
+  when: string;
+  firstName?: string | null;
+  appUrl?: string;
+}
+
+/**
+ * The database recorded an authenticator added to or removed from the
+ * account. Says when and the kind, nothing else (no factor id, no name, no
+ * secret). No link that signs anyone in: the one button is support.
+ */
+export function renderAuthenticatorChangedEmail(
+  params: AuthenticatorChangedEmailParams,
+): RenderedEsEmail {
+  const def = esEmailById('authenticator-changed');
+  const appUrl = params.appUrl ?? DEFAULT_APP_URL;
+  const urls = marketingUrls(appUrl);
+  const email = escapeHtml(params.email);
+  const when = escapeHtml(params.when);
+  const kind = params.kind?.trim() || null;
+  const added = params.change === 'added';
+  const lead = added ? 'An authenticator was added.' : 'An authenticator was removed.';
+  const sentence = `${added ? 'An authenticator was added to' : 'An authenticator was removed from'} your StockPilot account on ${params.when}.`;
+  const help = 'If this was not you, contact your administrator or StockPilot support right away.';
+
+  const subject = def.subject({ change: params.change });
+  const preheader = def.preheader({ change: params.change });
+
+  const styles = { darkPills: ['sec' as const], mobileExtras: MOBILE_GRID_RULES };
+  const html = emailShell({
+    title: escapeHtml(subject),
+    preheader: escapeHtml(preheader),
+    preheaderPad: 6,
+    styles,
+    rows: [
+      brandStrip({ tag: def.tag }),
+      section(
+        '36px 36px 24px',
+        [
+          statusPill({
+            variant: 'sec',
+            label: `Security &middot; ${escapeHtml(def.badge.label({ change: params.change }))}`,
+          }),
+          headline({ lead, turn: 'This is the record of it.' }),
+          bodyText(`${greeting(params.firstName)}— ${escapeHtml(sentence)}`),
+        ].join('\n      '),
+      ),
+      section(
+        '0 36px 24px',
+        detailGrid({
+          rows: [
+            [
+              { label: added ? 'Added' : 'Removed', valueHtml: when },
+              { label: 'Kind', valueHtml: kind ? escapeHtml(kind) : 'Not known' },
+            ],
+          ],
+        }),
+      ),
+      section(
+        '0 36px 20px',
+        banner({ tone: 'err', titleHtml: 'Was this not you?', bodyHtml: escapeHtml(help) }),
+      ),
+      section(
+        '0 36px 30px',
+        ctaRow({ primary: { label: def.cta, href: escapeHtml(urls.support) } }),
+      ),
+      footer({
+        kind: 'ess',
+        reasonHtml: `Sent to <span class="ink2" style="color:${L.ink2};text-decoration:underline">${email}</span> because an authenticator was ${added ? 'added to' : 'removed from'} this StockPilot account — a core account-safety notice.`,
+        urls,
+      }),
+    ].join('\n    '),
+  });
+  assertEmailWeight(html);
+
+  const text = [
+    `${subject}.`,
+    '',
+    `${greetingText(params.firstName)}— ${sentence}${kind ? ` Kind: ${kind}.` : ''}`,
+    '',
+    `${help} Support: ${urls.support}`,
+  ].join('\n');
+
+  return { id: def.id, subject, preheader, html, text, from: def.from };
+}
+
+export interface AuthenticatorAddedUnrecordedEmailParams {
+  /** Recipient: the owner's or admin's address. */
+  adminEmail: string;
+  adminFirstName?: string | null;
+  /** The member's name (cleaned) or, when there is none, their sign-in address. */
+  memberName: string;
+  organizationName: string;
+  /** Preformatted time of the change. */
+  when: string;
+  appUrl?: string;
+}
+
+/**
+ * The notice's words, shared by the email and the in-app notice (the one
+ * place they are written). `memberName` is the member's cleaned name, or the
+ * sign-in address when there is no name.
+ */
+export function authenticatorUnrecordedWords(memberName: string): string {
+  const who = memberName.trim() || 'the member';
+  return `An authenticator was added to ${who}'s account, and StockPilot has no record of its own set-up for it. If ${who} did not do this, contact StockPilot support to recover the account.`;
+}
+
+/**
+ * To an owner or admin: an authenticator was added to a member's account and
+ * StockPilot has no record of its own set-up for it. The member's name is in
+ * the body only, never the subject.
+ */
+export function renderAuthenticatorAddedUnrecordedEmail(
+  params: AuthenticatorAddedUnrecordedEmailParams,
+): RenderedEsEmail {
+  const def = esEmailById('authenticator-added-unrecorded');
+  const appUrl = params.appUrl ?? DEFAULT_APP_URL;
+  const urls = marketingUrls(appUrl);
+  const adminEmail = escapeHtml(params.adminEmail);
+  const organization = escapeHtml(params.organizationName);
+  const who = params.memberName.trim() || 'the member';
+  const sentence = authenticatorUnrecordedWords(params.memberName);
+
+  const subject = def.subject({});
+  const preheader = def.preheader({});
+
+  const styles = { darkPills: ['sec' as const], mobileExtras: MOBILE_GRID_RULES };
+  const html = emailShell({
+    title: escapeHtml(subject),
+    preheader: escapeHtml(preheader),
+    preheaderPad: 6,
+    styles,
+    rows: [
+      brandStrip({ tag: def.tag }),
+      section(
+        '36px 36px 24px',
+        [
+          statusPill({ variant: 'sec', label: 'Security &middot; No set-up record' }),
+          headline({ lead: 'An authenticator was added.', turn: 'There is no set-up record.' }),
+          bodyText(`${greeting(params.adminFirstName)}— ${escapeHtml(sentence)}`),
+        ].join('\n      '),
+      ),
+      section(
+        '0 36px 24px',
+        detailGrid({
+          rows: [
+            [
+              { label: 'Member', valueHtml: escapeHtml(who), strong: true },
+              { label: 'Added', valueHtml: escapeHtml(params.when) },
+            ],
+          ],
+          span: { label: 'Organization', valueHtml: organization },
+        }),
+      ),
+      section(
+        '0 36px 30px',
+        ctaRow({ primary: { label: def.cta, href: escapeHtml(urls.support) } }),
+      ),
+      footer({
+        kind: 'ess',
+        reasonHtml: `Sent to <span class="ink2" style="color:${L.ink2};text-decoration:underline">${adminEmail}</span> because you are an owner or admin of ${organization} — a core account-safety notice.`,
+        urls,
+      }),
+    ].join('\n    '),
+  });
+  assertEmailWeight(html);
+
+  const text = [
+    `${subject}.`,
+    '',
+    `${greetingText(params.adminFirstName)}— ${sentence}`,
+    '',
+    `Member:       ${who}`,
+    `Added:        ${params.when}`,
+    `Organization: ${params.organizationName}`,
+    '',
+    `${def.cta}: ${urls.support}`,
+  ].join('\n');
+
+  return { id: def.id, subject, preheader, html, text, from: def.from };
+}
