@@ -65,6 +65,14 @@ export function streamCsvPages<Row>(opts: CsvStreamOptions<Row>): ReadableStream
   let written = 0;
   let failure: unknown = null;
   let cancelled = false;
+  // Settles when the client is gone (the stream was cancelled or the request
+  // was aborted), so a page read that is still waiting never holds the pull.
+  let leave!: () => void;
+  const gone = new Promise<'gone'>((resolve) => {
+    leave = () => resolve('gone');
+  });
+  opts.signal?.addEventListener('abort', leave, { once: true });
+  const clientLeft = () => cancelled || opts.signal?.aborted === true;
 
   /** Lines of `page` that fit under the limit, each led by a line feed. */
   function take(rows: Row[]): { text: string; more: boolean } {
@@ -90,7 +98,24 @@ export function streamCsvPages<Row>(opts: CsvStreamOptions<Row>): ReadableStream
   /** Reads one page, or says why not (a passed deadline reads nothing). */
   async function pageAfter(c: string): Promise<CsvPage<Row>> {
     if (now() > opts.deadlineAt) throw new Error('The export ran out of time.');
-    return opts.readPage(c);
+    const read = opts.readPage(c);
+    // A read that answers or fails after the client left is not awaited by
+    // anyone: it must not become an unhandled rejection.
+    read.catch(() => {});
+    const result = await Promise.race([read, gone]);
+    if (result === 'gone') throw new Error('The client left.');
+    return result;
+  }
+
+  /** The client left while a page was being read: end quietly, report nothing. */
+  function leaveQuietly(controller: ReadableStreamDefaultController<Uint8Array>) {
+    cancelled = true;
+    state = 'done';
+    try {
+      controller.close();
+    } catch {
+      // already closed by the cancel
+    }
   }
 
   return new ReadableStream<Uint8Array>(
@@ -126,9 +151,11 @@ export function streamCsvPages<Row>(opts: CsvStreamOptions<Row>): ReadableStream
             if (cursor === null) throw new Error('No page to read.');
             page = await pageAfter(cursor);
           } catch (e) {
+            if (clientLeft()) return leaveQuietly(controller);
             controller.enqueue(encoder.encode(fail(e)));
             return;
           }
+          if (clientLeft()) return leaveQuietly(controller);
           const chunk = take(page.rows);
           text = chunk.text;
           cursor = page.next;
@@ -163,6 +190,7 @@ export function streamCsvPages<Row>(opts: CsvStreamOptions<Row>): ReadableStream
             controller.close();
             return;
           } catch (e) {
+            if (clientLeft()) return leaveQuietly(controller);
             controller.enqueue(encoder.encode(text + fail(e)));
             return;
           }
@@ -172,6 +200,7 @@ export function streamCsvPages<Row>(opts: CsvStreamOptions<Row>): ReadableStream
       },
       cancel() {
         cancelled = true;
+        leave();
       },
     },
     { highWaterMark: 0 },

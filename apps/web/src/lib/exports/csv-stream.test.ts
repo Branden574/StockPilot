@@ -269,3 +269,88 @@ describe('streamCsvPages: a read that does not finish', () => {
     expect(p.readPage.mock.calls.length).toBeLessThanOrEqual(1);
   });
 });
+
+describe('streamCsvPages: a client that goes away while a page is being read', () => {
+  /** A page read that has not answered; settle it later with the returned functions. */
+  function stalled() {
+    let resolve!: (p: CsvPage<InventoryExportSourceRow>) => void;
+    let reject!: (e: unknown) => void;
+    const pending = new Promise<CsvPage<InventoryExportSourceRow>>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { pending, resolve, reject };
+  }
+
+  it('cancelling a reader that waits on a stalled page settles the wait at once', async () => {
+    const all = rowsOf(3000);
+    const s = stalled();
+    const { opts } = base(all, { readPage: vi.fn(() => s.pending) });
+    const reader = streamCsvPages(opts).getReader();
+    await reader.read(); // header + first page
+    const waiting = reader.read(); // the next page read is stalled
+    await new Promise((r) => setTimeout(r, 5));
+    await reader.cancel();
+    const outcome = await Promise.race([
+      waiting.then(() => 'settled', () => 'settled'),
+      new Promise((r) => setTimeout(() => r('stuck'), 200)),
+    ]);
+    expect(outcome).toBe('settled');
+  });
+
+  it('an aborted request signal settles a read that waits on a stalled page and ends the stream', async () => {
+    const all = rowsOf(3000);
+    const s = stalled();
+    const ac = new AbortController();
+    const { opts } = base(all, { readPage: vi.fn(() => s.pending), signal: ac.signal });
+    const reader = streamCsvPages(opts).getReader();
+    await reader.read();
+    const waiting = reader.read();
+    await new Promise((r) => setTimeout(r, 5));
+    ac.abort();
+    const outcome = await Promise.race([
+      waiting.then((r) => (r.done ? 'done' : 'chunk'), () => 'errored'),
+      new Promise((r) => setTimeout(() => r('stuck'), 200)),
+    ]);
+    expect(outcome).toBe('done');
+  });
+
+  it('a page that fails or answers after the client left leaves no unhandled rejection', async () => {
+    const seen: unknown[] = [];
+    const onRejection = (e: unknown) => seen.push(e);
+    process.on('unhandledRejection', onRejection);
+    try {
+      for (const settle of ['reject', 'resolve'] as const) {
+        const all = rowsOf(3000);
+        const s = stalled();
+        const reportFailure = vi.fn();
+        const { opts } = base(all, { readPage: vi.fn(() => s.pending), onFailure: reportFailure });
+        const reader = streamCsvPages(opts).getReader();
+        await reader.read();
+        void reader.read().catch(() => {});
+        await new Promise((r) => setTimeout(r, 5));
+        await reader.cancel();
+        if (settle === 'reject') s.reject(new Error('socket hang up'));
+        else s.resolve({ rows: rowsOf(1000), next: '2000' });
+        await new Promise((r) => setTimeout(r, 20));
+        // the client left: a failed read is not a failure of the export
+        expect(reportFailure).not.toHaveBeenCalled();
+      }
+      await new Promise((r) => setTimeout(r, 20));
+      expect(seen).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
+  it('no page is read after the client left', async () => {
+    const all = rowsOf(9000);
+    const { opts, p } = base(all);
+    const reader = streamCsvPages(opts).getReader();
+    await reader.read();
+    await reader.cancel();
+    const calls = p.readPage.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(p.readPage.mock.calls.length).toBe(calls);
+  });
+});

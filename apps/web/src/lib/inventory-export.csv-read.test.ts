@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const firstInSortOrder = vi.fn();
 const pageById = vi.fn();
+const orderPlan = vi.fn(async () => [] as string[]);
 const exportReader = vi.fn();
 const listByIdsMock = vi.fn();
 const listMock = vi.fn();
@@ -86,7 +87,7 @@ beforeEach(() => {
       return { list: lookup } as never;
     });
   }
-  exportReader.mockResolvedValue({ firstInSortOrder, pageById });
+  exportReader.mockResolvedValue({ firstInSortOrder, pageById, orderPlan });
 });
 
 describe('openInventoryExportCsvRead', () => {
@@ -113,11 +114,12 @@ describe('openInventoryExportCsvRead', () => {
   });
 
   it('a bigger view is read in id order, the first page before anything is returned', async () => {
-    firstInSortOrder.mockResolvedValue({ items: items(1000), total: 2500 });
+    firstInSortOrder.mockResolvedValue({ items: items(1000), total: 25000 });
     pageById.mockResolvedValueOnce({ items: items(1000, 5000), next: 'id-05999' });
     pageById.mockResolvedValueOnce({ items: items(1000, 6000), next: 'id-06999' });
     const read = await openInventoryExportCsvRead(ctx, { scope: 'all', itemType: 'all' });
-    expect(read.total).toBe(2500);
+    expect(read.total).toBe(25000);
+    expect(orderPlan).not.toHaveBeenCalled();
     expect(pageById).toHaveBeenCalledTimes(1);
     expect(pageById).toHaveBeenLastCalledWith(null);
     expect(read.firstPage.rows[0]!.name).toBe('Item 5000');
@@ -145,7 +147,7 @@ describe('openInventoryExportCsvRead', () => {
     expect(p3.rows).toHaveLength(500);
     expect(p3.next).toBeNull();
     expect([...read.firstPage.rows, ...p2.rows, ...p3.rows].map((r) => r.name)).toEqual(items(2500).map((i) => i.name));
-    expect(exportReader).not.toHaveBeenCalled();
+    expect(orderPlan).toHaveBeenCalledWith({ onlyIds: new Set(ids.map((_, i) => `id-${String(i).padStart(5, '0')}`)) });
   });
 
   it('the legacy read carries the 25 frozen columns', async () => {
@@ -166,10 +168,10 @@ describe('buildInventoryExportSourceRows (Excel, PDF and the sample)', () => {
   });
 
   it('a selection past 1,000 is cut to the file limit and counted in full', async () => {
-    listByIdsMock.mockResolvedValue({ items: items(1000), total: 3000 });
+    listByIdsMock.mockResolvedValue({ items: items(3000), total: 3000 });
     const ids = Array.from({ length: 3000 }, (_, i) => `u-${i}`);
     const res = await buildInventoryExportSourceRows(ctx, { scope: 'selected', itemType: 'all', ids });
-    expect(listByIdsMock).toHaveBeenCalledWith(ids, { itemType: 'all', limit: EXPORT_FILE_ROW_LIMIT });
+    expect(listByIdsMock).toHaveBeenCalledWith(ids, { itemType: 'all' });
     expect(res.rows).toHaveLength(1000);
     expect(res.total).toBe(3000);
     expect(res.truncated).toBe(true);

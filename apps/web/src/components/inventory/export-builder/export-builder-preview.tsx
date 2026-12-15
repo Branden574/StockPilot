@@ -6,7 +6,7 @@ import {
   getExportField,
   type InventoryExportField,
 } from '@/lib/exports/field-registry';
-import { exportLimitNote } from '@/lib/exports/export-limits';
+import { exportCountsNote, formatCount } from '@/lib/exports/export-limits';
 import { cn } from '@/lib/utils';
 
 import type { ExportBuilderState } from './export-builder-state';
@@ -54,8 +54,6 @@ export interface ExportBuilderPreviewProps {
   /** Asks for the sample again after a failure. */
   onRetry?: () => void;
   rowCount: number | null;
-  /** What the export covers; the limit sentence for a selection differs. */
-  scope?: 'selected' | 'filtered' | 'all';
 }
 
 export function ExportBuilderPreview({
@@ -66,7 +64,6 @@ export function ExportBuilderPreview({
   refusal = null,
   onRetry,
   rowCount,
-  scope = 'filtered',
 }: ExportBuilderPreviewProps) {
   const fields = state.fieldKeys
     .map((key) => getExportField(key))
@@ -75,8 +72,13 @@ export function ExportBuilderPreview({
     fieldHeading(field, { format: state.format, itemType: itemTypeKind });
 
   const noun = itemTypeKind === 'book' ? 'books' : 'items';
-  const limitNote = preview
-    ? exportLimitNote({ format: state.format, scope, total: preview.total, noun })
+  const countsNote = preview
+    ? exportCountsNote({
+        format: state.format,
+        rows: preview.readiness.rows,
+        total: preview.total,
+        noun,
+      })
     : null;
   const showCoverReadiness = state.fieldKeys.includes('image');
 
@@ -159,9 +161,9 @@ export function ExportBuilderPreview({
           className="border-border text-muted-foreground rounded-lg border p-2.5 text-[13px]"
         >
           <p>
-            {preview.readiness.withIsbn} of {preview.readiness.rows} {noun} have an ISBN
+            {formatCount(preview.readiness.withIsbn)} of {formatCount(preview.readiness.rows)} {noun} have an ISBN
             {preview.readiness.missingIsbn > 0
-              ? ` · ${preview.readiness.missingIsbn} missing ISBN`
+              ? ` · ${formatCount(preview.readiness.missingIsbn)} missing ISBN`
               : ''}
           </p>
           {showCoverReadiness ? (
@@ -171,9 +173,9 @@ export function ExportBuilderPreview({
               <p>Image check unavailable. Covers are still looked up when the file is built.</p>
             ) : (
               <p>
-                {preview.readiness.withImage} of {preview.readiness.rows} have a cover
+                {formatCount(preview.readiness.withImage)} of {formatCount(preview.readiness.rows)} have a cover
                 {(preview.readiness.missingImage ?? 0) > 0
-                  ? ` · ${preview.readiness.missingImage} missing cover`
+                  ? ` · ${formatCount(preview.readiness.missingImage)} missing cover`
                   : ''}
               </p>
             )
@@ -183,19 +185,15 @@ export function ExportBuilderPreview({
           <p className="text-muted-foreground mt-1 text-[12px]">
             Missing values are left blank in the file. They never stop an export.
           </p>
-          {preview.readiness.rows < preview.total ? (
-            <p className="text-muted-foreground mt-1 text-[12px]">
-              The counts above are for the first {preview.readiness.rows.toLocaleString('en-US')} of{' '}
-              {preview.total.toLocaleString('en-US')} {noun}.
-            </p>
+          {countsNote ? (
+            <p className="text-muted-foreground mt-1 text-[12px]">{countsNote}</p>
           ) : null}
-          {limitNote ? <p className="mt-1">{limitNote}</p> : null}
         </div>
       ) : null}
 
       {rowCount !== null && preview === null ? (
         <p className="text-muted-foreground text-[12.5px]">
-          {rowCount} {noun} on screen.
+          {formatCount(rowCount)} {noun} on screen.
         </p>
       ) : null}
     </div>

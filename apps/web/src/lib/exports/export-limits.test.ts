@@ -50,3 +50,25 @@ describe('export limits', () => {
     );
   });
 });
+
+describe('the order note and the counts note', () => {
+  it('a CSV past 10,000 rows is not in the list order, said once in plain words', async () => {
+    const { exportOrderNote } = await import('./export-limits');
+    expect(exportOrderNote({ format: 'csv', total: 10001 })).toBe("Past 10,000 rows the file is not in the list's order.");
+    expect(exportOrderNote({ format: 'csv', total: 10000 })).toBeNull();
+    expect(exportOrderNote({ format: 'xlsx', total: 50000 })).toBeNull();
+  });
+  it('the counts line says what each format holds', async () => {
+    const { exportCountsNote } = await import('./export-limits');
+    expect(exportCountsNote({ format: 'pdf', rows: 1000, total: 2500, noun: 'items' })).toBe(
+      'The counts above are for the first 1,000 of 2,500 items.',
+    );
+    expect(exportCountsNote({ format: 'csv', rows: 1000, total: 2500, noun: 'items' })).toBe(
+      'The counts above are for the first 1,000 of 2,500 items. The CSV holds all 2,500.',
+    );
+    expect(exportCountsNote({ format: 'csv', rows: 1000, total: 141230, noun: 'items' })).toBe(
+      'The counts above are for the first 1,000 of 141,230 items. The CSV holds the first 100,000.',
+    );
+    expect(exportCountsNote({ format: 'csv', rows: 800, total: 800, noun: 'items' })).toBeNull();
+  });
+});

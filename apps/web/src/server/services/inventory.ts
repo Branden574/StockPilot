@@ -1285,6 +1285,14 @@ export interface InventoryExportReader {
   firstInSortOrder(): Promise<{ items: InventoryExportItemRow[]; total: number }>;
   /** One page in id order after `after` (null: from the start); `next` is null on the last page. */
   pageById(after: string | null): Promise<{ items: InventoryExportItemRow[]; next: string | null }>;
+  /**
+   * The ids of the view in the list's own order (the caller's sort, then id),
+   * read as light pages with the caller's own client. It plans an ORDER only:
+   * which rows the file holds is decided by the id walk, never by this list.
+   * `onlyIds` keeps just those ids and stops once all are found; the walk
+   * never reads past `maxPages` pages.
+   */
+  orderPlan(opts?: { onlyIds?: ReadonlySet<string>; maxPages?: number }): Promise<string[]>;
 }
 
 /**
@@ -1910,6 +1918,39 @@ export class InventoryService {
           items: keepGranted(raw, granted),
           next: raw.length >= PAGE_SIZE ? (raw[raw.length - 1] as { id: string }).id : null,
         };
+      },
+      orderPlan: async (opts = {}) => {
+        if (empty) return [];
+        const maxPages = opts.maxPages ?? 100;
+        const wanted = opts.onlyIds;
+        const out: string[] = [];
+        let found = 0;
+        for (let page = 0; page < maxPages; page++) {
+          const res = (await this.filteredScanPage(
+            filters,
+            access,
+            'id, category_id',
+            page * PAGE_SIZE,
+            page * PAGE_SIZE + PAGE_SIZE - 1,
+            { narrow, sort },
+          )) as unknown as {
+            data: Array<{ id: string; category_id: string | null }> | null;
+            error: { message: string } | null;
+            status?: number;
+          };
+          if (res.error) throw new ServiceError('internal_error', postgrestErrorText(res.error, res));
+          const raw = res.data ?? [];
+          for (const r of keepGranted(raw, granted)) {
+            if (wanted === undefined) out.push(r.id);
+            else if (wanted.has(r.id)) {
+              out.push(r.id);
+              found++;
+            }
+          }
+          if (raw.length < PAGE_SIZE) break;
+          if (wanted !== undefined && found >= wanted.size) break;
+        }
+        return out;
       },
     };
   }

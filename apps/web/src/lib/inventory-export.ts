@@ -16,7 +16,12 @@ import { formatCharterCell } from '@/lib/charter-display';
 import { readBookStorage } from '@/lib/book-storage';
 
 import type { CsvPage } from './exports/csv-stream';
-import { EXPORT_FILE_ROW_LIMIT, EXPORT_PAGE_SIZE } from './exports/export-limits';
+import {
+  EXPORT_FILE_ROW_LIMIT,
+  EXPORT_PAGE_SIZE,
+  EXPORT_SORTED_ROW_LIMIT,
+} from './exports/export-limits';
+import { orderByPlan } from './exports/order-plan';
 import type { ExportCell, InventoryExportSourceRow } from './exports/source-row';
 
 export const INVENTORY_EXPORT_HEADERS = [
@@ -118,7 +123,9 @@ function exportListFilters(args: BuildExportArgs): ItemListFilters {
           charterIds: args.filters?.charterIds ?? [],
           warehouseId: args.filters?.warehouseId ?? null,
         }
-      : { status: 'active' as const }),
+      : args.scope === 'selected'
+        ? { status: 'all' as const, sort: args.filters?.sort ?? 'updated_desc' }
+        : { status: 'active' as const }),
   };
 }
 
@@ -251,10 +258,7 @@ export async function buildInventoryExportSourceRows(
   // every selected row so `truncated` says when some were left out.
   const list: { items: ExportListItem[]; total: number } =
     args.scope === 'selected'
-      ? await inv.listByIdsForExport(args.ids ?? [], {
-          itemType: args.itemType,
-          limit: EXPORT_FILE_ROW_LIMIT,
-        })
+      ? await readSelection(inv, args, EXPORT_FILE_ROW_LIMIT)
       : await inv.list({ ...exportListFilters(args), limit: EXPORT_FILE_ROW_LIMIT });
 
   const maps = await readLookups(ctx);
@@ -266,6 +270,28 @@ export async function buildInventoryExportSourceRows(
     truncated: list.total > rows.length,
     slug: args.itemType === 'book' ? 'books' : 'inventory',
   };
+}
+
+/**
+ * A selection (at most 10,000 ids) read completely, in the list's order: the
+ * rows come from the id read, the order from a plan of the list's own sort
+ * restricted to the selected ids. A selected row the plan does not reach
+ * follows the planned ones. `limit` cuts the ordered rows; `total` counts
+ * every selected row the member can read.
+ */
+async function readSelection(
+  inv: InventoryService,
+  args: BuildExportArgs,
+  limit?: number,
+): Promise<{ items: ExportListItem[]; total: number }> {
+  const picked = await inv.listByIdsForExport(args.ids ?? [], { itemType: args.itemType });
+  let items: ExportListItem[] = picked.items;
+  if (items.length > 1) {
+    const reader = await inv.exportReader(exportListFilters(args));
+    const plan = await reader.orderPlan({ onlyIds: new Set(items.map((i) => i.id)) });
+    items = orderByPlan(plan, items);
+  }
+  return { items: limit === undefined ? items : items.slice(0, limit), total: picked.total };
 }
 
 export interface InventoryExportCsvRead<Row = InventoryExportSourceRow> {
@@ -301,19 +327,24 @@ async function openCsvRead<Row>(
   const rowsOf = (items: ExportListItem[]) => items.map((i) => project(toSourceRow(i, maps)));
   const slug = args.itemType === 'book' ? ('books' as const) : ('inventory' as const);
 
-  if (args.scope === 'selected') {
-    const picked = await inv.listByIdsForExport(args.ids ?? [], { itemType: args.itemType });
-    const all = rowsOf(picked.items);
+  /** Rows already in the order they are written, handed out in pages of EXPORT_PAGE_SIZE. */
+  const sliced = (ordered: ExportListItem[], total: number) => {
+    const all = rowsOf(ordered);
     const slice = (from: number): CsvPage<Row> => ({
       rows: all.slice(from, from + EXPORT_PAGE_SIZE),
       next: from + EXPORT_PAGE_SIZE < all.length ? String(from + EXPORT_PAGE_SIZE) : null,
     });
     return {
       slug,
-      total: picked.total,
+      total,
       firstPage: slice(0),
-      readPage: async (cursor) => slice(Number(cursor)),
+      readPage: async (cursor: string) => slice(Number(cursor)),
     };
+  };
+
+  if (args.scope === 'selected') {
+    const picked = await readSelection(inv, args);
+    return sliced(picked.items, picked.total);
   }
 
   const reader = await inv.exportReader(exportListFilters(args));
@@ -325,6 +356,19 @@ async function openCsvRead<Row>(
       firstPage: { rows: rowsOf(first.items), next: null },
       readPage: async () => ({ rows: [], next: null }),
     };
+  }
+  if (first.total <= EXPORT_SORTED_ROW_LIMIT) {
+    // Order planned first (ids only), rows then read completely by id: each
+    // row once from the id read, the list's order from the plan.
+    const plan = await reader.orderPlan();
+    const read: ExportListItem[] = [];
+    let after: string | null = null;
+    do {
+      const page = await reader.pageById(after);
+      read.push(...page.items);
+      after = page.next;
+    } while (after !== null);
+    return sliced(orderByPlan(plan, read), first.total);
   }
   const byId = async (after: string | null): Promise<CsvPage<Row>> => {
     const page = await reader.pageById(after);
