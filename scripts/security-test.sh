@@ -2393,6 +2393,14 @@ PGTAP_TESTS=(
   # defaults, the checks still run, and the two functions the service asks
   # again right before the write answer for the caller).
   supabase/tests/attachment_rows_written_by_the_server.test.sql
+
+  # The limiter's counting step (0627): every request is answered and counted,
+  # including requests that are the first of their key and arrive together; the
+  # cap and the window hold; the grants are as before (service_role only). The
+  # file replays the preflight and post-check from the recorded statements and
+  # kills its mutation controls. The real-session check is
+  # scripts/db-concurrency/0627_rate_limit_first_requests_race.sh.
+  supabase/tests/0627_rate_limit_counts_concurrent_first_requests.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
