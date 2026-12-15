@@ -41,6 +41,8 @@ interface LocationOption {
 interface Props {
   initial: RecurringTemplateRow[];
   items: ItemOption[];
+  /** How many items the picker offers in all; `items` may hold only the first rows. */
+  itemsTotal?: number;
   suppliers: SupplierOption[];
   locations: LocationOption[];
   entitled: boolean;
