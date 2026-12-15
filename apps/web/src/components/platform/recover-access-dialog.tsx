@@ -92,6 +92,11 @@ export function RecoverAccessDialog({
             must set up their authenticator again.
           </p>
 
+          <p className="text-muted-foreground text-xs">
+            The email goes to this address, so check with the person that it is theirs before
+            pressing.
+          </p>
+
           <div className="space-y-2">
             <Label htmlFor="recover-access-confirm">
               Type <span className="font-mono">{email}</span> to confirm

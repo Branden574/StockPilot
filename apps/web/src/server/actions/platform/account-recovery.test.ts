@@ -22,6 +22,7 @@ const FULL = {
   recoveryCodesCleared: 10,
   sessionsEnded: true,
   emailSent: true,
+  emailNotSentReason: null,
   recorded: true,
   accountLogged: true,
 };
@@ -98,10 +99,23 @@ describe('recoverAccountAccessAction', () => {
   });
 
   it('a mail that failed is said, with what to do', async () => {
-    h.recover.mockResolvedValue(done({ emailSent: false }));
+    h.recover.mockResolvedValue(done({ emailSent: false, emailNotSentReason: 'send_failed' }));
     const res = await recoverAccountAccessAction(INPUT);
     expect(res).toMatchObject({ ok: true, data: { complete: false } });
     if (res.ok) expect(res.data.message).toContain('could NOT be sent');
+  });
+
+  it('an authenticator left: says no email was sent because of it, and to press again', async () => {
+    h.recover.mockResolvedValue(
+      done({ authenticatorLeft: true, emailSent: false, emailNotSentReason: 'authenticator_left' }),
+    );
+    const res = await recoverAccountAccessAction(INPUT);
+    expect(res).toMatchObject({ ok: true, data: { complete: false } });
+    if (res.ok) {
+      expect(res.data.message).toContain('No email was sent to riley@example.test because an authenticator is still on the account');
+      expect(res.data.message).toContain('press Recover account access again');
+      expect(res.data.message).not.toContain('could NOT be sent');
+    }
   });
 
   it('an authenticator left, recovery codes not deleted and records not written are each named', async () => {

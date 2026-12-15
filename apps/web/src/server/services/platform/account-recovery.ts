@@ -50,15 +50,26 @@ import { isUuid } from '@stockpilot/core';
  *      nothing else is changed.
  *   b. the authenticators at Auth: removeFactors (server/security/
  *      account-factors.ts), the SAME removal a used recovery code runs, the
- *      bridge's own factor included. When it removed none and some failed,
- *      nothing is signed out (the person would only be locked out of more).
+ *      bridge's own factor included. When no authenticator could be removed
+ *      AND the passkey records did not change either (none removed, or no
+ *      removal ran), the press stops there: nothing is signed out, deleted,
+ *      mailed or recorded. When the passkey records DID change but no
+ *      authenticator could be removed, the press goes on (the passkeys are
+ *      already gone; stopping would hide that), with `authenticatorLeft`
+ *      true: sessions are ended and both records are written, but NO email
+ *      is sent (step e) and the answer says so.
  *   c. the account's recovery codes, deleted: with no authenticator
  *      they open nothing, and a code issued before the clearing must not
  *      become a way past the authenticator the person sets up next (setting
  *      up recovery codes again also replaces the whole set).
  *   d. every session of the account ended (revokeAllSessionsForUser).
  *   e. the one email to the person (awaited; a failure is reported and
- *      recorded, and never undoes the recovery).
+ *      recorded, and never undoes the recovery). NOT sent while an
+ *      authenticator is left: it says to sign in with the password and set up
+ *      again, which is not true while the person is still asked for a code.
+ *      Both records carry email_sent false with email_not_sent_reason
+ *      'authenticator_left'; the press that finishes the removal sends the
+ *      one email.
  *   f. the records: ONE platform_admin_audit row (the console's trail) and
  *      ONE audit_logs row in the account's own organization (what its
  *      organization's administrators see). Neither holds a secret.
@@ -114,6 +125,8 @@ export interface AccountRecoverySteps {
   /** Every session of the account ended. */
   sessionsEnded: boolean;
   emailSent: boolean;
+  /** Why no email went: an authenticator is left, or the send failed. Null when it was sent. */
+  emailNotSentReason: 'authenticator_left' | 'send_failed' | null;
   /** The console's own record landed. */
   recorded: boolean;
   /** The account's organization log row landed. */
@@ -351,9 +364,16 @@ export async function recoverAccountAccess(raw: unknown): Promise<AccountRecover
   }
 
   // e. The one email. Never throws; never undoes the recovery.
-  const emailSent = await sendPlatformAccessRecoveredEmail(authEmail, userId, {
-    signedOutEverywhere: sessionsEnded,
-  });
+  const emailSent = authenticatorLeft
+    ? false
+    : await sendPlatformAccessRecoveredEmail(authEmail, userId, {
+        signedOutEverywhere: sessionsEnded,
+      });
+  const emailNotSentReason = emailSent
+    ? null
+    : authenticatorLeft
+      ? ('authenticator_left' as const)
+      : ('send_failed' as const);
 
   // f. The records.
   const detail = {
@@ -364,6 +384,7 @@ export async function recoverAccountAccess(raw: unknown): Promise<AccountRecover
     recovery_codes_cleared: recoveryCodesCleared,
     sessions_ended: sessionsEnded,
     email_sent: emailSent,
+    ...(emailNotSentReason ? { email_not_sent_reason: emailNotSentReason } : {}),
   };
   const recorded = await recordPlatformAudit({
     actorUserId: actor.userId,
@@ -396,6 +417,7 @@ export async function recoverAccountAccess(raw: unknown): Promise<AccountRecover
       recoveryCodesCleared,
       sessionsEnded,
       emailSent,
+      emailNotSentReason,
       recorded,
       accountLogged,
     },

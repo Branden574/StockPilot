@@ -378,6 +378,43 @@ describe('the recovery', () => {
     });
   });
 
+  it('passkeys removed but an authenticator left: no email, both records say why, sessions still ended', async () => {
+    w.passkeys = 1;
+    w.factors = [{ id: 'f2', factor_type: 'totp', status: 'verified', friendly_name: 'Laptop' }];
+    w.deleteFails.add('f2');
+    const res = await press();
+    expect(res).toMatchObject({
+      ok: true,
+      changed: true,
+      steps: {
+        passkeysRemoved: 1,
+        authenticatorsRemoved: 0,
+        authenticatorLeft: true,
+        emailSent: false,
+        emailNotSentReason: 'authenticator_left',
+        sessionsEnded: true,
+      },
+    });
+    expect(h.sendMail).not.toHaveBeenCalled();
+    expect(h.platformAudit.mock.calls[0]![0].detail).toMatchObject({
+      email_sent: false,
+      email_not_sent_reason: 'authenticator_left',
+    });
+    expect(h.emitAudit.mock.calls[0]![0].extra).toMatchObject({
+      email_sent: false,
+      email_not_sent_reason: 'authenticator_left',
+    });
+  });
+
+  it('a mail that fails to send is recorded with its own reason', async () => {
+    h.sendMail.mockImplementation(async () => false);
+    await press();
+    expect(h.platformAudit.mock.calls[0]![0].detail).toMatchObject({
+      email_sent: false,
+      email_not_sent_reason: 'send_failed',
+    });
+  });
+
   it('when no authenticator could be removed, nothing is signed out, deleted or sent', async () => {
     w.deleteFails.add('f1');
     expect(await press()).toEqual({ ok: false, code: 'authenticators_not_removed' });

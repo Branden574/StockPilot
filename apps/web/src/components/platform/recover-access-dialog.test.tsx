@@ -96,6 +96,9 @@ describe('Recover account access on the Users tab', () => {
     expect(text).toContain('Email the person');
     expect(text).toContain('audit');
     expect(text).toContain('The password is not changed');
+    expect(text).toContain(
+      'The email goes to this address, so check with the person that it is theirs before pressing.',
+    );
   });
 
   it('arms the button only when the typed address is exact, and sends it with the account', async () => {

@@ -105,6 +105,11 @@ function doneMessage(steps: AccountRecoverySteps, email: string): { text: string
   }
   if (steps.emailSent) {
     parts.push(`An email was sent to ${email}.`);
+  } else if (steps.emailNotSentReason === 'authenticator_left') {
+    complete = false;
+    parts.push(
+      `No email was sent to ${email} because an authenticator is still on the account; press Recover account access again, and the press that finishes sends it.`,
+    );
   } else {
     complete = false;
     parts.push(
