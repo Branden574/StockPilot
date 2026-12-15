@@ -1871,10 +1871,9 @@ export class InventoryService {
     } catch {
       // As list(): the row level security policy still enforces the same visibility.
     }
-    if (grants !== null && grants.size === 0 && this.ctx.role === 'viewer') {
-      // A viewer with an empty grant set is unrestricted (getGrantedCategoryIdsForViewer returns null then).
-      grants = null;
-    }
+    // As listPlanRows and the other reads: a non-null EMPTY grant set reads nothing (getGrantedCategoryIdsForViewer
+    // answers null for a viewer with no grants at all, which is not narrowed).
+    if (grants !== null && grants.size === 0) return emptyAnswer;
     const pFilters = buildItemListValueFilters(filters, { access, categoryGrants: grants ? [...grants] : null });
     const { data, error } = await (
       this.ctx.supabase as unknown as {

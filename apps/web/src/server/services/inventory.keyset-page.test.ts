@@ -111,6 +111,23 @@ describe('listKeysetPage', () => {
     expect((stub.rpcCalls[0]!.args as { p_view: string }).p_view).toBe('books');
   });
 
+  it('a viewer whose grant set is EMPTY reads nothing and the function is not asked (as the sibling reads)', async () => {
+    grants.value = new Set();
+    const { stub, service } = svc({ data: ANSWER, error: null }, 'viewer');
+    const out = await service.listKeysetPage({}, { view: 'items', sort: 'updated_desc', cursor: null });
+    expect(out).toEqual({ mode: 'units', ceiling: 10000, total: 0, next: null, rows: [] });
+    expect(stub.rpcCalls).toHaveLength(0);
+  });
+
+  it('a viewer with no grants at all (null) is not narrowed and the function IS asked', async () => {
+    grants.value = null;
+    const { stub, service } = svc({ data: ANSWER, error: null }, 'viewer');
+    await service.listKeysetPage({}, { view: 'items', sort: 'updated_desc', cursor: null });
+    expect(stub.rpcCalls).toHaveLength(1);
+    const f = (stub.rpcCalls[0]!.args as { p_filters: Record<string, unknown> }).p_filters;
+    expect(f.category_grants).toBeUndefined();
+  });
+
   it.each([
     ['PostgREST function not found', { code: 'PGRST202', message: 'Could not find the function public.inventory_list_page' }],
     ['Postgres undefined function', { code: '42883', message: 'function public.inventory_list_page does not exist' }],
