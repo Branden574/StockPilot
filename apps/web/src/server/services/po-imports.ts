@@ -322,6 +322,14 @@ async function removeRefusedImportFile(
 
 const GENERATED_NUMBER_TRIES = 50;
 
+/** A parse that finds its import no longer open (approved, cancelled or gone since it was read). */
+const IMPORT_CHANGED_COPY =
+  'This import just changed (it may have been approved or cancelled). Reload it to see where it stands.';
+
+/** Stored on an import whose parse read the file but could not save what it found. */
+const PARSE_NOT_SAVED_COPY =
+  'The file was read but the result could not be saved. Re-parse the import to try again.';
+
 function poNumberTakenError(poNumber: string): ServiceError {
   return new ServiceError(
     'conflict',
@@ -1451,10 +1459,25 @@ export class PoImportsService {
       );
     }
 
-    await this.ctx.supabase
+    // The claim. The read above and this write are two requests, so an approval
+    // (or a cancel) can commit between them; a write that named only the id
+    // would put that import back to 'parsing' and the parse would then rebuild
+    // the lines of an import that already has its purchase order. The claim
+    // names the statuses a parse starts from (every one but approved and
+    // cancelled: the same set the read refuses and cancel() leaves alone), and
+    // when it claimed no row nothing below runs: no file is read and no line
+    // is deleted.
+    const { data: claimed, error: claimErr } = await this.ctx.supabase
       .from('po_imports')
       .update({ status: 'parsing' })
-      .eq('id', id);
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .not('status', 'in', '(approved,canceled)')
+      .select('id')
+      .maybeSingle();
+    // Nothing was written: the import is as it was, and the person tries again.
+    if (claimErr) throw new ServiceError('internal_error', claimErr.message);
+    if (!claimed) throw new ServiceError('conflict', IMPORT_CHANGED_COPY);
 
     const enteredBeforeParse = readImportPoNumbers(header.parsed_json).entered;
     let canonical: CanonicalPo;
@@ -1527,7 +1550,8 @@ export class PoImportsService {
           const { error: markErr } = await this.ctx.supabase
             .from('po_imports')
             .update({ status: 'failed', parse_error: checked.message })
-            .eq('id', id);
+            .eq('id', id)
+            .eq('status', 'parsing');
           marked = !markErr;
         } catch {
           // Not marked: the catch below writes it, as before.
@@ -1583,10 +1607,20 @@ export class PoImportsService {
         });
       }
       if (!(refused && e.marked)) {
-        await this.ctx.supabase
+        // Only an import still being parsed is marked: one cancelled meanwhile stays cancelled.
+        const { error: failErr } = await this.ctx.supabase
           .from('po_imports')
           .update({ status: 'failed', parse_error: msg })
-          .eq('id', id);
+          .eq('id', id)
+          .eq('status', 'parsing');
+        if (failErr) {
+          void reportError(new Error(failErr.message), {
+            tag: 'po_import.parse',
+            organizationId: this.ctx.organizationId,
+            level: 'warning',
+            extra: { importId: id, step: 'mark_failed' },
+          });
+        }
       }
       await audit(
         {
@@ -1687,7 +1721,9 @@ export class PoImportsService {
     const hasOpenException = linesPayload.some((l) => l.match_status === 'needs_review');
     const newStatus: PoImportStatus = hasOpenException ? 'needs_review' : 'parsed';
 
-    await this.ctx.supabase
+    // The closing write lands only on an import still being parsed (a cancel
+    // that came in meanwhile stays), and its result is read.
+    const { data: closed, error: closeErr } = await this.ctx.supabase
       .from('po_imports')
       .update({
         status: newStatus,
@@ -1699,7 +1735,31 @@ export class PoImportsService {
         // A parse that succeeded: the text of an earlier failed try no longer applies.
         parse_error: null,
       })
-      .eq('id', id);
+      .eq('id', id)
+      .eq('status', 'parsing')
+      .select('id')
+      .maybeSingle();
+    if (closeErr) {
+      // The lines are rebuilt but the import still says 'parsing'. Put it back
+      // to 'failed' with a sentence the page shows, so Re-parse is the clear
+      // next step; if that write fails too the import stays 'parsing' (Re-parse
+      // is still offered on the web) and the cause is kept server-side.
+      const { error: putBackErr } = await this.ctx.supabase
+        .from('po_imports')
+        .update({ status: 'failed', parse_error: PARSE_NOT_SAVED_COPY })
+        .eq('id', id)
+        .eq('status', 'parsing');
+      if (putBackErr) {
+        void reportError(new Error(putBackErr.message), {
+          tag: 'po_import.parse',
+          organizationId: this.ctx.organizationId,
+          level: 'warning',
+          extra: { importId: id, step: 'put_back_failed' },
+        });
+      }
+      throw new ServiceError('internal_error', closeErr.message);
+    }
+    if (!closed) throw new ServiceError('conflict', IMPORT_CHANGED_COPY);
 
     await audit(
       {
