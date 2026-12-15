@@ -42,6 +42,10 @@ import {
   SIGNED_URL_TTL_SEC,
   signedPrimaryImages,
 } from './lib/item-image-signing';
+import {
+  PHOTO_ADDRESS_READS_IN_FLIGHT,
+  withPhotoAddressReadSlot,
+} from './lib/photo-address-read-gate';
 import { withStorageSignSlot } from './lib/storage-sign-limiter';
 
 /** An item photo that could not be read at its finalize (never uploaded, or gone). */
@@ -244,8 +248,9 @@ const SIGNED_URL_CACHE_SEC = 25 * 24 * 60 * 60;
  *   2. On a batch resolve, ONE `createSignedUrls` call covering every
  *      not-in-memo path is started (not awaited) and primed into
  *      `pendingBatchSigns`. The per-path cached fns are then read in
- *      parallel: HITS return their existing stable URL without ever
- *      touching the batch; MISSES consume the batch result inside the
+ *      parallel, at most PHOTO_ADDRESS_READS_IN_FLIGHT at a time in this
+ *      process (lib/photo-address-read-gate.ts): HITS return their
+ *      existing stable URL without ever touching the batch; MISSES consume the batch result inside the
  *      wrapped fn — so a fully-cold page pays ONE storage round trip
  *      instead of hundreds, and the batch-minted URL becomes the stable
  *      cached value. A path the batch failed to sign falls back to the
@@ -328,7 +333,10 @@ async function getCachedItemImageSignedUrl(
   // `unstable_cache` entry at all.
   if (!isSignableItemImagePath(storagePath)) return null;
   try {
-    return await signItemImageMaster(storagePath);
+    // The read waits for a place (lib/photo-address-read-gate.ts): at most
+    // PHOTO_ADDRESS_READS_IN_FLIGHT of them run at once in this process, for
+    // every caller. Which entry is read, and what it answers, is unchanged.
+    return await withPhotoAddressReadSlot(() => signItemImageMaster(storagePath));
   } catch (err) {
     console.warn(
       `[item-image] master sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
@@ -494,12 +502,24 @@ export class ItemImagesService {
       firstError ??= err;
     };
     try {
-      const entries = await Promise.all(
-        unmemoized.map(async (path) => {
-          const url = await getCachedItemImageSignedUrl(path, onFailure);
-          return [path, url] as const;
-        }),
-      );
+      // At most PHOTO_ADDRESS_READS_IN_FLIGHT workers per call, each taking
+      // the next path, so a call asking for thousands of paths puts only that
+      // many reads in the process-wide queue at a time (a small call that
+      // arrives meanwhile is not queued behind all of them). Each answer goes
+      // to its own place in `entries`, so the order is the order asked.
+      const entries = new Array<readonly [string, string | null]>(unmemoized.length);
+      let next = 0;
+      const worker = async () => {
+        for (let i = next++; i < unmemoized.length; i = next++) {
+          const path = unmemoized[i]!;
+          entries[i] = [path, await getCachedItemImageSignedUrl(path, onFailure)] as const;
+        }
+      };
+      const workers: Promise<void>[] = [];
+      for (let w = 0; w < Math.min(PHOTO_ADDRESS_READS_IN_FLIGHT, unmemoized.length); w++) {
+        workers.push(worker());
+      }
+      await Promise.all(workers);
       for (const [path, url] of entries) {
         // Memoize SUCCESSES only (recurring bug pattern #6: never cache a
         // null) — a transient sign failure retries on the next request
