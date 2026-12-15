@@ -90,6 +90,23 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
   // "a" never triggers an unfiltered org-wide scan.
   const browse = params.get('browse') === '1';
 
+  // `includeRentals=1`: the item cost history picker lists every item the
+  // member reads, rentals too. The Items listing never includes a rental
+  // (list() always says is_rental = false) and `rentalsOnly` returns rentals
+  // alone, so this asks for both listings, as the same member, and merges
+  // them (see below). The one accepted value is '1'; anything else is refused
+  // before anything is read, and so is a combination the merge does not
+  // serve: it exists for the plain name-ordered first window of a search and
+  // for nothing else. Opt-in: without it nothing changes.
+  const includeRentalsValues = params.getAll('includeRentals');
+  const includeRentals = includeRentalsValues.length > 0;
+  if (includeRentals) {
+    const refusal = includeRentalsRefusal(params, includeRentalsValues);
+    if (refusal) {
+      return NextResponse.json({ error: 'invalid_parameter', message: refusal }, { status: 400 });
+    }
+  }
+
   // Resolve-by-id mode (`?ids=<uuid>&ids=<uuid>`). A picker that pages its
   // results server-side still has to render the LABEL of an already-selected
   // row that no longer appears in the current page — an edit-mode PO line
@@ -279,7 +296,13 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
   // "-" as a hit. Without the flag the request is exactly as before.
   const listTable = params.get('groups') === '1';
 
-  const result = await inventorySvc.list({
+  // Both listings for `includeRentals=1`: the same filters, the same service
+  // (so the same organization, RLS, warehouse and viewer scoping), once with
+  // rentals out (list()'s way) and once rentals only. The two sets can not
+  // overlap, so the total is their sum and the first `limit` rows by name are
+  // the first `limit` of the two windows, merged. Refused above unless the
+  // request is a name-ordered first window.
+  const listFilters: NonNullable<ListFilters> = {
     q: raw,
     itemType: rentalsOnly && itemType === undefined && itemTypes === undefined ? 'all' : itemType,
     itemTypes,
@@ -305,7 +328,10 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
     limit,
     offset,
     ...(listTable ? { withElsewhere: true } : {}),
-  });
+  };
+  const result = includeRentals
+    ? await listWithRentals(inventorySvc, listFilters, limit)
+    : await inventorySvc.list(listFilters);
 
   // Slim projection (`?slim=1`), for pickers that render a text row and no
   // thumbnail — the PO item picker fires one request per debounced keystroke
@@ -413,4 +439,41 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
     total: result.total,
     ...(listTable ? { elsewhereUnavailable: result.elsewhereUnavailable === true } : {}),
   });
+}
+
+/**
+ * Why `includeRentals` can not be used with this request, or null when it can.
+ * One value, '1'; and only on the plain name-ordered first window of a search.
+ */
+function includeRentalsRefusal(params: URLSearchParams, values: string[]): string | null {
+  if (values.length !== 1 || values[0] !== '1') {
+    return 'includeRentals takes the value 1.';
+  }
+  if (params.get('rentalsOnly') !== null) return 'includeRentals can not be combined with rentalsOnly.';
+  if (params.get('rank') !== null) return 'includeRentals can not be combined with rank.';
+  if (params.getAll('ids').length > 0) return 'includeRentals can not be combined with ids.';
+  if (params.get('groups') !== null) return 'includeRentals can not be combined with groups.';
+  if (params.get('sort') !== 'name_asc') return 'includeRentals needs sort=name_asc.';
+  const offset = params.get('offset');
+  if (offset !== null && Number(offset) !== 0) return 'includeRentals needs offset 0.';
+  return null;
+}
+
+type ListFilters = Parameters<InventoryService['list']>[0];
+
+/** The listing with rentals out, the listing of rentals only, merged by name. */
+async function listWithRentals(
+  svc: InventoryService,
+  filters: NonNullable<ListFilters>,
+  limit: number,
+) {
+  const [plain, rentals] = await Promise.all([
+    svc.list(filters),
+    svc.list({ ...filters, rentalsOnly: true }),
+  ]);
+  const byName = (a: { name?: unknown; id?: unknown }, b: { name?: unknown; id?: unknown }) =>
+    String(a.name ?? '').localeCompare(String(b.name ?? '')) ||
+    String(a.id ?? '').localeCompare(String(b.id ?? ''));
+  const items = [...plain.items, ...rentals.items].sort(byName).slice(0, limit);
+  return { ...plain, items, total: plain.total + rentals.total };
 }
