@@ -22,6 +22,7 @@ import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { ColdLaunchGateProvider } from '@/lib/cold-launch-gate';
 import { cycleCountSync } from '@/lib/cycle-count-sync';
 import { initDb } from '@/lib/db';
+import { recordInstallation } from '@/lib/install-marker';
 import type { SessionLike } from '@/lib/mfa-level';
 import { pruneRejected } from '@/lib/queue';
 import { useHeldOrderSubmissions } from '@/lib/order-storefront/runtime';
@@ -39,6 +40,10 @@ import { useTheme } from '@/lib/use-theme';
 // Initialise crash reporting as early as possible (module load = before the
 // first render). No-op until EXPO_PUBLIC_SENTRY_DSN is set; see src/lib/sentry.ts.
 initSentry();
+
+// Records this install in storage that goes away with the app (install-marker.ts).
+// Started at module load, not awaited: it never delays a start.
+void recordInstallation();
 
 // Every native alert holds the phone update pop-up until it is answered
 // (alert-holds.ts), from the first alert this JS runtime shows.

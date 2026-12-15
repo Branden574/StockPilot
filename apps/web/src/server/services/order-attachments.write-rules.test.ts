@@ -9,11 +9,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * was really deleted.
  */
 
-const { verifyStoredDocumentOrDelete } = vi.hoisted(() => ({
+const { verifyStoredDocumentOrDelete, adminHandle } = vi.hoisted(() => ({
   verifyStoredDocumentOrDelete: vi.fn(),
+  adminHandle: { client: null as unknown },
 }));
 vi.mock('next/cache', () => ({ unstable_cache: vi.fn((fn: unknown) => fn) }));
 vi.mock('./upload-verification', () => ({ verifyStoredDocumentOrDelete }));
+// Re-pinned by fix/attachment-rows-are-written-by-the-server: the row is written with the service-role client after the caller is asked again, so the stub answers both.
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHandle.client }));
 vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth/warehouse')>()),
   assertWarehouseAccess: vi.fn(),
@@ -49,6 +52,8 @@ function service(
       error: null,
     },
     'order_request_attachments.insert': { data: { id: 'att-new' }, error: null },
+    'rpc:has_permission': { data: true, error: null },
+    'rpc:user_can_access_warehouse': { data: true, error: null },
     'order_request_attachments.select': {
       data: { id: 'att-1', storage_path: PATH, order_request_id: ORDER },
       error: null,
@@ -58,6 +63,7 @@ function service(
       error: null,
     },
   });
+  adminHandle.client = stub.client;
   const svc = new OrderAttachmentsService(
     makeServiceContext(stub.client, {
       organizationId: ORG,

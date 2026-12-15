@@ -3,14 +3,16 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 
 import { reportError } from '@/lib/error-reporter';
-import { assertWarehouseAccess } from '@/lib/auth/warehouse';
+import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
 import {
   hasUnsafeStorageSegment,
   isValidStoragePath,
   orderAttachmentPathShape,
 } from '@/lib/storage-path';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { WAREHOUSE_ACCESS_REFUSED_COPY } from '@stockpilot/core';
 
+import { assertCallerStillHolds } from './attachment-row-writer';
 import {
   assertModuleEnabled,
   assertPermission,
@@ -227,6 +229,38 @@ export class OrderAttachmentsService {
     );
   }
 
+  /**
+   * The row is written by the server, with the service-role client, after the
+   * server's own checks (the database's insert rule, "order_request_attachments
+   * manager insert" 0576, plus the session rule aal2_gate 0599, no longer runs
+   * for it). Each term of the rule and the line that asks it:
+   *
+   *   1. the member holds orders:approve: assertPermission below (it gives the
+   *      authenticator answer first, mfaGateError, which is aal2_gate's term),
+   *      and again of the database right before the write
+   *      (assertCallerStillHolds), which is where the account being accepted,
+   *      not disabled and not on an ended act-as seat is asked fresh;
+   *   2. the Orders module is on: assertModuleEnabled;
+   *   3. the order is the organization's and one the caller may read, in one of
+   *      ATTACHABLE_ORDER_STATUSES: readAttachableOrder, before the file is
+   *      verified and again right before the write;
+   *   4. the member may write in the order's warehouse: assertWarehouseAccess,
+   *      and again of the database right before the write (writeAccessStillHeld);
+   *   5. the first part of the path is the organization, the second is the
+   *      order, the third is a file name of the rule's pattern: the one
+   *      orderAttachmentPathShape (kept equal to the rule by
+   *      storage-path.order-attachments-db-rule.guard.test.ts); the table's
+   *      storage_path_safe check and its unique path index still run besides;
+   *   6. the stored file exists in the bucket and the caller may read it: the
+   *      file is verified (verifyStoredDocumentOrDelete reads it and refuses a
+   *      missing one), and the caller holds orders:approve in an organization
+   *      they are a member of (term 1), which is what the rule's file-read
+   *      function asks of a file no row names yet; a file a row already names
+   *      is refused by the verification and by the unique path index;
+   *   7. the row's uploader is the caller: written from the context below and
+   *      never from the input. Every other column is the input's or the
+   *      table's own default (id, created_at); the table has no trigger.
+   */
   async add(input: {
     orderRequestId: string;
     storagePath: string;
@@ -235,30 +269,12 @@ export class OrderAttachmentsService {
     sizeBytes: number | null;
     kind: OrderAttachmentKind;
   }): Promise<{ id: string }> {
-    // Adding a file follows the approver rule of the order functions
-    // (0395, 0416) and the database's insert rule (0576): the Orders module
-    // is on, the member holds orders:approve, and they may write in the
-    // order's warehouse.
     // assertPermission gives the authenticator answer first (mfaGateError).
     assertPermission(this.ctx, 'orders:approve');
     assertModuleEnabled(this.ctx, 'orders');
     // The order must belong to this org and be in an attachable status.
-    const { data: order, error: oErr } = await this.ctx.supabase
-      .from('order_requests')
-      .select('id, status, warehouse_id')
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('id', input.orderRequestId)
-      .maybeSingle();
-    if (oErr) throw new ServiceError('internal_error', oErr.message);
-    if (!order) throw new ServiceError('not_found', 'Order not found.');
-    await assertWarehouseAccess((order as { warehouse_id: string }).warehouse_id, 'write', this.ctx);
-    const status = (order as { status: string }).status;
-    if (!ATTACHABLE_ORDER_STATUSES.includes(status as (typeof ATTACHABLE_ORDER_STATUSES)[number])) {
-      throw new ServiceError(
-        'validation_error',
-        'Attachments can only be added once the order is out for delivery or completed.',
-      );
-    }
+    const order = await this.readAttachableOrder(input.orderRequestId);
+    await assertWarehouseAccess(order.warehouse_id, 'write', this.ctx);
     // HI-8: the uploaded object must match EXACTLY the path the uploader
     // mints — `{org}/{orderRequestId}/{file}`. This was a
     // `startsWith(`${orgId}/`)` prefix check, which is satisfied by
@@ -291,7 +307,14 @@ export class OrderAttachmentsService {
     // no row is written pointing at something we did not verify.
     const sniffed = await verifyStoredDocumentOrDelete(this.ctx, BUCKET, input.storagePath);
 
-    const { data, error } = await this.ctx.supabase
+    // The file took a moment to check: the caller, the order and the warehouse
+    // are asked again, as the caller, right before the write (terms 1, 3, 4).
+    const current = await this.readAttachableOrder(input.orderRequestId);
+    await assertCallerStillHolds(this.ctx, 'orders:approve');
+    await this.writeAccessStillHeld(current.warehouse_id);
+
+    // The service-role client: this table's rows are written only here.
+    const { data, error } = await createAdminClient()
       .from('order_request_attachments')
       .insert({
         organization_id: this.ctx.organizationId,
@@ -308,6 +331,37 @@ export class OrderAttachmentsService {
       .single();
     if (error) throw new ServiceError('internal_error', error.message);
     return { id: (data as { id: string }).id };
+  }
+
+  /** The order, read as the caller in their organization, when it is in a status that takes files. */
+  private async readAttachableOrder(orderRequestId: string): Promise<{ status: string; warehouse_id: string }> {
+    const { data: order, error: oErr } = await this.ctx.supabase
+      .from('order_requests')
+      .select('id, status, warehouse_id')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', orderRequestId)
+      .maybeSingle();
+    if (oErr) throw new ServiceError('internal_error', oErr.message);
+    if (!order) throw new ServiceError('not_found', 'Order not found.');
+    const row = order as { status: string; warehouse_id: string };
+    if (!ATTACHABLE_ORDER_STATUSES.includes(row.status as (typeof ATTACHABLE_ORDER_STATUSES)[number])) {
+      throw new ServiceError(
+        'validation_error',
+        'Attachments can only be added once the order is out for delivery or completed.',
+      );
+    }
+    return row;
+  }
+
+  /** The database's own answer for the caller's write access to the warehouse, the function the rule used. */
+  private async writeAccessStillHeld(warehouseId: string): Promise<void> {
+    const { data, error } = await this.ctx.supabase.rpc('user_can_access_warehouse', {
+      p_user_id: this.ctx.userId,
+      p_warehouse_id: warehouseId,
+      p_op: 'write',
+    });
+    if (error) throw new ServiceError('internal_error', error.message);
+    if (data !== true) throw new ForbiddenError(WAREHOUSE_ACCESS_REFUSED_COPY);
   }
 
   async remove(attachmentId: string): Promise<void> {

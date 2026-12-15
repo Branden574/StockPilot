@@ -32,10 +32,10 @@ export const dynamic = 'force-dynamic';
  * `{org}/{poId}/{file}` positive path shape (HI-8) and the byte verification.
  * The route's whole job is Bearer auth, input shape, and error mapping.
  *
- * DELIBERATELY NOT DONE HERE: the `authenticated` INSERT policy on
- * `po_attachments` (0211) stays. Binaries already in the field still insert
- * directly, and revoking it before that OTA audience has moved would break
- * attaching for every one of them. Dropping it is a later migration.
+ * The row is written by the service with the service-role client, after its
+ * checks of the caller and of the stored file; this route never writes it.
+ * The member insert rule of `po_attachments` (0211) is removed by a later
+ * release.
  */
 const bodySchema = z.object({
   // Boundary guard only — it cannot know this org or this PO, so it rejects
