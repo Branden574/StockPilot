@@ -618,8 +618,10 @@ export default async function OrderDetailPage({
     driversGate
       ? (async () => {
           const supabase = await createClient();
-          // The members assign_order_delivery accepts, marked drivers first
-          // (server/lib/order-drivers.ts, shared with the phone's roster).
+          // The members assign_order_delivery accepts: the ones marked as
+          // drivers, or every such member when none is marked
+          // (server/lib/order-drivers.ts, shared with the phone's roster),
+          // sorted by name here.
           const { drivers: offered } = await fetchOrderDrivers(supabase, ctx.organizationId);
           return offered.sort((a, b) => (a.fullName ?? a.email).localeCompare(b.fullName ?? b.email));
         })()
