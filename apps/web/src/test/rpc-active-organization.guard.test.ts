@@ -981,6 +981,11 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     'Platform console (platform administrators, fresh step-up): releases the pause of one key of the organization the press names (p_org); the function refuses a key of any other organization.',
   ],
+  // Re-pinned by web/platform-account-recovery
+  'server/services/platform/account-recovery.ts::passkey_remove_all': [
+    'not_org_data',
+    "Platform console: removes the passkeys of one account (reason support); an account's own records, not an organization's.",
+  ],
   'server/services/platform/session-tools.ts::admin_revoke_session': [
     'not_org_data',
     "The platform console ends one session of one account, found again in that account's own list; an account's session, not an organization's row.",
@@ -1611,6 +1616,10 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
   'server/services/order-requests.ts#syncOrderScheduleEvent::schedule_events.update': [
     'callers_pin',
     "Service-role close of an order's schedule entry, by the order's id and the organization its caller passes; every caller is pinned.",
+  ],
+  'server/services/platform/account-recovery.ts#clearRecoveryCodes::mfa_recovery_codes.delete': [
+    'not_org_data',
+    "Platform console: the recovery codes of one account; not an organization's row.",
   ],
   'server/services/platform/account-status.ts#disableUserAccount::user_profiles.update': [
     'not_org_data',
@@ -3617,7 +3626,7 @@ describe('every table write in apps/web/src stays in the active organization and
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
     expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(4);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(67);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(68);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.

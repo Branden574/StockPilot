@@ -1309,6 +1309,97 @@ export function renderPasskeyRemovedEmail(params: PasskeyRemovedEmailParams): Re
   return { id: def.id, subject, preheader, html, text, from: def.from };
 }
 
+// ── platform-access-recovered ───────────────────────────────────────
+
+export interface PlatformAccessRecoveredEmailParams {
+  /** Recipient: the account's current sign-in address. */
+  email: string;
+  /** Preformatted time, e.g. "Nov 21, 2026, 9:41 AM UTC". */
+  clearedAt: string;
+  /** Every session of the account was ended. False: the email says so. */
+  signedOutEverywhere: boolean;
+  firstName?: string | null;
+  appUrl?: string;
+}
+
+/**
+ * A platform administrator cleared the account's authenticators. Plain words:
+ * what was done, that the person signs in with their password and sets up
+ * their authenticator again, and who to contact when they did not ask. It
+ * names no administrator and carries no link that signs in.
+ */
+export function renderPlatformAccessRecoveredEmail(
+  params: PlatformAccessRecoveredEmailParams,
+): RenderedEsEmail {
+  const def = esEmailById('platform-access-recovered');
+  const appUrl = params.appUrl ?? DEFAULT_APP_URL;
+  const urls = marketingUrls(appUrl);
+  const signInUrl = `${appUrl.replace(/\/$/, '')}/signin`;
+  const email = escapeHtml(params.email);
+  const clearedAt = escapeHtml(params.clearedAt);
+
+  const devices = params.signedOutEverywhere
+    ? 'You were signed out everywhere.'
+    : 'We could not sign out all of your devices.';
+  const next = 'Sign in with your password and set up your authenticator again.';
+  const subject = def.subject({});
+  const preheader = def.preheader({});
+
+  const styles = { darkPills: ['sec' as const], mobileExtras: MOBILE_GRID_RULES };
+  const html = emailShell({
+    title: escapeHtml(subject),
+    preheader,
+    preheaderPad: 6,
+    styles,
+    rows: [
+      brandStrip({ tag: def.tag }),
+      section(
+        '36px 36px 24px',
+        [
+          statusPill({ variant: 'sec', label: 'Security &middot; Authenticators cleared' }),
+          headline({ lead: 'Your authenticators were cleared.', turn: 'Set up a new one.' }),
+          bodyText(
+            `${greeting(params.firstName)}— a StockPilot administrator cleared the authenticators on your account on ${clearedAt}. ${devices} ${next}`,
+          ),
+        ].join('\n      '),
+      ),
+      section(
+        '0 36px 20px',
+        banner({
+          tone: 'err',
+          titleHtml: 'Did you not ask for this?',
+          bodyHtml: `If you did not ask for this, <a class="ink2" href="${escapeAttr(urls.support)}" style="color:${L.ink2}">contact support</a>.`,
+        }),
+      ),
+      section(
+        '0 36px 30px',
+        [
+          ctaRow({ primary: { label: def.cta, href: escapeHtml(signInUrl) } }),
+          linkFallback(escapeHtml(signInUrl), { marginTop: 12 }),
+        ].join('\n      '),
+      ),
+      footer({
+        kind: 'ess',
+        reasonHtml: `Sent to <span class="ink2" style="color:${L.ink2};text-decoration:underline">${email}</span> because an administrator cleared the authenticators on this StockPilot account — a core account-safety notice.`,
+        urls,
+      }),
+    ].join('\n    '),
+  });
+  assertEmailWeight(html);
+
+  const text = [
+    'A StockPilot administrator cleared the authenticators on your account.',
+    '',
+    `${greetingText(params.firstName)}— a StockPilot administrator cleared the authenticators on your account on ${params.clearedAt}. ${devices} ${next}`,
+    '',
+    `Sign in: ${signInUrl}`,
+    '',
+    `If you did not ask for this, contact support: ${urls.support}`,
+  ].join('\n');
+
+  return { id: def.id, subject, preheader, html, text, from: def.from };
+}
+
 // ── passkey-sign-in-ended ───────────────────────────────────────────
 
 export interface PasskeySignInEndedEmailParams {

@@ -516,6 +516,9 @@ export type AuditEvent =
   | 'mfa.recovery.generated'
   | 'mfa.recovery.consumed'
   | 'mfa.recovery.failed'
+  // A platform administrator cleared the account's authenticators because the
+  // person could no longer pass the code step (platform console).
+  | 'mfa.recovery.platform_cleared'
   // Passkeys (server/security/passkeys.ts, plan 2.8), in the default
   // organization: added (metadata passkey_id, backed_up, transports, fmt,
   // session_id), removed (passkey_id, reason), used (passkey_id, purpose,
