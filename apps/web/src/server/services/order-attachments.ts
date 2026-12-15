@@ -20,6 +20,7 @@ import {
   withContext,
   type ServiceContext,
 } from './context';
+import { withPhotoAddressReadSlot } from './lib/photo-address-read-gate';
 import { withStorageSignSlot } from './lib/storage-sign-limiter';
 import { verifyStoredDocumentOrDelete } from './upload-verification';
 
@@ -108,7 +109,8 @@ const signAttachmentThumb = unstable_cache(
 
 async function cachedFullUrl(storagePath: string): Promise<string | null> {
   try {
-    return await signAttachmentFull(storagePath);
+    // Reads of this kind run at most 64 at a time in one server process, shared with photo addresses (lib/photo-address-read-gate.ts).
+    return await withPhotoAddressReadSlot(() => signAttachmentFull(storagePath));
   } catch (err) {
     console.warn(
       `[order-attachments] sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
@@ -119,7 +121,8 @@ async function cachedFullUrl(storagePath: string): Promise<string | null> {
 
 async function cachedThumbUrl(storagePath: string, width: number): Promise<string | null> {
   try {
-    return await signAttachmentThumb(storagePath, width);
+    // Reads of this kind run at most 64 at a time in one server process, shared with photo addresses (lib/photo-address-read-gate.ts).
+    return await withPhotoAddressReadSlot(() => signAttachmentThumb(storagePath, width));
   } catch (err) {
     console.warn(
       `[order-attachments] thumb sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
