@@ -186,4 +186,77 @@ describe('createBurstReader', () => {
     reader.request();
     expect(read).toHaveBeenCalledTimes(2);
   });
+
+  describe('while the screen is not the focused one (A4)', () => {
+    it('events read nothing; one read when the screen is focused again', async () => {
+      const { read, reader } = setup();
+      reader.setActive(false);
+      for (let i = 0; i < 50; i++) reader.request();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(read).not.toHaveBeenCalled();
+      reader.setActive(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaving during a burst stops the reads that were owed: the trailing timer is dropped, the change is remembered', async () => {
+      const { read, reader } = setup();
+      reader.request();
+      reader.request();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+      reader.setActive(false);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(read).toHaveBeenCalledTimes(1);
+      reader.setActive(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaving while a read is out: nothing starts after it ends, and an event during it is read on return', async () => {
+      const { read, reader } = setup(800);
+      reader.request();
+      reader.request();
+      reader.setActive(false);
+      reader.request();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(read).toHaveBeenCalledTimes(1);
+      reader.setActive(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it('returning with nothing changed reads nothing', async () => {
+      const { read, reader } = setup();
+      reader.request();
+      await vi.advanceTimersByTimeAsync(1000);
+      reader.setActive(false);
+      reader.setActive(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('returning inside the window of the last read waits out the window, once', async () => {
+      const { read, reader } = setup();
+      reader.request();
+      await vi.advanceTimersByTimeAsync(100);
+      reader.setActive(false);
+      reader.request();
+      reader.setActive(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it('a pull reads at once even while not focused', async () => {
+      const { read, reader } = setup();
+      reader.setActive(false);
+      await reader.now();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+  });
 });

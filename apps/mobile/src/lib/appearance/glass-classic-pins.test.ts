@@ -1094,7 +1094,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 9d359357...439c.
   'app/(drawer)/notifications.tsx':
-    '01da7745528cf766636e5ba61478e2a1c96a636767e8cb4f235b8a39155af9f5',
+    'b694df8a171e32a690589b5baa54d67eba29a1f824e9751bca73cc2ddb2ce7d0',
   // Re-pinned for B124 (Classic is meant to change: its five web links are built by webLink from
   // the configured host; a production build opens the same addresses). Before B124 the projection
   // was ff6897c5...9d57, the pin it had.

@@ -31,4 +31,17 @@ describe('notifications.tsx realtime reads', () => {
     expect(at).toBeGreaterThan(-1);
     expect(screen.slice(at, at + 300)).toMatch(/\.now\(\)/);
   });
+
+  it('reads only while the screen is the focused one: the focus signal feeds the reader', () => {
+    expect(screen).toMatch(/useIsFocused/);
+    expect(screen).toMatch(/burst\.setActive\(/);
+    expect(screen).toMatch(/\.setActive\(focused\)/);
+  });
+
+  it('the unread badge does not depend on this screen: Home counts it itself and again on its own focus', () => {
+    const home = readFileSync(path.resolve(__dirname, '../../app/(drawer)/(tabs)/index.tsx'), 'utf8');
+    expect(home).toMatch(/\.from\('notifications'\)\s*\.select\('id', \{ count: 'exact', head: true \}\)/);
+    expect(home).toMatch(/useFocusEffect\(\s*React\.useCallback\(\(\) => \{\s*void refreshUnread\(\);/);
+    expect(screen).not.toMatch(/setUnread/);
+  });
 });

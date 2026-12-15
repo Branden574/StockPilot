@@ -10,7 +10,8 @@
  *
  * A burst of 100 events therefore costs 2 reads. cancel() (unmount) drops the
  * owed read; a read already out is left to end, and nothing starts after it.
- * now() is for the person's own pull: it reads at once, joining a read that is
+ * While the screen is not the focused one (setActive(false)) nothing is
+ * read for events; one read runs on return if anything changed. now() is for the person's own pull: it reads at once, joining a read that is
  * already out instead of starting a second.
  */
 export const BURST_READ_WINDOW_MS = 500;
@@ -20,6 +21,13 @@ export interface BurstReader {
   request(): void;
   /** Read at once (pull to refresh); resolves when that read has ended. */
   now(): Promise<void>;
+  /**
+   * Whether the screen is the focused one. While it is not, events read
+   * nothing: the change is remembered, and ONE read runs when it is focused
+   * again (the web bell's rule for a hidden tab). A read already out ends;
+   * nothing starts after it. Starts focused.
+   */
+  setActive(active: boolean): void;
   /** Drop the owed read and start nothing more. */
   cancel(): void;
 }
@@ -33,6 +41,7 @@ export function createBurstReader(
   let inFlight: Promise<void> | null = null;
   let owed = false;
   let cancelled = false;
+  let active = true;
 
   function clearTimer() {
     if (timer !== null) {
@@ -59,7 +68,7 @@ export function createBurstReader(
   }
 
   function tryStart() {
-    if (cancelled || !owed || inFlight || timer !== null) return;
+    if (cancelled || !active || !owed || inFlight || timer !== null) return;
     const since = Date.now() - lastStartAt;
     if (since >= windowMs) {
       start();
@@ -82,6 +91,12 @@ export function createBurstReader(
       if (inFlight) return inFlight;
       clearTimer();
       return start();
+    },
+    setActive(next) {
+      if (cancelled || next === active) return;
+      active = next;
+      if (active) tryStart();
+      else clearTimer();
     },
     cancel() {
       cancelled = true;
