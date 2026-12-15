@@ -14,6 +14,7 @@ import { uploadObjectsStillNamed } from '@/server/services/upload-still-named';
 
 import { audit } from './audit';
 import { assertModuleEnabled, assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { withPhotoAddressReadSlot } from './lib/photo-address-read-gate';
 import { withStorageSignSlot } from './lib/storage-sign-limiter';
 
 export interface ProcedureVideoRow {
@@ -89,7 +90,8 @@ async function cachedVideoUrl(
   onFailure?: (err: unknown) => void,
 ): Promise<string | null> {
   try {
-    return await signProcedureVideoPath(storagePath);
+    // Reads of this kind run at most 64 at a time in one server process, shared with photo addresses (lib/photo-address-read-gate.ts).
+    return await withPhotoAddressReadSlot(() => signProcedureVideoPath(storagePath));
   } catch (err) {
     console.warn(
       `[procedure-videos] sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
