@@ -309,7 +309,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-15T02:30:00Z, directly below this one, above the pending invitations release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-item-pickers (2026-12-15; was: '2026-12-15T02:30:00Z'): the web release of the five item pickers searching the server is
     // published at 2026-12-15T06:08:00Z, directly below this one, above the Authenticator set-up list release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T06:08:00Z',
+    // Moved again by docs/whats-new-export-photos-counts-tabs (2026-12-15; was: '2026-12-15T06:08:00Z'): the web release of larger exports, photo changes in Place an Order, true Accounts counts and background tabs is
+    // published at 2026-12-15T08:30:00Z (a STAND-IN minute until the reviewer sends the real one), directly below this one, above the item boxes release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T08:30:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -393,6 +395,86 @@ export const RELEASES: Release[] = [
           "Before, the app always followed your phone's light or dark setting, with no way to choose.",
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T08:30:00Z (STAND-IN: the reviewer sends the real minute, the first whole minute at or after the last of the four went live: <LIVE-MINUTE>); the Liquid Glass placeholder above takes the same minute: four web changes, pull requests #1204 (<MERGE-1204>, merged as 378dbee53), #1205 (<MERGE-1205>), #1206 (<MERGE-1206>) and #1208 or its number (<MERGE-TABS>), no database change and no phone change.
+  // Where each sentence comes from:
+  // - the CSV limit of 100,000 rows: EXPORT_CSV_ROW_LIMIT in lib/exports/export-limits.ts; the file that reaches it ends with one line that says it stopped there (lib/exports/csv-stream.ts), and the export window says so before the download (exportLimitNote in lib/exports/export-limits.ts, shown by components/inventory/export-builder/export-builder-dialog.tsx).
+  // - the list's order up to 10,000 rows: EXPORT_SORTED_ROW_LIMIT in lib/exports/export-limits.ts (inventory-export.ts plans the order and reads the rows by id); past it the window says "Past 10,000 rows the file is not in the list's order." (exportOrderNote). A selection is written in the sort the list showed (app/api/inventory/export/route.tsx, the selected scope) and holds at most 10,000 items: ids max(10_000) in lib/exports/export-request.ts (inventoryExportRequestSchema).
+  // - Excel and PDF hold the first 1,000 rows: EXPORT_FILE_ROW_LIMIT in lib/exports/export-limits.ts; exportLimitNote is shown under the format cards (export-builder-dialog.tsx) and exportFileLimitNote is the line inside the file.
+  // - Cancel, the X, Escape and a click outside stop a running download: the onOpenChange handler of the Dialog and the Cancel button in export-builder-dialog.tsx (abortRef.current?.abort()); the request is stopped through the signal passed to downloadInventoryExport (lib/download-export.ts).
+  // - the progress line: stageLabel in export-builder-dialog.tsx ("Preparing N items..." with formatCount of exportFileRows, which is the rows the file holds, lib/exports/export-limits.ts).
+  // - "Before, every export stopped at 1,000 rows": the API's page size, max_rows = 1000 in supabase/config.toml (EXPORT_PAGE_SIZE says so in lib/exports/export-limits.ts), under the old export routes' own ROW_CAP of 10,000 and their note "truncated at 10000 rows" (apps/web/src/app/api/inventory/export.csv/route.ts and export/route.tsx before #1204; DK/f11/exports/DEEP-DIVE.md section 1).
+  // - exports audience: items:export, the permission the export route checks (app/api/inventory/export/route.tsx can(ctx, 'items:export')) and the one the pages pass to show the Export button (components/inventory/bulk-actions.tsx, inventory-table.tsx).
+  // - photos: the two Place an Order photo maps are cached for four hours (revalidate: 4 * 60 * 60 in server/loaders/orders-new-catalog.ts, the web map, and server/loaders/orders-phone-catalog.ts, the phone map). After #1205 each photo write (add, replace, remove: app/api/v1/items/[id]/images/route.ts, server/actions/item-images.ts, and duplicate-item.ts) expires that organization's two maps now (server/services/lib/orders-photo-map-expiry.ts expireOrdersPhotoMaps, tag from orders-photo-map-tag.ts), so the next read builds them again. Entries built before the deploy age out within four hours as before (the pull request body, Scope).
+  // - photos, what is NOT said: nothing about a broken image. The pull request states it is not proven whether a removed or replaced photo showed as a broken image or as the old picture, so the entry says only that Place an Order kept using what it held from before the change.
+  // - photos audience: orders:request and the Orders module, the gate of Orders > New (app/(dashboard)/dashboard/orders/new/page.tsx), and the same pair the phone storefront entries use.
+  // - Accounts: "Catalog (N)" uses customer.catalog_count and "N priced items" uses list.item_count (components/customers/customers-panel.tsx; the counts are the database's own, server/services/customers.ts); the rows drawn stay capped at DETAIL_ROWS_PER_PARENT = 1000 (server/services/customers.ts), and the sentence is entriesCutCopy in lib/list-limit-copy.ts: "Showing the first 1,000 of N entries." Before, the number was the length of the rows drawn, so it stopped at 1,000. Nothing about who can see or change the lists changed (customers.ts diff, the draft DK/f11/custtotals/whats-new.md).
+  // - Accounts audience: customers:manage and the b2b_portal module, the page's own gate (app/(dashboard)/dashboard/customers/page.tsx), as the other Accounts entries have it.
+  // - tabs: components/realtime/permissions-realtime.tsx: a hidden tab only remembers the change (dirtyWhileHiddenRef) and refreshes once, with one notice, when it is visible again (the visibilitychange handler); a visible tab waits PERMISSION_REFRESH_DELAY_MIN_MS (300) plus a random part of PERMISSION_REFRESH_DELAY_SPREAD_MS (1_700) before the refresh, so about two seconds at most; the notice titles are "Your access was updated", "Access granted" and "Access updated" (permissionChangeMessage). A change that follows another within 800 ms of a refresh waits the existing 800 ms debounce as well, so a burst can run a little past two seconds. The notification bell's matching change (components/dashboard/notification-bell.tsx) is not announced: a person cannot see it.
+  // - audience of the release and of the tabs entry: none, every member is told about the tabs. The other three entries carry their own audiences because each names a different permission and module, so a reader sees exactly the entries whose screens they can open; the release is hidden from nobody.
+  {
+    id: 'exports-photos-accounts-counts-and-background-tabs-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Exports hold up to 100,000 rows, photo changes show in Place an Order, and Accounts counts are true',
+    summary:
+      'A CSV export of items or books now holds up to 100,000 rows, and Excel and PDF say they hold the first 1,000. An item photo you change shows in Place an Order the next time you open it. Accounts shows the true count of catalog entries and priced items. A browser tab in the background waits until you come back to it before it shows an access change.',
+    publishedAt: '2026-12-15T08:30:00Z',
+    entries: [
+      {
+        id: 'csv-export-holds-100000-rows-and-says-what-each-file-holds',
+        category: 'improved',
+        area: 'Items and Books',
+        title: 'A CSV export holds up to 100,000 rows, and the export window says what each file holds',
+        whatChanged:
+          'A CSV export of items or books now holds up to 100,000 rows, and a CSV of up to 10,000 rows, or a selection of up to 10,000 items, follows the order of the list you were looking at. Excel and PDF files hold the first 1,000 rows, and the export window says so under the file formats when a view or selection has more. Cancel, the X, Escape or a click outside the window now stop a download that is running, and the progress line names the rows, for example "Preparing 1,000 items…". Before, every export stopped at 1,000 rows.',
+        whyItMatters:
+          'A larger export left rows out, and the note that came with the file named a limit of 10,000.',
+        howItAffectsYou:
+          'To export more than 1,000 items, choose CSV. Past 10,000 rows the CSV is not in the list\'s order, and past 100,000 rows it ends with one line that says where it stopped; the export window tells you both before you download.',
+        whatToDo: 'No action needed. Choose CSV to export a large list in full.',
+        audience: { anyPermission: ['items:export'] },
+      },
+      {
+        id: 'item-photo-changes-show-in-place-an-order-on-the-next-visit',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'A changed item photo shows in Place an Order on the next visit',
+        whatChanged:
+          'A photo added to an item, replaced or removed now shows in Place an Order the next time you open it, on the web and in the phone app. Before, a change could take up to four hours to show there.',
+        whyItMatters:
+          'Place an Order kept using the photos it held from before your change for up to four hours.',
+        howItAffectsYou:
+          'Open Place an Order after you change an item photo and it shows the change. A photo changed before this update can still take up to four hours to show.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['orders:request'], modules: ['orders'] },
+      },
+      {
+        id: 'accounts-counts-show-the-true-totals',
+        category: 'fixed',
+        area: 'Customers',
+        title: 'Accounts shows the true count of catalog entries and priced items',
+        whatChanged:
+          'On Accounts, "Catalog (N)" for an account and "N priced items" for a price list now show the true number of entries. A list of more than 1,000 entries still shows its first 1,000 and says so, for example "Showing the first 1,000 of 1,250 entries."',
+        whyItMatters:
+          'Before, the number counted only the entries the page listed, so it stopped at 1,000.',
+        howItAffectsYou:
+          'The number next to Catalog and next to a price list is the real total. Who can see or change these lists has not changed.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      },
+      {
+        id: 'background-tabs-wait-to-show-access-changes',
+        category: 'improved',
+        area: 'Web app',
+        title: 'A tab in the background waits for you before it shows an access change',
+        whatChanged:
+          'A browser tab in the background no longer shows the notice that your access changed, or refreshes, while it is hidden; it does both when you come back to it. A tab you are looking at still follows a permission change within about two seconds.',
+        whyItMatters: 'An access change is shown when you can see it.',
+        howItAffectsYou: 'Switch back to the tab and it refreshes once and shows the notice.',
         whatToDo: 'No action needed.',
       },
     ],
