@@ -596,6 +596,10 @@ const REGISTRY: Record<string, Entry> = {
     'takes_org',
     'Passes the active organization.',
   ],
+// Re-pinned by fix/attachment-rows-are-written-by-the-server: the row is written with the service-role client after the caller is asked again, so these two calls are classified.
+  'server/services/attachment-row-writer.ts::has_permission': RO(
+    "The caller's own permission answer, asked right before an attachment row is written.",
+  ),
   'server/services/bins.ts::set_default_bin': ['takes_org', 'Passes the active organization.'],
   'server/services/book-order-totals.ts::book_order_totals': RO(),
   'server/services/book-order-totals.ts::book_order_totals_options': RO(),
@@ -738,6 +742,9 @@ const REGISTRY: Record<string, Entry> = {
     'takes_org',
     'Passes the active organization.',
   ],
+  'server/services/order-attachments.ts::user_can_access_warehouse': RO(
+    "The caller's own warehouse write answer, asked right before an attachment row is written.",
+  ),
   'server/services/order-catalog-visibility.ts::set_order_catalog_visibility': [
     'takes_org',
     'Passes the active organization.',

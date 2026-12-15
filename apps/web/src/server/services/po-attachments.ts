@@ -2,8 +2,10 @@ import 'server-only';
 
 import { reportError } from '@/lib/error-reporter';
 import { isValidStoragePath, poAttachmentPathShape } from '@/lib/storage-path';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 
+import { assertCallerStillHolds } from './attachment-row-writer';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
 import { verifyStoredDocumentOrDelete } from './upload-verification';
 
@@ -108,6 +110,30 @@ export class PoAttachmentsService {
     return new Uint8Array(await data.arrayBuffer());
   }
 
+  /**
+   * The row is written by the server, with the service-role client, after the
+   * server's own checks (the database's insert rule, "po_attachments manage
+   * insert" 0211 as 0491 restated it, plus the session rule aal2_gate 0599, no
+   * longer runs for it). Each term of the rule and the line that asks it:
+   *
+   *   1. the member holds purchase_orders:manage (the rule's manager-or-
+   *      permission term): assertPermission below, and again of the database
+   *      right before the write (assertCallerStillHolds), which is where the
+   *      account being accepted, not disabled and not on an ended act-as seat
+   *      is asked fresh;
+   *   2. the purchase order is the organization's, and one the caller may read
+   *      (the rule's subquery ran under the caller's own read rule):
+   *      readPurchaseOrder, before the file is verified and again right before
+   *      the write;
+   *   3. the session meets the authenticator requirement (aal2_gate):
+   *      assertPermission gives that answer first (mfaGateError);
+   *   4. the path is exactly {organization}/{purchase order}/{file} (the
+   *      storage_path_safe check of the table still runs besides);
+   *   5. the stored file exists and is what it says (verifyStoredDocumentOrDelete);
+   *   6. the row's uploader is the caller, written from the context below and
+   *      never from the input; every other column is the input's or the
+   *      table's own default (id, created_at); the table has no trigger.
+   */
   async add(input: {
     purchaseOrderId: string;
     storagePath: string;
@@ -121,15 +147,8 @@ export class PoAttachmentsService {
     assertPermission(this.ctx, 'purchase_orders:read');
 
     // Org-verify the PO before attaching — the attachment row's org must own the
-    // PO (defense-in-depth alongside the RLS purchase_order_in_org guard).
-    const { data: po, error: poErr } = await this.ctx.supabase
-      .from('purchase_orders')
-      .select('id')
-      .eq('id', input.purchaseOrderId)
-      .eq('organization_id', this.ctx.organizationId)
-      .maybeSingle();
-    if (poErr) throw new ServiceError('internal_error', poErr.message);
-    if (!po) throw new ServiceError('not_found', 'Purchase order not found.');
+    // PO (the rule's purchase order term, asked here for the service role).
+    await this.readPurchaseOrder(input.purchaseOrderId);
 
     // HI-8: the storage path must match EXACTLY what the uploaders mint —
     // `{org}/{purchaseOrderId}/{file}` (mirrors OrderAttachmentsService.add).
@@ -167,7 +186,13 @@ export class PoAttachmentsService {
     // an object we did not verify.
     const sniffed = await verifyStoredDocumentOrDelete(this.ctx, BUCKET, input.storagePath);
 
-    const { data, error } = await this.ctx.supabase
+    // The file took a moment to check: the caller and the purchase order are
+    // asked again, as the caller, right before the write (terms 1 and 2).
+    await assertCallerStillHolds(this.ctx, 'purchase_orders:manage');
+    await this.readPurchaseOrder(input.purchaseOrderId);
+
+    // The service-role client: this table's rows are written only here.
+    const { data, error } = await createAdminClient()
       .from('po_attachments')
       .insert({
         organization_id: this.ctx.organizationId,
@@ -185,6 +210,18 @@ export class PoAttachmentsService {
       .single();
     if (error) throw new ServiceError('internal_error', error.message);
     return { id: (data as { id: string }).id };
+  }
+
+  /** The purchase order, read as the caller in their organization; not found when they may not read it. */
+  private async readPurchaseOrder(purchaseOrderId: string): Promise<void> {
+    const { data: po, error: poErr } = await this.ctx.supabase
+      .from('purchase_orders')
+      .select('id')
+      .eq('id', purchaseOrderId)
+      .eq('organization_id', this.ctx.organizationId)
+      .maybeSingle();
+    if (poErr) throw new ServiceError('internal_error', poErr.message);
+    if (!po) throw new ServiceError('not_found', 'Purchase order not found.');
   }
 
   async delete(attachmentId: string, purchaseOrderId: string): Promise<void> {

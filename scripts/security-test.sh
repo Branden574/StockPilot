@@ -2388,6 +2388,20 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0625_migration_lock_footprint.sh.
   supabase/tests/0625_two_upload_rules_ask_the_feature_permission.test.sql
 
+  # The rows of po_attachments and order_request_attachments are written by the
+  # service-role client (no trigger of their own, the service role may insert,
+  # defaults, the checks still run, and the two functions the service asks
+  # again right before the write answer for the caller).
+  supabase/tests/attachment_rows_written_by_the_server.test.sql
+
+  # The limiter's counting step (0627): every request is answered and counted,
+  # including requests that are the first of their key and arrive together; the
+  # cap and the window hold; the grants are as before (service_role only). The
+  # file replays the preflight and post-check from the recorded statements and
+  # kills its mutation controls. The real-session check is
+  # scripts/db-concurrency/0627_rate_limit_first_requests_race.sh.
+  supabase/tests/0627_rate_limit_counts_concurrent_first_requests.test.sql
+
   # The list of members with no verified authenticator (0628):
   # members_without_authenticator(organization) answers an admin who holds
   # members:invite, past the security events check, with the accepted, enabled,
@@ -4346,6 +4360,14 @@ WEB_TESTS=(
   # changed or removed.
   src/server/services/order-attachments.write-rules.test.ts
   src/server/services/schedule.write-refusals.test.ts
+
+  # A row of po_attachments or order_request_attachments is written only by the
+  # server, with the service-role client, after its own checks of the caller
+  # (every term of the database's insert rule and of the authenticator rule,
+  # asked again of the database right before the write) and of the stored file.
+  # Both files carry the "Security invariant" marker.
+  src/server/services/po-attachments.row-writer.test.ts
+  src/server/services/order-attachments.row-writer.test.ts
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

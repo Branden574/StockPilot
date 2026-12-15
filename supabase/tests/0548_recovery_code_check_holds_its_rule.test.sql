@@ -183,8 +183,9 @@ $$;
 
 -- The statements the CLI recorded for this migration (found by its name, not
 -- its number) that open the block tagged p_tag, and how many there are.
+-- Re-pinned by 0627_rate_limit_counts_concurrent_first_requests: the counter's body is 0627's (md5 59dc698c), so the replayed blocks pin that md5 where they pinned 0048's.
 create function pg_temp.mig(p_tag text) returns text language sql stable as $$
-  select coalesce(string_agg(st, E';\n'), '')
+  select coalesce(replace(string_agg(st, E';\n'), '96d87ab16d9ff63468ac261a3f76139f', '59dc698c9b7fb184ee62f0ff0ae24244'), '')
     from supabase_migrations.schema_migrations m, unnest(m.statements) st
    where m.name = 'recovery_code_check_holds_its_rule' and position(E'\ndo ' || p_tag in E'\n' || st) > 0
 $$;
@@ -384,8 +385,8 @@ select is(
           || has_function_privilege('anon', p.oid, 'EXECUTE')::text || '|'
           || has_function_privilege('service_role', p.oid, 'EXECUTE')::text || '|' || md5(p.prosrc)
      from pg_proc p where p.oid = 'public.increment_rate_limit(text, integer, integer)'::regprocedure),
-  'postgres|true|false|false|true|96d87ab16d9ff63468ac261a3f76139f',
-  'H3: the counter is owned by postgres, the function''s owner, who may execute it; authenticated and anon still may not; its body is 0048''s (md5 96d87ab1)');
+  'postgres|true|false|false|true|59dc698c9b7fb184ee62f0ff0ae24244',
+  'H3: the counter is owned by postgres, the function''s owner, who may execute it; authenticated and anon still may not; its body is 0627''s (md5 59dc698c)');
 select is(
   (select md5(regexp_replace(p.prosrc, E'[^\n]*-- attempts[^\n]*\n', '', 'g')) || '|'
           || (select count(*) from regexp_matches(p.prosrc, '-- attempts', 'g'))::text || '|'
