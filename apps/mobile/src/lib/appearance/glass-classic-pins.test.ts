@@ -28,7 +28,7 @@ const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 
 /** File (from apps/mobile) -> classic-projection SHA-256 of that file at b64bd37cc. */
 export const CLASSIC_PINS: Readonly<Record<string, string>> = {
-  // Re-pinned by phone/sitting-1215: notifications.tsx (one read per burst of changes) changes Classic code; no look changes.
+  // Re-pinned by phone/sitting-1215: po-import/[id].tsx (every line of a long import is shown or said not to be, F9) and notifications.tsx (one read per burst of changes) change Classic code; no look changes.
   // Re-pinned for S75 (Classic is meant to change: the Bundles card shows only for a member the
   // side menu offers Bundles to). Before S75 the projection was c7144f5a...0f51, the pin it had.
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
@@ -807,7 +807,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Before B57 the projection was bef95c29...9d7, the pin it had.
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 68c8b229...f562.
-  'app/po-import/[id].tsx': 'c634199056c4902d7577147413819816e63a089e25d4e9609df1afc89df0f72e',
+  'app/po-import/[id].tsx': '6b486781a9c3cc9cec29fe96927ce08171c58c7333bdd123e75ed8a9cd8aabbb',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.
