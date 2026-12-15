@@ -315,7 +315,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-15T09:49:00Z (the first whole minute at or after the last of the three went live), directly below this one, above the exports, photos, Accounts counts and tabs release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-photos-and-import-lines (2026-12-15; was: '2026-12-15T09:49:00Z'): the phone release of Place an Order photos and the import review lines is
     // published at 2026-12-15T10:15:00Z, directly below this one, above the long lists release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T10:15:00Z',
+    // Moved again by docs/whats-new-purchase-order-lines-and-import-re-parse (2026-12-15; was: '2026-12-15T10:15:00Z'): the purchase order lines and import re-parse release is
+    // published at the minute below, directly below this one, above the phone photos release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T11:30:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -400,6 +402,102 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T11:30:00Z: A STAND-IN minute. Two of the changes (the import re-parse, pull request #1219, and the phone count lines, #1218) are not live yet; scripts/set_minute.sh sets the first whole minute at or after the last of the three goes live, here, in the Liquid Glass placeholder above and in every test that pins it. The third, #1216 (the order page, PDF, recurring seed and the scan notice), is live on main (8ac78f205a).
+  // Where each sentence comes from (web, at main 8ac78f205a plus origin/fix/import-parse-claims-only-an-open-import f9082c1847 and origin/fix/phone-sync-carries-every-count-line 63b990eb66; DK/f11/polines, importparse and cclines WHATS-NEW-FACTS.md):
+  // - an order carries every line: apps/web/src/server/services/purchase-orders.ts get() reads lines with readAllLines (keyset on the line id, 1,000 a page; a failed read throws, never a short list), used by the order page, the edit page (the draft is saved back from what it loaded) and the PDF (purchase-order-pdf.tsx takes the loaded order); the PDF reads every charge with fetchAllRowsKeyset and a failed read fails the PDF; recurring-pos.ts seeds the template from every line (the Make recurring button is the label in the order page).
+  // - the audience of that entry: purchase_orders:read and the purchase_orders module, as the other purchase order entries have it.
+  // - the scan notice: src/lib/po-imports/scan-dropped.ts droppedScanLinesSentence (quoted word for word), shown on the review page of a scan with droppedLineCount above 0 (po-import-detail.tsx); MAX_SCAN_LINES = 500 (po-scan/limits.ts); a scan made before has no count, so no notice. The phone does not show it: nothing in apps/mobile reads droppedLineCount.
+  // - a re-parse starts only from an open import: po-imports.ts (branch f9082c1847) the claim `.not('status', 'in', '(approved,canceled)')` before anything is read or deleted; a claim that matched no row throws IMPORT_CHANGED_COPY (quoted word for word). The closing write also names status 'parsing' and throws the same sentence. The import keeps its status and purchase order. The sentence about its lines is NOT written: when the closing write finds the import changed, the lines were already rebuilt.
+  // - a re-parse whose result cannot be saved: the closing write error puts the import to 'failed' with PARSE_NOT_SAVED_COPY (quoted word for word; the page shows header.parse_error, po-import-detail.tsx line 522); if that write also fails the import stays 'parsing' and the cause is reported server-side; Re-parse is offered on the web (the facts file and the comment at the put-back write). The facts file's sentence that a re-parse that could not even start answers with the standard try-again error is NOT written: the claim error is thrown as an internal_error carrying the database message, and what the person sees was not traced.
+  // - skip then unskip: po-import-detail.tsx (branch) names itemId in an override only when the person changed it (line 443-444); the server keeps the line's item when itemId is absent (po-imports.ts approve: item_id: o.itemId !== undefined ? o.itemId : l.item_id) and refuses an inventory line with no item with "Line N has no mapped item." The checkbox label is "Skip line N". The phone's override builder does not have the fault (facts file), so the entry says the web.
+  // - the phone count lines: apps/web/src/app/api/v1/mobile/snapshot/cc-lines.ts and line-reread.ts (branch 63b990eb66): a count whose embedded list is full is counted and read page by page when within MAX_REREAD_LINES_PER_PARENT = 5,000 and the 10,000 left of MAX_REREAD_LINES_PER_SNAPSHOT (spent on the open orders first, then the counts); beyond them the count keeps its first 1,000 lines and the snapshot marks it linesCut, which the phone does not yet say. The facts file's plain sentence ("arrive on the phone whole") is too strong and is not used.
+  // - the phone's copy of an open ORDER (also in #1216 and now in the same limits) is NOT announced: the facts say the phone's own receive screen still lists at most 1,000 lines, so a sentence that the phone has every line of an order would promise more than the phone shows.
+  // - no production figure anywhere; the facts file's remark about the largest real document is not used.
+  // - audience of the release: none; each entry carries its own.
+  {
+    id: 'purchase-order-lines-and-import-re-parse-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Purchase orders show every line, a re-parse starts only from an open import, and phone counts keep more lines',
+    summary:
+      'A purchase order shows, prints, edits and repeats every line it has; a scan says when it kept only part of a document; a re-parse starts only from an import that is still open and says so when the result cannot be saved; skipping and unskipping a line keeps its item; and an open cycle count of more than 1,000 lines reaches the phone with its lines, within a limit.',
+    publishedAt: '2026-12-15T11:30:00Z',
+    entries: [
+      {
+        id: 'purchase-order-shows-and-keeps-every-line',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'A purchase order shows, prints, edits and repeats every line it has',
+        whatChanged:
+          "A purchase order's page, its edit page, its PDF (the charges as well as the lines) and the starting point of Make recurring now carry every line of the order. Saving a draft keeps every line. If a part of an order cannot be read, the page or the PDF shows an error instead of a shorter order.",
+        whyItMatters: 'This only matters for very long orders; shorter ones look as before.',
+        howItAffectsYou: 'Open, edit, print or repeat a long order and it is whole.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'purchase-order-scan-says-when-it-kept-only-part',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'The import review says when a scan kept only part of a document',
+        whatChanged:
+          'A scan keeps its first 500 lines. When a scan had more, the import review now shows a warning: "Only the first 500 lines of this scan were kept. N more lines were read and left out, so this import is not the whole document. Add the rest another way, for example by scanning the remaining pages as a separate import." N is the number of lines left out.',
+        whyItMatters: 'It only matters for scans of more than 500 lines; a shorter scan shows no warning.',
+        howItAffectsYou:
+          'Scans made before this change show no warning. The phone does not show the warning.',
+        whatToDo: 'If you see the warning, add the lines that were left out another way, as the warning says.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'import-re-parse-starts-only-from-an-open-import',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Re-parse starts only from an import that is still open',
+        whatChanged:
+          'A re-parse now starts only from an import that is still open, that is, one that has not been approved or cancelled. If the import was approved or cancelled at the moment you pressed Re-parse, the re-parse stops and says: "This import just changed (it may have been approved or cancelled). Reload it to see where it stands." The import keeps its status and its purchase order.',
+        whyItMatters: 'It only matters when an approval or a cancel and a re-parse happen at nearly the same moment; otherwise nothing looks different.',
+        howItAffectsYou: 'If you see that sentence, reload the import to see where it stands.',
+        whatToDo: 'Reload the import if you see the sentence.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'import-re-parse-that-could-not-be-saved-says-so',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'A re-parse whose result could not be saved now says so',
+        whatChanged:
+          'When a re-parse reads the file but cannot save what it found, the import is now marked failed and the page says: "The file was read but the result could not be saved. Re-parse the import to try again." Before, the import stayed on "parsing". If marking it failed cannot be saved either, the import stays on "parsing" and Re-parse is still offered on the web.',
+        whyItMatters: 'It only matters when a save fails during a re-parse; otherwise nothing looks different.',
+        howItAffectsYou: 'The page tells you what to do next: Re-parse the import.',
+        whatToDo: 'Re-parse the import if you see the sentence.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'skipping-and-unskipping-an-import-line-keeps-its-item',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Skipping and then unskipping an import line keeps its item',
+        whatChanged:
+          'On the web import review, ticking and then unticking "Skip line N" on a line that already has an item no longer makes the approval say "Line N has no mapped item." Only clearing the item picker takes the item off a line.',
+        whyItMatters: 'Before, the approval could refuse the line until you picked its item again.',
+        howItAffectsYou: 'A line you skip and unskip keeps the item it had.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'phone-open-cycle-counts-of-more-than-1000-lines-arrive-with-their-lines',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'On the phone, a long open cycle count arrives with its lines',
+        whatChanged:
+          'An open cycle count of more than 1,000 lines now reaches the phone with every line, up to 5,000 lines for one count and 10,000 lines in one sync across the open orders and counts the phone is sent. A count with more lines than that still reaches the phone with its first 1,000.',
+        whyItMatters: 'This only matters for very long counts; shorter ones look as before.',
+        howItAffectsYou: 'The phone gets it at its next sync, with no app update.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
       },
     ],
   },
