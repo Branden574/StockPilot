@@ -14,6 +14,8 @@ import { fetchAllRows } from '@/server/services/lib/paginate';
 import { ModulesUnavailableError, moduleSetUnreadable } from '@/lib/modules/module-state';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
+import { withEveryCountLine } from './cc-lines';
+import { newRereadBudget } from './line-reread';
 import { withEveryPoLine } from './po-lines';
 
 /**
@@ -687,14 +689,30 @@ async function snapshotGET(req: NextRequest) {
   const openPOsCut = (posRead ?? []).length > SNAPSHOT_OPEN_PO_LIMIT;
   const posSent = (posRead ?? []).slice(0, SNAPSHOT_OPEN_PO_LIMIT);
   // An order of 1,000 lines or more may have come back cut: read it in full.
-  const poLines = await withEveryPoLine(ctx, posSent as unknown as Array<{ id: string; items?: unknown }>);
+  // The lines read again are limited for the whole answer (line-reread.ts):
+  // the orders are sent first, then the counts, and the budget is spent in
+  // that order.
+  const rereadBudget = newRereadBudget();
+  const poLines = await withEveryPoLine(
+    ctx,
+    posSent as unknown as Array<{ id: string; items?: unknown }>,
+    rereadBudget,
+  );
   if (poLines.error) return dbError(ctx, 'po_lines', poLines.error);
   const pos = poLines.pos as unknown as typeof posSent;
 
   const { data: countsRead, error: ccErr } = unwrap(await countsP);
   if (ccErr) return dbError(ctx, 'cycle_counts', ccErr);
   const openCycleCountsCut = (countsRead ?? []).length > SNAPSHOT_OPEN_COUNT_LIMIT;
-  const counts = (countsRead ?? []).slice(0, SNAPSHOT_OPEN_COUNT_LIMIT);
+  const countsSent = (countsRead ?? []).slice(0, SNAPSHOT_OPEN_COUNT_LIMIT);
+  // A count of 1,000 lines or more may have come back cut: read it in full.
+  const countLines = await withEveryCountLine(
+    ctx,
+    countsSent as unknown as Array<{ id: string; lines?: unknown }>,
+    rereadBudget,
+  );
+  if (countLines.error) return dbError(ctx, 'cycle_count_lines', countLines.error);
+  const counts = countLines.counts as unknown as typeof countsSent;
 
   const bundleReads = unwrap(await bundlesP);
   if (!bundleReads.ok) return dbError(ctx, 'bundles', bundleReads.error);
@@ -830,8 +848,13 @@ async function snapshotGET(req: NextRequest) {
       const destWarehouseId = Array.isArray(dest)
         ? (dest[0]?.warehouse_id ?? null)
         : (dest?.warehouse_id ?? null);
+      const cut = (p as { linesCut?: true; lineCount?: number });
       return {
         id: p.id,
+        // Only an order whose lines were not read in full carries these: its
+        // first 1,000 lines are all the phone is sent, and lineCount is how
+        // many it has.
+        ...(cut.linesCut ? { linesCut: true, lineCount: cut.lineCount } : {}),
         poNumber: p.po_number,
         status: p.status,
         expectedAt: p.expected_at,
@@ -857,8 +880,11 @@ async function snapshotGET(req: NextRequest) {
         expected_quantity: number;
         counted_quantity: number | null;
       }>;
+      const cut = (c as { linesCut?: true; lineCount?: number });
       return {
         id: c.id,
+        // As an order's: set only when the lines were not read in full.
+        ...(cut.linesCut ? { linesCut: true, lineCount: cut.lineCount } : {}),
         // The count's permanent reference (0358). The phone stores it beside
         // the header and renders it with formatCycleCountNumber.
         countNumber: (c as { count_number?: number | null }).count_number ?? null,
