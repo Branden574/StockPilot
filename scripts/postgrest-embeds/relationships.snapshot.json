@@ -1,6 +1,6 @@
 {
   "generatedBy": "scripts/gen-postgrest-embed-snapshot.mjs (do not edit by hand)",
-  "source": "local database catalog (scripts/postgrest-embeds/census.sql), 2026-12-08",
+  "source": "local database catalog (scripts/postgrest-embeds/census.sql), 2026-12-15",
   "foreignKeys": [
     ["activity_logs","activity_logs_organization_id_fkey","organizations",["organization_id"],["id"]],
     ["activity_logs","activity_logs_user_id_fkey","user_profiles",["user_id"],["id"]],
@@ -386,6 +386,7 @@
     ["stock_movements","stock_movements_organization_id_fkey","organizations",["organization_id"],["id"]],
     ["stock_movements","stock_movements_to_location_id_fkey","locations",["to_location_id"],["id"]],
     ["stock_movements","stock_movements_user_id_fkey","user_profiles",["user_id"],["id"]],
+    ["stock_operations","stock_operations_organization_id_fkey","organizations",["organization_id"],["id"]],
     ["stock_reservations","stock_reservations_item_id_fkey","inventory_items",["item_id"],["id"]],
     ["stock_reservations","stock_reservations_order_request_id_fkey","order_requests",["order_request_id"],["id"]],
     ["stock_reservations","stock_reservations_organization_id_fkey","organizations",["organization_id"],["id"]],
@@ -587,6 +588,7 @@
     "size_scale_values": ["id"],
     "size_scales": ["id"],
     "stock_movements": ["id"],
+    "stock_operations": ["organization_id","user_id","operation_type","operation_id"],
     "stock_reservations": ["id"],
     "supplier_risk_events": ["id"],
     "supplier_risk_items": ["id"],

@@ -4,7 +4,7 @@
 -- many times it is sent (F11-4). A table that remembers which operation ids a
 -- member has applied, a new function that runs the existing adjustment and
 -- records the id in the same transaction, a status read, and a bounded
--- retention. EXPAND ONLY: a table, an index, two policies, four functions, their
+-- retention. EXPAND ONLY: a table, an index, three policies (the session rule among them), four functions, their
 -- grants and comments. No existing function, policy, trigger, grant or row
 -- changes; public.adjust_stock and ledger.adjust_stock are called, never
 -- restated, so no existing pin moves.
@@ -126,6 +126,9 @@ begin
   if to_regprocedure('public.is_org_member(uuid)') is null then
     v_bad := v_bad || ' public.is_org_member(uuid) is missing;';
   end if;
+  if to_regprocedure('gate.session_meets_mfa()') is null then
+    v_bad := v_bad || ' gate.session_meets_mfa() is missing;';
+  end if;
   if to_regclass('public.organizations') is null or to_regclass('public.inventory_items') is null then
     v_bad := v_bad || ' public.organizations or public.inventory_items is missing;';
   end if;
@@ -222,6 +225,13 @@ create policy stock_operations_insert on public.stock_operations
     and (select public.is_org_member(organization_id))
     and coalesce(current_setting('stockpilot.stock_operation', true), '') = pg_current_xact_id()::text
   );
+
+-- The session rule every table a signed-in request can reach carries (0571):
+-- one RESTRICTIVE rule, for all commands, that only narrows the rules above.
+create policy aal2_gate on public.stock_operations
+  as restrictive for all to authenticated
+  using ((select gate.session_meets_mfa()))
+  with check ((select gate.session_meets_mfa()));
 
 comment on table public.stock_operations is
   'One private record per applied stock operation (0630): (organization, member, operation type, operation id) -> the request hash, the item and the time it was applied, written in the transaction that moves the stock. Rows never change (no UPDATE or DELETE policy; nobody holds DELETE, the purge is a definer function). Each member reads only their own rows. INSERT only while stockpilot.stock_operation holds this transaction''s id, raised inline by adjust_stock_once alone. No stock number is stored. No foreign key on user_id or item_id, so account deletion and an item purge are never blocked; the organization cascades. Rows older than 400 days are removed by purge_stock_operations().';
@@ -474,12 +484,13 @@ begin
     if exists (select 1 from pg_trigger t where t.tgrelid = 'public.stock_operations'::regclass and not t.tgisinternal) then
       v_bad := v_bad || ' stock_operations has a trigger;';
     end if;
-    -- Exactly the two policies, for authenticated, select and insert.
+    -- Exactly the two policies, for authenticated, select and insert (the session rule aal2_gate is read by the catalog test).
     select string_agg(pol.polname || ':' || pol.polcmd::text || ':' || pol.polpermissive::text || ':'
                       || (select string_agg(pg_get_userbyid(x), ',') from unnest(pol.polroles) x),
                       ',' order by pol.polname)
       into v_got
-      from pg_policy pol where pol.polrelid = 'public.stock_operations'::regclass;
+      from pg_policy pol where pol.polrelid = 'public.stock_operations'::regclass
+       and pol.polname <> 'aal2_gate'; -- the session rule is pinned by aal2_gate_catalog.test.sql
     if v_got is distinct from
          'stock_operations_insert:a:true:authenticated,stock_operations_select:r:true:authenticated' then
       v_bad := v_bad || format(' stock_operations policies differ (%s);', coalesce(v_got, 'none'));
