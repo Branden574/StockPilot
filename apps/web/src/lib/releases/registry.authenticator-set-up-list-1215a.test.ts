@@ -8,8 +8,8 @@ import { RELEASES } from './registry';
 /**
  * Added by docs/whats-new-authenticator-set-up-list (2026-12-15): the release
  * `authenticator-set-up-list-on-team-page-and-phone-2026-12` covers the Authenticator set-up section of the Team
- * page and the Team screen (pull request #1195, 60b514506, with migration 0628). The publication minute is
- * a stand-in: the reviewer replaces it with the real minute, and the Liquid Glass placeholder takes the same one.
+ * page and the Team screen (pull request #1195, 60b514506, with migration 0628). It is published at 2026-12-15T02:30:00Z,
+ * the first whole minute at or after the phone update was published, and the Liquid Glass placeholder takes the same minute.
  * Every quoted word is read from the code that holds it.
  */
 const ID = 'authenticator-set-up-list-on-team-page-and-phone-2026-12';
@@ -41,16 +41,17 @@ describe('the authenticator set-up list release: where it sits', () => {
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
 
-  it('is offered to every owner and admin and to no manager, staff member or viewer, and is first in the key /api/version serves', () => {
+  it('is offered to an owner or admin who holds Invite members and to no admin without it, no manager, staff member or viewer, and is first in the key /api/version serves', () => {
     for (const role of ['owner', 'admin'] as const) {
-      for (const permissions of [['members:invite'] as const, []] as const) {
-        const viewer: ReleaseViewer = { role, permissions: [...permissions], enabledModules: [] };
-        expect(visibleReleases(RELEASES, viewer).map((r) => r.id), `${role} ${permissions.length}`).toContain(ID);
-        const list = buildReleaseList(RELEASES, viewer, [], null);
-        expect(list.releases[0]!.id).toBe(ID);
-        expect(list.latestUnread?.id).toBe(ID);
-      }
+      const viewer: ReleaseViewer = { role, permissions: ['members:invite'], enabledModules: [] };
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id), role).toContain(ID);
+      const list = buildReleaseList(RELEASES, viewer, [], null);
+      expect(list.releases[0]!.id).toBe(ID);
+      expect(list.latestUnread?.id).toBe(ID);
     }
+    const without: ReleaseViewer = { role: 'admin', permissions: [], enabledModules: [] };
+    expect(visibleReleases(RELEASES, without).map((r) => r.id), 'admin without').not.toContain(ID);
+    expect(buildReleaseList(RELEASES, without, [], null).latestUnread?.id).not.toBe(ID);
     for (const role of ['manager', 'staff', 'viewer'] as const) {
       const viewer: ReleaseViewer = { role, permissions: ['members:invite'], enabledModules: [] };
       expect(visibleReleases(RELEASES, viewer).map((r) => r.id), role).not.toContain(ID);
@@ -60,10 +61,10 @@ describe('the authenticator set-up list release: where it sits', () => {
     expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
   });
 
-  it('has the one entry, with no link, told to the owner and admin roles', () => {
+  it('has the one entry, with no link, told to the owner and admin roles who hold Invite members', () => {
     expect(rel().entries.map((e) => e.id)).toEqual([ENTRY]);
     expect(entry().link).toBeUndefined();
-    expect(entry().audience).toEqual({ roles: ['owner', 'admin'] });
+    expect(entry().audience).toEqual({ roles: ['owner', 'admin'], anyPermission: ['members:invite'] });
     expect(entry().category).toBe('new');
     expect(entry().area).toBe('Team');
   });
@@ -100,7 +101,8 @@ describe('the authenticator set-up list release: the words, read from the code',
     expect(mobile('src/lib/use-authenticator-set-up.ts')).toContain('canSeeAuthenticatorSetUp(role, permissions)');
     expect(entry().whyItMatters).toContain('holds Invite members');
     expect(rel().summary).toContain('holds Invite members');
-    expect(entry().whatChanged).toContain('after Pending invites');
+    expect(entry().whatChanged).toContain('below the member list and Pending invites');
+    expect(web('components/team/team-manager.tsx')).toContain('{pendingInvites.length > 0 && (');
     expect(entry().howItAffectsYou).toContain('the Team screen shows the same section after the member list');
   });
 
@@ -119,7 +121,7 @@ describe('the authenticator set-up list release: the words, read from the code',
     expect(sql).toContain('and m.impersonation_expires_at is null');
     expect(sql).toContain('and p.disabled_at is null');
     expect(sql).toContain("and f.status = 'verified'");
-    expect(entry().howItAffectsYou).toContain('Members who have not joined yet, members whose accounts are disabled and StockPilot support seats are not listed.');
+    expect(entry().howItAffectsYou).toContain('Members who have not joined yet and members whose accounts are disabled are not listed.');
   });
 
   it('names the setting and its three choices as the Security page and the database function read them', () => {

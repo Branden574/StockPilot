@@ -33,7 +33,7 @@ const texts = () => [
 
 // Re-pinned by web/whats-new-gate-release (2026-12-14; was: this release at RELEASES[1], the Liquid Glass placeholder at this release's own minute 2026-12-14T13:45:00Z, this release the newest unread notice and first in the fingerprint): the published release authenticator-code-asked-before-any-organization-data-2026-12 is added at RELEASES[1], so this release is at RELEASES[2], the placeholder takes 2026-12-14T19:32:00Z, and the newest unread notice and the fingerprint start with the new release. Nothing is loosened.
 // Re-pinned by web/whats-new-invitations-read (2026-12-14; was: this release at RELEASES[2], the Liquid Glass placeholder at 2026-12-14T19:32:00Z, the authenticator code release the newest unread notice and first in the fingerprint): the published release pending-invitations-shown-to-people-who-hold-invite-members-2026-12 is added at RELEASES[1], so this release is at RELEASES[3], the placeholder takes 2026-12-14T22:17:00Z, and the newest unread notice and the fingerprint start with the new release. Nothing is loosened.
-// Re-pinned by docs/whats-new-authenticator-set-up-list (2026-12-15; was: this release at RELEASES[3], the Liquid Glass placeholder at 2026-12-14T22:17:00Z, the pending invitations release the newest unread notice for an admin and first in the fingerprint): the published release authenticator-set-up-list-on-team-page-and-phone-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so this release is at RELEASES[4], the placeholder takes 2026-12-15T03:00:00Z, and the new release is the newest unread notice for an admin and first in the fingerprint. Nothing is loosened.
+// Re-pinned by docs/whats-new-authenticator-set-up-list (2026-12-15; was: this release at RELEASES[3], the Liquid Glass placeholder at 2026-12-14T22:17:00Z, the pending invitations release the newest unread notice for an admin and first in the fingerprint): the published release authenticator-set-up-list-on-team-page-and-phone-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so this release is at RELEASES[4], the placeholder takes 2026-12-15T02:30:00Z, and the new release is the newest unread notice for an admin and first in the fingerprint. Nothing is loosened.
 describe('the phone release of docs/whats-new-phone-1214: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the invitation sign-up code release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -61,8 +61,8 @@ describe('the phone release of docs/whats-new-phone-1214: where it sits', () => 
       expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
       const list = buildReleaseList(RELEASES, viewer, [], null);
       // The new release reaches owners and admins only, so the admin reader meets it first and the other reader meets the authenticator code release first.
-      expect(list.releases[viewer === helpDesk ? 3 : 1]!.id).toBe(ID);
-      expect(list.latestUnread?.id).toBe(viewer === helpDesk ? WN_SETUP : NEWEST);
+      expect(list.releases[viewer === helpDesk ? 2 : 1]!.id).toBe(ID);
+      expect(list.latestUnread?.id).toBe(viewer === helpDesk ? WN_INVITATIONS : NEWEST);
     }
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
     expect(registryFingerprint(RELEASES).startsWith(`${WN_SETUP}@1:published|${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);

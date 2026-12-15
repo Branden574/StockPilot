@@ -26,7 +26,7 @@ const texts = () => [
   ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
 ];
 
-// Re-pinned by docs/whats-new-authenticator-set-up-list (2026-12-15; was: this release at RELEASES[1] with the Liquid Glass placeholder at its own minute, first in the list and the newest unread notice for an owner or admin, and first in the fingerprint): the published release authenticator-set-up-list-on-team-page-and-phone-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so this release is at RELEASES[2] with its own minute 2026-12-14T22:17:00Z, the new release is first in the list, the newest unread notice for an owner or admin and first in the fingerprint, and the placeholder takes 2026-12-15T03:00:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-authenticator-set-up-list (2026-12-15; was: this release at RELEASES[1] with the Liquid Glass placeholder at its own minute, first in the list and the newest unread notice for an owner or admin, and first in the fingerprint): the published release authenticator-set-up-list-on-team-page-and-phone-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so this release is at RELEASES[2] with its own minute 2026-12-14T22:17:00Z, the new release is first in the list, the newest unread notice for an owner or admin and first in the fingerprint, and the placeholder takes 2026-12-15T02:30:00Z. Nothing is loosened.
 describe('the release of web/whats-new-invitations-read: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the authenticator code release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -49,8 +49,10 @@ describe('the release of web/whats-new-invitations-read: where it sits', () => {
         const viewer: ReleaseViewer = { role, permissions: [...permissions], enabledModules: [] };
         expect(visibleReleases(RELEASES, viewer).map((r) => r.id), `${role} ${permissions.length}`).toContain(ID);
         const list = buildReleaseList(RELEASES, viewer, [], null);
-        expect(list.releases[1]!.id).toBe(ID);
-        expect(list.latestUnread?.id).toBe(NEWER);
+        // The newer release reaches the owners and admins who hold Invite members, so only they meet it first.
+        const newerFirst = permissions.length > 0;
+        expect(list.releases[newerFirst ? 1 : 0]!.id).toBe(ID);
+        expect(list.latestUnread?.id).toBe(newerFirst ? NEWER : ID);
       }
     }
     for (const role of ['manager', 'staff', 'viewer'] as const) {
