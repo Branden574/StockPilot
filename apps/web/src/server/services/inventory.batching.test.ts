@@ -184,7 +184,8 @@ describe('listByIdsForExport', () => {
 
   it('caps the rows at 1000 like list() and still counts all 1200', async () => {
     const { stub } = exportStub({ n: 1200 });
-    const out = await svc(stub.client).listByIdsForExport(ids(1200));
+    // Re-pinned by F11-8 (inventory export past 1,000 rows): the cap is a stated limit now; the default reads the whole selection.
+    const out = await svc(stub.client).listByIdsForExport(ids(1200), { limit: 1000 });
     expect(out.items).toHaveLength(1000);
     expect(out.total).toBe(1200);
   });

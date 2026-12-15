@@ -192,10 +192,13 @@ describe('ExportBuilderPreview — readiness', () => {
     expect(panel.textContent).not.toContain('cover');
   });
 
+  // Re-pinned by F11-8: the limit sentence is the format's own (exportLimitNote).
   it('notes when the row cap truncated the set', () => {
     renderPreview({ preview: { ...PREVIEW, truncated: true, total: 41230 } });
     expect(
-      screen.getByText('Only the first 10,000 records are included in this export.'),
+      screen.getByText(
+        'This export has 41,230 books. An Excel or PDF file holds the first 1,000. Choose CSV to export all of them, or narrow the filters.',
+      ),
     ).toBeTruthy();
   });
 
@@ -226,7 +229,7 @@ describe('ExportBuilderPreview — readiness', () => {
   it('omits the truncation note when the export was not truncated', () => {
     renderPreview();
     expect(
-      screen.queryByText('Only the first 10,000 records are included in this export.'),
+      screen.queryByText(/Choose CSV to export all of them/),
     ).toBeNull();
   });
 });
@@ -318,5 +321,38 @@ describe('ExportBuilderPreview — alignment fidelity with the generated file', 
     expect(getExportField('unit_cost')!.align).toBe('right');
     expect(getExportField('retail_price')!.align).toBe('right');
     expect(getExportField('inventory_value')!.align).toBe('right');
+  });
+});
+
+describe('ExportBuilderPreview - the limit of each format', () => {
+  const big = (total: number) => ({ ...PREVIEW, truncated: true, total });
+  const csvState = () => ({ ...initialExportBuilderState('book'), format: 'csv' as const });
+
+  it('a CSV over 41,230 rows says nothing, the file holds them all', () => {
+    renderPreview({ state: csvState(), preview: big(41230) });
+    expect(screen.queryByText(/holds the first/)).toBeNull();
+  });
+
+  it('a CSV over 100,000 rows says how many are left out', () => {
+    renderPreview({ state: csvState(), preview: big(141230) });
+    expect(
+      screen.getByText(
+        'This export has 141,230 books. A CSV holds the first 100,000, so 41,230 will be left out. Narrow the filters to export the rest.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('a selection past 1,000 in Excel or PDF says what was selected', () => {
+    renderPreview({ preview: big(3000), scope: 'selected' });
+    expect(
+      screen.getByText(
+        'You selected 3,000 books. An Excel or PDF file holds the first 1,000. Choose CSV to export all of them.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('says the counts cover the first rows when the view is bigger than the sample read', () => {
+    renderPreview({ preview: { ...big(5000), readiness: { ...PREVIEW.readiness, rows: 1000 } } });
+    expect(screen.getByText(/The counts above are for the first 1,000 of 5,000 books\./)).toBeTruthy();
   });
 });

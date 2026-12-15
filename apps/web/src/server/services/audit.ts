@@ -643,7 +643,16 @@ export type AuditEvent =
    * tool and the result, never args. No migration: audit_logs.event is
    * un-CHECKed text.
    */
-  | 'ai.write_tool_invoked';
+  | 'ai.write_tool_invoked'
+  /**
+   * An items export (Items and Books, CSV, Excel or PDF, and the legacy CSV
+   * link) was handed to the member. Written before the first byte. extra:
+   * format, scope, itemType, matched (the rows the view had when the export
+   * started), limitApplies (more matched than the format holds), fieldCount.
+   * Never a row's values or the search text. No migration: audit_logs.event
+   * is un-CHECKed text.
+   */
+  | 'inventory.exported';
 
 export interface AuditPayload {
   event: AuditEvent;

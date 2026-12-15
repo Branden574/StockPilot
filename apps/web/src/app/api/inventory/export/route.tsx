@@ -3,15 +3,25 @@ import { Readable } from 'node:stream';
 import { NextResponse, type NextRequest } from 'next/server';
 import { renderToStream } from '@react-pdf/renderer';
 
+import { reportError } from '@/lib/error-reporter';
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
 import {
   buildInventoryExportSourceRows,
+  openInventoryExportCsvRead,
   type InventoryExportFilters,
 } from '@/lib/inventory-export';
 import { toInventoryXlsx } from '@/lib/inventory-export-xlsx';
-import { toInventoryCsv } from '@/lib/exports/export-csv';
+import { bufferBody } from '@/lib/exports/buffer-body';
+import { streamCsvPages } from '@/lib/exports/csv-stream';
+import { inventoryCsvHeadings, inventoryCsvRowLine } from '@/lib/exports/export-csv';
+import {
+  EXPORT_CSV_ROW_LIMIT,
+  EXPORT_DEADLINE_MS,
+  exportFileLimitNote,
+} from '@/lib/exports/export-limits';
+import { auditInventoryExport } from '@/lib/exports/inventory-export-audit';
 import {
   attachExportImages,
   fetchExportImageBytes,
@@ -38,9 +48,11 @@ import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-// Large-org CSV/Excel/PDF export can take a while. (api/inventory is not under a
-// vercel.json functions glob, so set the budget inline.)
-export const maxDuration = 60;
+// A large CSV is read and sent page by page, and can take a while: the budget is
+// 300 s, and the CSV stops itself after EXPORT_DEADLINE_MS (240 s) with a line
+// that says so. (api/inventory is not under a vercel.json functions glob, so
+// set the budget inline.)
+export const maxDuration = 300;
 
 /**
  * Fetch the bytes for every row that resolved an image URL, sized for the
@@ -94,7 +106,7 @@ export async function POST(request: NextRequest) {
         { status: 403 },
       );
     }
-    // Compute-heavy (up to 10k rows -> in-memory xlsx/pdf render). Cap like
+    // Compute-heavy (a streamed CSV, an in-memory xlsx/pdf render). Cap like
     // every other export route so one account can't sustain a serverless-cost
     // DoS; this also emits the security.export_rate_limited audit event.
     const limited = await exportRateLimited(request, ctx.userId, ctx.organizationId);
@@ -180,6 +192,64 @@ export async function POST(request: NextRequest) {
           }
         : undefined;
 
+    // -- CSV: read and sent page by page ----------------------------------
+    if (format === 'csv') {
+      // The first page is read here, before any byte: a failure on it is an
+      // ordinary answer with a status. Every page is read with the member's
+      // own client (row rules apply to each), and the file holds
+      // EXPORT_CSV_ROW_LIMIT rows at most.
+      const startedAt = Date.now();
+      const csv = await openInventoryExportCsvRead(ctx, { scope, itemType, ids, filters });
+      const decorate = async <P extends { rows: InventoryExportSourceRow[] }>(page: P): Promise<P> => {
+        // Image resolution is opt-in; for a CSV it is the image URL, per page.
+        if (imagesRequested) await attachExportImages(ctx, page.rows, { imageSize: options.imageSize });
+        return page;
+      };
+      const firstPage = await decorate(csv.firstPage);
+      await auditInventoryExport(ctx, {
+        format,
+        scope,
+        itemType,
+        matched: csv.total,
+        limitApplies: csv.total > EXPORT_CSV_ROW_LIMIT,
+        fieldCount: fields.length,
+      });
+      const filename = buildExportFilename({
+        slug: csv.slug,
+        scope,
+        format,
+        presetName: options.presetName ?? null,
+        count: Math.min(csv.total, EXPORT_CSV_ROW_LIMIT),
+      });
+      const headings = inventoryCsvHeadings(fields, itemTypeKind);
+      const body = streamCsvPages({
+        headerLine: headings.join(','),
+        rowLine: (row) => inventoryCsvRowLine(fields, headings, row),
+        firstPage,
+        readPage: async (cursor) => decorate(await csv.readPage(cursor)),
+        total: csv.total,
+        limit: EXPORT_CSV_ROW_LIMIT,
+        deadlineAt: startedAt + EXPORT_DEADLINE_MS,
+        signal: request.signal,
+        onFailure: (error, written) =>
+          void reportError(error, {
+            tag: 'inventory.export.stream',
+            level: 'warning',
+            extra: { written, matched: csv.total },
+          }),
+      });
+      return new NextResponse(body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    // Excel and PDF are built whole: at most EXPORT_FILE_ROW_LIMIT rows, said in
+    // the file itself when the view has more.
     const result = await buildInventoryExportSourceRows(ctx, { scope, itemType, ids, filters });
 
     // Image resolution is opt-in and happens exactly once, for the whole set.
@@ -195,21 +265,16 @@ export async function POST(request: NextRequest) {
       count: result.rows.length,
     });
     const truncatedNote = result.truncated
-      ? `# truncated at 10000 rows of ${result.total}`
+      ? exportFileLimitNote(result.total, result.slug === 'books' ? 'books' : 'items')
       : undefined;
-
-    // -- CSV ----------------------------------------------------------------
-    if (format === 'csv') {
-      const body = toInventoryCsv({ fields, rows: result.rows, itemTypeKind, truncatedNote });
-      return new NextResponse(body, {
-        status: 200,
-        headers: {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'Cache-Control': 'no-store',
-        },
-      });
-    }
+    await auditInventoryExport(ctx, {
+      format,
+      scope,
+      itemType,
+      matched: result.total,
+      limitApplies: result.truncated,
+      fieldCount: fields.length,
+    });
 
     // -- Excel (.xlsx) ------------------------------------------------------
     if (format === 'xlsx') {
@@ -218,23 +283,28 @@ export async function POST(request: NextRequest) {
         fetched = await collectExportImageBytes(result.rows, options.imageSize, request.signal);
       }
       const imageTruncated = fetched?.truncated ?? false;
+      const xlsxNote = imageTruncated
+        ? `${truncatedNote ? `${truncatedNote} ` : ''}${EXPORT_TOO_MANY_IMAGES_MESSAGE}`
+        : truncatedNote;
       const buf = await toInventoryXlsx({
         fields,
         rows: result.rows,
         itemTypeKind,
         freezeHeader: options.xlsx.freezeHeader,
         autoFilter: options.xlsx.autoFilter,
-        includeSummarySheet: options.xlsx.includeSummarySheet,
+        // A file that holds only the first rows carries the words that say so
+        // on its summary sheet, whether or not the person asked for one.
+        includeSummarySheet: options.xlsx.includeSummarySheet || xlsxNote !== undefined,
         imageMode: imagesRequested ? options.imageMode : null,
         imageSize: options.imageSize,
         images: fetched?.images,
         imagesSkipped: fetched?.skipped,
         imagesRequested: fetched?.requested,
-        truncatedNote: imageTruncated
-          ? `${truncatedNote ? `${truncatedNote} ` : ''}${EXPORT_TOO_MANY_IMAGES_MESSAGE}`
-          : truncatedNote,
+        truncatedNote: xlsxNote,
       });
-      return new NextResponse(new Uint8Array(buf), {
+      // Sent as a stream: a file with photos can pass the size a buffered
+      // response may have, and a streamed one is not held to it.
+      return new NextResponse(bufferBody(new Uint8Array(buf)), {
         status: 200,
         headers: {
           'Content-Type':
@@ -293,7 +363,7 @@ export async function POST(request: NextRequest) {
         orgLogoUrl={orgLogoUrl}
         timeZone={orgTimeZone}
         title={`${titleNoun} export`}
-        subtitle={`${scope} · ${result.rows.length} item${result.rows.length === 1 ? '' : 's'}${result.truncated ? ` (first 10000 of ${result.total})` : ''}`}
+        subtitle={`${scope} · ${result.rows.length} item${result.rows.length === 1 ? '' : 's'}`}
         layout={layout}
         rows={pdfRows}
         repeatHeaders={options.pdf.repeatHeaders}

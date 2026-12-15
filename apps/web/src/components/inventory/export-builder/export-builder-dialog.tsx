@@ -433,7 +433,9 @@ export function ExportBuilderDialog({
           ' ',
         )
       : stage === 'downloading'
-        ? 'Downloading…'
+        ? (preview?.total ?? rowCount ?? 0) > 10_000
+          ? 'Downloading… large files can take a minute.'
+          : 'Downloading…'
         : null;
 
   return (
@@ -857,6 +859,7 @@ export function ExportBuilderDialog({
               refusal={previewRefusal}
               onRetry={() => setPreviewAttempt((n) => n + 1)}
               rowCount={rowCount}
+              scope={scope}
             />
           </div>
         </div>
