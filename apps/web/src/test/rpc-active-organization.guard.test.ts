@@ -385,6 +385,10 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "Service-role token path with no active organization: replaces a return code that is no longer live, keyed by the code itself.",
   ],
+  'server/lib/order-secrets.ts::order_return_token_ensure': [
+    'not_org_data',
+    "Service-role helper on the order's own row: creates the return code when the order has none; asked only after the own-track-token, status, handed-over and Returns-on gates.",
+  ],
   'server/lib/order-secrets.ts::order_return_token_fresh': [
     'not_org_data',
     "Service-role helper on the order's own row: the live return code, or a new one when it is no longer live.",
