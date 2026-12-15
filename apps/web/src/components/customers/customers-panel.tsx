@@ -23,7 +23,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { isControlFlow } from '@/lib/control-flow';
-import { entriesCutCopy } from '@/lib/list-limit-copy';
+import {
+  CUSTOMERS_LIST_LIMIT_COPY,
+  PRICE_LISTS_LIST_LIMIT_COPY,
+  entriesCutCopy,
+} from '@/lib/list-limit-copy';
 import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import {
@@ -70,6 +74,10 @@ interface PriceRow {
 interface Props {
   customers: CustomerRow[];
   priceLists: PriceListRow[];
+  /** True when more customers exist than `customers` holds. */
+  customersCut?: boolean;
+  /** True when more price lists exist than `priceLists` holds. */
+  priceListsCut?: boolean;
   items: ItemOption[];
   /** How many items the item box offers in all; `items` may hold only the first rows. */
   itemsTotal?: number;
@@ -124,6 +132,8 @@ function Chevron({ open }: { open: boolean }) {
 export function CustomersPanel({
   customers,
   priceLists,
+  customersCut = false,
+  priceListsCut = false,
   items,
   itemsTotal,
   usersByCustomer,
@@ -217,10 +227,12 @@ export function CustomersPanel({
             ))}
           </div>
         )}
+        {customersCut ? cutNote(CUSTOMERS_LIST_LIMIT_COPY) : null}
       </section>
 
       <PriceListsSection
         priceLists={priceLists}
+        cut={priceListsCut}
         pricesByList={pricesByList}
         items={items}
         itemsTotal={itemsTotal}
@@ -599,6 +611,7 @@ function CustomerCard({
 
 function PriceListsSection({
   priceLists,
+  cut,
   pricesByList,
   items,
   itemsTotal,
@@ -606,6 +619,7 @@ function PriceListsSection({
   setBusy,
 }: {
   priceLists: PriceListRow[];
+  cut: boolean;
   pricesByList: Record<string, PriceRow[]>;
   items: ItemOption[];
   itemsTotal?: number;
@@ -700,6 +714,7 @@ function PriceListsSection({
           ))}
         </div>
       )}
+      {cut ? cutNote(PRICE_LISTS_LIST_LIMIT_COPY) : null}
     </section>
   );
 }
