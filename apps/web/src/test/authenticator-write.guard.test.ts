@@ -323,11 +323,17 @@ const REVIEWED: Record<string, Reviewed> = {
       'Checks the authenticator code: the step that satisfies the policy. It writes its audit row.',
     writes: ['audit_logs.insert', 'audit_logs.upsert'],
   },
+  // Re-pinned by web/factor-confirm-permission: the three set-up rows that confirm a factor also write the app's permission table (insert, delete).
   'server/actions/mfa.ts#verifyEnrollmentAction': {
     kind: 'set-up',
     reason:
       'Confirms a first authenticator: exactly what the policy asks of a person who has none.',
-    writes: ['audit_logs.insert', 'audit_logs.upsert'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'factor_confirm_permissions.delete',
+      'factor_confirm_permissions.insert',
+    ],
   },
   'server/actions/mfa-recovery.ts#consumeMfaRecoveryCodeAction': {
     kind: 'set-up',
@@ -415,6 +421,8 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'auth.admin.mfa.deleteFactor',
+      'factor_confirm_permissions.delete',
+      'factor_confirm_permissions.insert',
       'rpc:passkey_mark_removed',
       'rpc:passkey_register',
       'rpc:take_passkey_challenge',
@@ -434,6 +442,8 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'auth.admin.mfa.deleteFactor',
+      'factor_confirm_permissions.delete',
+      'factor_confirm_permissions.insert',
       'member_passkeys.update',
       'rpc:passkey_replace_bridge',
       'rpc:take_passkey_challenge',

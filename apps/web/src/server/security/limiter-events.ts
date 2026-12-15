@@ -207,6 +207,11 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   // A refused attestation format of a new passkey (server/security/passkeys.ts):
   // once an hour per format, the format a word from a fixed list.
   'passkey-format-report:': ALERT_PACING,
+  // Reports that the app's permission for a confirmation was not written, or
+  // that the confirmation failed on the service's side after it was
+  // (server/security/factor-confirm-permission.ts): once an hour per account.
+  'factor-confirm-report:': ALERT_PACING,
+  'factor-confirm-refused-report:': ALERT_PACING,
   'passkeys-records-missing-report:': ALERT_PACING,
   'passkeys-records-missing-report:function:': ALERT_PACING,
   // The report-only Content Security Policy's report endpoint

@@ -1287,6 +1287,19 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'own_row',
     "The caller's own onboarding row.",
   ],
+  // Re-pinned by web/factor-confirm-permission: the app's short-lived permission rows are keyed by factor id and account id, not by organization.
+  'server/security/factor-confirm-permission.ts#allowFactorConfirm::factor_confirm_permissions.delete': [
+    'not_org_data',
+    "The app's own short-lived permission rows (service role only): this account's expired rows, then the one row for the factor being confirmed, by account id or factor id; no organization's row.",
+  ],
+  'server/security/factor-confirm-permission.ts#dropFactorConfirm::factor_confirm_permissions.delete': [
+    'not_org_data',
+    "The app's own short-lived permission row for the factor just answered, by factor id; no organization's row.",
+  ],
+  'server/security/factor-confirm-permission.ts#sweepFactorConfirmPermissions::factor_confirm_permissions.delete': [
+    'not_org_data',
+    "The retention job's removal of the app's permission rows a day past their expiry; no organization's row.",
+  ],
   'server/security/passkeys.ts#renamePasskey::member_passkeys.update': [
     'own_row',
     "The caller's own passkey row (filtered by the account from the verified token and the row id).",
@@ -3626,7 +3639,7 @@ describe('every table write in apps/web/src stays in the active organization and
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
     expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(4);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(68);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(71);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.

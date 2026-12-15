@@ -187,6 +187,8 @@ const MODULES: Record<string, ModuleRule> = {
       '@/lib/supabase/admin': ['createAdminClient'],
       // Part 5, stage 5: automatic response's purge, run beside the purges.
       '@/server/security/auto-response/upkeep': ['runAutoResponsePurge'],
+      // Re-pinned by web/factor-confirm-permission: the permission rows' retention step, run beside the purges.
+      '@/server/security/factor-confirm-permission': ['sweepFactorConfirmPermissions'],
       '@/server/security/passkey-maintenance': ['runPasskeyMaintenance'],
       // Part 6, stage 6b: the held files' retention step, run beside the purges.
       '@/server/services/platform/held-uploads': ['runHeldUploadsRetention'],
@@ -395,6 +397,13 @@ const ONE_LEVEL_DEEP: Record<string, string[]> = {
     '@/lib/supabase/admin',
     '@stockpilot/core',
     './calls',
+  ],
+  'server/security/factor-confirm-permission.ts': [
+    'server-only',
+    '@/lib/auth/account-id-hash',
+    '@/lib/error-reporter',
+    '@/lib/rate-limit',
+    '@/lib/supabase/admin',
   ],
   'server/security/passkey-maintenance.ts': [
     'server-only',
