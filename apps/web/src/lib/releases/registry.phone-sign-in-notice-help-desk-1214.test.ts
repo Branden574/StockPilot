@@ -14,6 +14,7 @@ import { RELEASES } from './registry';
  * The sentences the entries quote are read from the phone code that shows them.
  */
 const WN_INVITATIONS = 'pending-invitations-shown-to-people-who-hold-invite-members-2026-12';
+const WN_SETUP = 'authenticator-set-up-list-on-team-page-and-phone-2026-12';
 const NEWEST = 'authenticator-code-asked-before-any-organization-data-2026-12';
 const ID = 'phone-sign-in-notice-help-desk-view-and-export-files-2026-12';
 const PREVIOUS = 'joining-from-an-invitation-confirms-an-emailed-code-2026-12';
@@ -32,21 +33,23 @@ const texts = () => [
 
 // Re-pinned by web/whats-new-gate-release (2026-12-14; was: this release at RELEASES[1], the Liquid Glass placeholder at this release's own minute 2026-12-14T13:45:00Z, this release the newest unread notice and first in the fingerprint): the published release authenticator-code-asked-before-any-organization-data-2026-12 is added at RELEASES[1], so this release is at RELEASES[2], the placeholder takes 2026-12-14T19:32:00Z, and the newest unread notice and the fingerprint start with the new release. Nothing is loosened.
 // Re-pinned by web/whats-new-invitations-read (2026-12-14; was: this release at RELEASES[2], the Liquid Glass placeholder at 2026-12-14T19:32:00Z, the authenticator code release the newest unread notice and first in the fingerprint): the published release pending-invitations-shown-to-people-who-hold-invite-members-2026-12 is added at RELEASES[1], so this release is at RELEASES[3], the placeholder takes 2026-12-14T22:17:00Z, and the newest unread notice and the fingerprint start with the new release. Nothing is loosened.
+// Re-pinned by docs/whats-new-authenticator-set-up-list (2026-12-15; was: this release at RELEASES[3], the Liquid Glass placeholder at 2026-12-14T22:17:00Z, the pending invitations release the newest unread notice for an admin and first in the fingerprint): the published release authenticator-set-up-list-on-team-page-and-phone-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so this release is at RELEASES[4], the placeholder takes 2026-12-15T02:30:00Z, and the new release is the newest unread notice for an admin and first in the fingerprint. Nothing is loosened.
 describe('the phone release of docs/whats-new-phone-1214: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the invitation sign-up code release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(WN_INVITATIONS);
-    expect(RELEASES[2]!.id).toBe(NEWEST);
-    expect(RELEASES[3]!.id).toBe(ID);
-    expect(RELEASES[4]!.id).toBe(PREVIOUS);
+    expect(RELEASES[1]!.id).toBe(WN_SETUP);
+    expect(RELEASES[2]!.id).toBe(WN_INVITATIONS);
+    expect(RELEASES[3]!.id).toBe(NEWEST);
+    expect(RELEASES[4]!.id).toBe(ID);
+    expect(RELEASES[5]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T13:45:00Z');
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
     expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);
-    expect(Date.parse(RELEASES[2]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
+    expect(Date.parse(RELEASES[3]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -62,7 +65,7 @@ describe('the phone release of docs/whats-new-phone-1214: where it sits', () => 
       expect(list.latestUnread?.id).toBe(viewer === helpDesk ? WN_INVITATIONS : NEWEST);
     }
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`${WN_SETUP}@1:published|${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
   });
 });
 

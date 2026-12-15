@@ -17,6 +17,7 @@ const ID = 'joining-from-an-invitation-confirms-an-emailed-code-2026-12';
 const ENTRY = 'invite-sign-up-confirms-a-code-sent-to-the-invited-address';
 const NEWEST = 'authenticator-code-asked-before-any-organization-data-2026-12';
 const WN_INVITATIONS = 'pending-invitations-shown-to-people-who-hold-invite-members-2026-12';
+const WN_SETUP = 'authenticator-set-up-list-on-team-page-and-phone-2026-12';
 const PREVIOUS = 'invitation-limits-photo-identification-limit-and-public-link-access-2026-12';
 const rel = () => RELEASES.find((r) => r.id === ID)!;
 const entry = () => rel().entries.find((e) => e.id === ENTRY)!;
@@ -30,17 +31,18 @@ const texts = () => [
 // Re-pinned by docs/whats-new-phone-1214 (2026-12-14; was: this release at RELEASES[1] and the Liquid Glass placeholder at this release's own minute 2026-12-14T06:39:00Z, this release the newest unread notice and first in the fingerprint): the published release phone-sign-in-notice-help-desk-view-and-export-files-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so this release is at RELEASES[2] and the placeholder takes that release's minute. Nothing is loosened.
 // Re-pinned by web/whats-new-gate-release (2026-12-14; was: this release at RELEASES[1], the Liquid Glass placeholder at this release's own minute 2026-12-14T06:39:00Z, this release the newest unread notice and first in the fingerprint): the published release authenticator-code-asked-before-any-organization-data-2026-12 is added at RELEASES[1], so this release is at RELEASES[2], the placeholder takes 2026-12-14T19:32:00Z, and the newest unread notice and the fingerprint start with the new release. Nothing is loosened.
 // Re-pinned by web/whats-new-invitations-read (2026-12-14; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-14T19:32:00Z): the published release pending-invitations-shown-to-people-who-hold-invite-members-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower, every list of newer releases, every read set and every seen mark takes it, the draft lists do not, and the placeholder takes 2026-12-14T22:17:00Z. The release has an audience (the owner and admin roles, with or without Invite members), so a reader outside it is offered what they were offered before. Nothing is loosened.
+// Re-pinned by docs/whats-new-authenticator-set-up-list (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-14T22:17:00Z): the published release authenticator-set-up-list-on-team-page-and-phone-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower, every list of newer releases, every read set and every seen mark takes it, the draft lists do not, and the placeholder takes 2026-12-15T02:30:00Z. The release has an audience (the owner and admin roles who hold Invite members), so a reader outside it is offered what they were offered before. Nothing is loosened.
 describe('the web release of docs/whats-new-invited-sign-up-code: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the previous web release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[4]!.id).toBe(ID);
-    expect(RELEASES[5]!.id).toBe(PREVIOUS);
+    expect(RELEASES[5]!.id).toBe(ID);
+    expect(RELEASES[6]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T06:39:00Z');
-    expect(Date.parse(RELEASES[3]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
+    expect(Date.parse(RELEASES[4]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[6]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -49,10 +51,10 @@ describe('the web release of docs/whats-new-invited-sign-up-code: where it sits'
     const admin: ReleaseViewer = { role: 'admin', permissions: ['members:invite'], enabledModules: [] };
     expect(visibleReleases(RELEASES, admin).map((r) => r.id)).toContain(ID);
     const list = buildReleaseList(RELEASES, admin, [], null);
-    expect(list.releases[3]!.id).toBe(ID);
-    expect(list.latestUnread?.id).toBe(WN_INVITATIONS);
+    expect(list.releases[4]!.id).toBe(ID);
+    expect(list.latestUnread?.id).toBe(WN_SETUP);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${'phone-sign-in-notice-help-desk-view-and-export-files-2026-12'}@1:published|${ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`${WN_SETUP}@1:published|${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${'phone-sign-in-notice-help-desk-view-and-export-files-2026-12'}@1:published|${ID}@1:published|`)).toBe(true);
   });
 
   it('has the one entry, with no link, told to members who hold Invite members', () => {
