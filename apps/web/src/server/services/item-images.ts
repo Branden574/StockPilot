@@ -392,7 +392,8 @@ async function getCachedItemImageTransformedSignedUrl(
   // service-role client, just with transform params folded into the signature.
   if (!isSignableItemImagePath(storagePath)) return null;
   try {
-    return await signItemImageTransformed(storagePath, width);
+    // Reads of this kind run at most 64 at a time in one server process, shared with photo addresses (lib/photo-address-read-gate.ts).
+    return await withPhotoAddressReadSlot(() => signItemImageTransformed(storagePath, width));
   } catch (err) {
     console.warn(
       `[item-image] transform sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
