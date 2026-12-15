@@ -305,7 +305,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-14T19:32:00Z, directly below this one, above the phone release (sign-in notice, help desk view, export files), so the placeholder is that same minute.
     // Moved again by web/whats-new-invitations-read (2026-12-14; was: '2026-12-14T19:32:00Z'): the web and database release of the pending invitations being shown to people who hold Invite members is
     // published at 2026-12-14T22:17:00Z, directly below this one, above the authenticator code release, so the placeholder is that same minute.
-    publishedAt: '2026-12-14T22:17:00Z',
+    // Moved again by docs/whats-new-authenticator-set-up-list (2026-12-15; was: '2026-12-14T22:17:00Z'): the web and phone release of the Authenticator set-up list is
+    // published at 2026-12-15T03:00:00Z (a stand-in minute until the reviewer sets the real one), directly below this one, above the pending invitations release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T03:00:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -390,6 +392,42 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T03:00:00Z (stand-in minute, replaced by the reviewer with the real one; the Liquid Glass placeholder above takes the same minute): one web, phone and database change, pull request #1195 (merge 60b514506, migration 0628).
+  // Where each sentence comes from:
+  // - the words in quotation marks: packages/core/src/people/authenticator-set-up.ts (AUTHENTICATOR_SET_UP_HEADING, _LEAD, _ASKED, _NOT_ASKED, _EMPTY, _FAILED_WEB, _FAILED_PHONE).
+  // - the web section: apps/web/src/components/team/authenticator-set-up-section.tsx (columns Person, Role, Status; name and email from the member list), drawn by components/team/team-manager.tsx after the Pending invites section; the page reads it in app/(dashboard)/dashboard/team/page.tsx through TeamService.listMembersWithoutAuthenticator (server/services/team.ts).
+  // - who is offered it: canSeeAuthenticatorSetUp in packages/core/src/people/authenticator-set-up.ts (owner or admin who holds members:invite, whose label is 'Invite members' in packages/core/src/constants/permissions.ts); the database function asks the same and refuses anyone else.
+  // - the phone section: apps/mobile/app/(drawer)/team.tsx (AuthenticatorSetUpCard as the DataListScreen footer, after the member rows), apps/mobile/src/lib/authenticator-set-up.ts, use-authenticator-set-up.ts. It reaches phones with the phone update of 2026-12-15.
+  // - who is listed: supabase/migrations/0628_members_without_authenticator_list.sql (accepted, no support seat end, account not disabled, no verified authenticator); asked = all_required, or admins_required for owner and admin.
+  // - the setting: Settings, Security, the panel 'Organization MFA policy' (app/(dashboard)/dashboard/settings/security/page.tsx), choices Optional, Required for admins, Required for everyone (components/settings/mfa-policy-editor.tsx).
+  // - where a member sets up an authenticator: the 'Authenticator app' panel of the same page; on the phone the Settings row 'Two-factor' (detail 'Authenticator', app/(drawer)/settings.tsx) opens that page.
+  // - audience: the owner and admin roles, as the pending invitations release below; the text names Invite members.
+  {
+    id: 'authenticator-set-up-list-on-team-page-and-phone-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Owners and admins see which members have not set up an authenticator',
+    summary:
+      'For an owner or admin who holds Invite members, the Team page on the web has an Authenticator set-up section, and the Team screen in the iPhone app has it after the phone update of 2026-12-15. It lists the members who have not set up an authenticator, with their role and "Needed by your setting" or "Not needed by your setting". It is for reading only.',
+    publishedAt: '2026-12-15T03:00:00Z',
+    entries: [
+      {
+        id: 'authenticator-set-up-section-on-the-team-page-and-screen',
+        category: 'new',
+        area: 'Team',
+        title: 'The Team page lists the members who have not set up an authenticator',
+        whatChanged:
+          'The Team page has a section called Authenticator set-up after Pending invites. It says "These members have not set up an authenticator." and lists each of those members with their name, email and role, and "Needed by your setting" or "Not needed by your setting". The setting is Organization MFA policy in Settings, Security: Required for everyone needs an authenticator from every member, Required for admins from owners and admins, and Optional from no one. When every member has one, it says "Every member has set up an authenticator."',
+        whyItMatters:
+          'An owner or admin who holds Invite members can see which members have no authenticator and whether your setting needs one from each of them.',
+        howItAffectsYou:
+          'The section is for reading only: it does not ask, remind or change anyone. Members who have not joined yet, members whose accounts are disabled and StockPilot support seats are not listed. In the iPhone app, from the phone update of 2026-12-15 (version 1.5.0 and later; people on an older version get it after updating from the App Store), the Team screen shows the same section after the member list. If the list cannot be read, the section says "Could not load this list. Reload the page to try again." on the web and "Could not load this list. Pull down to try again." on the phone.',
+        whatToDo:
+          'No action needed. To have someone set up an authenticator, ask them to use Authenticator app in Settings, Security on the web, or Two-factor in Settings on the phone.',
+        audience: { roles: ['owner', 'admin'] },
       },
     ],
   },
