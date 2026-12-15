@@ -406,24 +406,39 @@ export const RELEASES: Release[] = [
   // - Excel and PDF hold the first 1,000 rows: EXPORT_FILE_ROW_LIMIT in lib/exports/export-limits.ts; exportLimitNote is shown under the format cards (export-builder-dialog.tsx) and exportFileLimitNote is the line inside the file.
   // - Cancel, the X, Escape and a click outside stop a running download: the onOpenChange handler of the Dialog and the Cancel button in export-builder-dialog.tsx (abortRef.current?.abort()); the request is stopped through the signal passed to downloadInventoryExport (lib/download-export.ts).
   // - the progress line: stageLabel in export-builder-dialog.tsx ("Preparing N items..." with formatCount of exportFileRows, which is the rows the file holds, lib/exports/export-limits.ts).
+  // - the old note: main before #1204 (c7d6a3cf6) apps/web/src/app/api/inventory/export.csv/route.ts line 141 wrote `# truncated at ${ROW_CAP} rows of ${result.total}` with ROW_CAP = 10_000 (and export/route.tsx the same for the PDF and Excel footer), while the rows read were clamped to 1,000, so "the note that came with the file named a limit of 10,000".
   // - "Before, every export stopped at 1,000 rows": the API's page size, max_rows = 1000 in supabase/config.toml (EXPORT_PAGE_SIZE says so in lib/exports/export-limits.ts), under the old export routes' own ROW_CAP of 10,000 and their note "truncated at 10000 rows" (apps/web/src/app/api/inventory/export.csv/route.ts and export/route.tsx before #1204; DK/f11/exports/DEEP-DIVE.md section 1).
   // - exports audience: items:export, the permission the export route checks (app/api/inventory/export/route.tsx can(ctx, 'items:export')) and the one the pages pass to show the Export button (components/inventory/bulk-actions.tsx, inventory-table.tsx).
   // - photos: the two Place an Order photo maps are cached for four hours (revalidate: 4 * 60 * 60 in server/loaders/orders-new-catalog.ts, the web map, and server/loaders/orders-phone-catalog.ts, the phone map). After #1205 each photo write (add, replace, remove: app/api/v1/items/[id]/images/route.ts, server/actions/item-images.ts, and duplicate-item.ts) expires that organization's two maps now (server/services/lib/orders-photo-map-expiry.ts expireOrdersPhotoMaps, tag from orders-photo-map-tag.ts), so the next read builds them again. Entries built before the deploy age out within four hours as before (the pull request body, Scope).
   // - photos, what is NOT said: nothing about a broken image. The pull request states it is not proven whether a removed or replaced photo showed as a broken image or as the old picture, so the entry says only that Place an Order kept using what it held from before the change.
+  // - photos, the phone: the phone keeps its own stored copy of the photo map and reads it again only when it is four hours old, when an image failed to load, or on a pull to refresh (apps/mobile/src/lib/order-storefront/setup.ts PHOTO_REFRESH_MS and photosNeedRefresh; src/lib/order-storefront/session.ts readPhotos(gen, force): refresh() passes true, focus() passes false). The pull is the RefreshControl of the order catalog screen (apps/mobile/src/components/order-storefront/catalog-screen.tsx, onRefresh calls session.refresh()), so the entry says pull down on the phone and that without a pull it can still take up to four hours; the web shows the change on the next open.
   // - photos audience: orders:request and the Orders module, the gate of Orders > New (app/(dashboard)/dashboard/orders/new/page.tsx), and the same pair the phone storefront entries use.
   // - Accounts: "Catalog (N)" uses customer.catalog_count and "N priced items" uses list.item_count (components/customers/customers-panel.tsx; the counts are the database's own, server/services/customers.ts); the rows drawn stay capped at DETAIL_ROWS_PER_PARENT = 1000 (server/services/customers.ts), and the sentence is entriesCutCopy in lib/list-limit-copy.ts: "Showing the first 1,000 of N entries." Before, the number was the length of the rows drawn, so it stopped at 1,000. Nothing about who can see or change the lists changed (customers.ts diff, the draft DK/f11/custtotals/whats-new.md).
   // - Accounts audience: customers:manage and the b2b_portal module, the page's own gate (app/(dashboard)/dashboard/customers/page.tsx), as the other Accounts entries have it.
   // - tabs: components/realtime/permissions-realtime.tsx: a hidden tab only remembers the change (dirtyWhileHiddenRef) and refreshes once, with one notice, when it is visible again (the visibilitychange handler); a visible tab waits PERMISSION_REFRESH_DELAY_MIN_MS (300) plus a random part of PERMISSION_REFRESH_DELAY_SPREAD_MS (1_700) before the refresh, so about two seconds at most; the notice titles are "Your access was updated", "Access granted" and "Access updated" (permissionChangeMessage). A change that follows another within 800 ms of a refresh waits the existing 800 ms debounce as well, so a burst can run a little past two seconds. The notification bell's matching change (components/dashboard/notification-bell.tsx) is not announced: a person cannot see it.
-  // - audience of the release and of the tabs entry: none, every member is told about the tabs. The other three entries carry their own audiences because each names a different permission and module, so a reader sees exactly the entries whose screens they can open; the release is hidden from nobody.
+  // - Excel entry (#<EXCELJS-PR>, branch fix/excel-library-loads-on-the-server, DK/f11/exceljs/body.md): the Items Excel and PDF export (one route, app/api/inventory/export/route.tsx), the Item cost history Excel download (app/api/reports/item-cost-history/xlsx/route.ts, button "Excel" on reports/item-cost-history/page.tsx) and the ISBN reading from an uploaded .xlsx (app/api/books/extract-isbns and extract-isbns-ai through lib/xlsx-to-csv.ts; the buttons "Extract from file" and "Extract with AI" in components/books/bulk-isbn-import.tsx, page "Bulk ISBN import") could not load their Excel library; CSV export (export.csv) was unaffected. No date or duration is stated: the start is inferred from the code history, not observed. It leads the release because it is a fix for everyone, and no audience because the three screens have different gates (items:export, reports access, books import).
+  // - audience of the release and of the tabs entry: none, every member is told about the Excel fix and the tabs. The other three entries carry their own audiences because each names a different permission and module, so a reader sees exactly the entries whose screens they can open; the release is hidden from nobody.
   {
     id: 'exports-photos-accounts-counts-and-background-tabs-2026-12',
     revision: 1,
     status: 'published',
     title: 'Exports hold up to 100,000 rows, photo changes show in Place an Order, and Accounts counts are true',
     summary:
-      'A CSV export of items or books now holds up to 100,000 rows, and Excel and PDF say they hold the first 1,000. An item photo you change shows in Place an Order the next time you open it. Accounts shows the true count of catalog entries and priced items. A browser tab in the background waits until you come back to it before it shows an access change.',
+      'Excel and PDF exports of items, the Excel download on Item cost history and reading ISBNs from an Excel file had stopped working and work again. A CSV export now holds up to 100,000 rows. A changed item photo shows in Place an Order on the web the next time you open it, and on the phone after a pull down. Accounts shows true counts. A background tab waits for you before it shows an access change.',
     publishedAt: '2026-12-15T08:30:00Z',
     entries: [
+      {
+        id: 'excel-exports-and-excel-isbn-reading-work-again',
+        category: 'fixed',
+        area: 'Web app',
+        title: 'Excel and PDF item exports, Item cost history in Excel and reading ISBNs from Excel work again',
+        whatChanged:
+          'Exporting items or books to Excel or PDF from the export window, downloading Item cost history as Excel, and "Extract from file" or "Extract with AI" on an uploaded Excel (.xlsx) file in Bulk ISBN import had stopped working, and work again. CSV export kept working throughout.',
+        whyItMatters: 'Those downloads and that upload step failed for everyone who tried them.',
+        howItAffectsYou:
+          'Excel and PDF exports of items, the Excel download on Item cost history, and ISBNs from an uploaded Excel file work again. Excel and PDF item exports still hold the first 1,000 rows; choose CSV for more.',
+        whatToDo: 'If an Excel or PDF export failed for you recently, try it again.',
+      },
       {
         id: 'csv-export-holds-100000-rows-and-says-what-each-file-holds',
         category: 'improved',
@@ -444,11 +459,11 @@ export const RELEASES: Release[] = [
         area: 'Orders',
         title: 'A changed item photo shows in Place an Order on the next visit',
         whatChanged:
-          'A photo added to an item, replaced or removed now shows in Place an Order the next time you open it, on the web and in the phone app. Before, a change could take up to four hours to show there.',
+          'A photo added to an item, replaced or removed now shows in Place an Order on the web the next time you open it. In the phone app, pull down on Place an Order to refresh and it shows the change; without a pull the phone can still take up to four hours. Before, a change could take up to four hours to show on the web, and a pull on the phone did not show it either.',
         whyItMatters:
           'Place an Order kept using the photos it held from before your change for up to four hours.',
         howItAffectsYou:
-          'Open Place an Order after you change an item photo and it shows the change. A photo changed before this update can still take up to four hours to show.',
+          'On the web, open Place an Order after you change an item photo. On the phone, pull down on Place an Order first. A photo changed before this update can still take up to four hours to show.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['orders:request'], modules: ['orders'] },
       },

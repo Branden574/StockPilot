@@ -14,6 +14,7 @@ import { RELEASES } from './registry';
  */
 const ID = 'exports-photos-accounts-counts-and-background-tabs-2026-12';
 const PREVIOUS = 'item-boxes-on-five-screens-search-all-items-2026-12';
+const EXCEL = 'excel-exports-and-excel-isbn-reading-work-again';
 const EXPORT = 'csv-export-holds-100000-rows-and-says-what-each-file-holds';
 const PHOTOS = 'item-photo-changes-show-in-place-an-order-on-the-next-visit';
 const ACCOUNTS = 'accounts-counts-show-the-true-totals';
@@ -49,8 +50,9 @@ describe('the exports, photos, Accounts counts and tabs release: where it sits',
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
 
-  it('has four entries in the planned categories and areas, none with a link, and the release itself has no audience', () => {
+  it('has five entries in the planned categories and areas, none with a link, and the release itself has no audience', () => {
     expect(rel().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      [EXCEL, 'fixed', 'Web app'],
       [EXPORT, 'improved', 'Items and Books'],
       [PHOTOS, 'fixed', 'Orders'],
       [ACCOUNTS, 'fixed', 'Customers'],
@@ -67,17 +69,18 @@ describe('the exports, photos, Accounts counts and tabs release: who is told wha
     expect(entry(PHOTOS).audience).toEqual({ anyPermission: ['orders:request'], modules: ['orders'] });
     expect(entry(ACCOUNTS).audience).toEqual({ anyPermission: ['customers:manage'], modules: ['b2b_portal'] });
     expect(entry(TABS).audience).toBeUndefined();
+    expect(entry(EXCEL).audience).toBeUndefined();
   });
 
   it('offers every reader the release first, with the entries the reader can use, and leads the key /api/version serves', () => {
     const nobody = viewer('viewer', [], []);
     const everything = viewer('owner', ['items:export', 'orders:request', 'customers:manage'], ['orders', 'b2b_portal']);
-    expect(entryIdsFor(nobody)).toEqual([TABS]);
-    expect(entryIdsFor(everything)).toEqual([EXPORT, PHOTOS, ACCOUNTS, TABS]);
-    expect(entryIdsFor(viewer('manager', ['items:export'], []))).toEqual([EXPORT, TABS]);
-    expect(entryIdsFor(viewer('manager', ['orders:request'], []))).toEqual([TABS]);
-    expect(entryIdsFor(viewer('manager', ['orders:request'], ['orders']))).toEqual([PHOTOS, TABS]);
-    expect(entryIdsFor(viewer('manager', ['customers:manage'], ['b2b_portal']))).toEqual([ACCOUNTS, TABS]);
+    expect(entryIdsFor(nobody)).toEqual([EXCEL, TABS]);
+    expect(entryIdsFor(everything)).toEqual([EXCEL, EXPORT, PHOTOS, ACCOUNTS, TABS]);
+    expect(entryIdsFor(viewer('manager', ['items:export'], []))).toEqual([EXCEL, EXPORT, TABS]);
+    expect(entryIdsFor(viewer('manager', ['orders:request'], []))).toEqual([EXCEL, TABS]);
+    expect(entryIdsFor(viewer('manager', ['orders:request'], ['orders']))).toEqual([EXCEL, PHOTOS, TABS]);
+    expect(entryIdsFor(viewer('manager', ['customers:manage'], ['b2b_portal']))).toEqual([EXCEL, ACCOUNTS, TABS]);
     for (const v of [nobody, everything]) {
       expect(buildReleaseList(RELEASES, v, [], null).latestUnread?.id).toBe(ID);
     }
@@ -86,6 +89,17 @@ describe('the exports, photos, Accounts counts and tabs release: who is told wha
 });
 
 describe('the exports, photos, Accounts counts and tabs release: the words', () => {
+  it('says the Excel fix without a date, a duration, a library or an error code, and keeps CSV out of it', () => {
+    const e = entry(EXCEL);
+    expect(e.category).toBe('fixed');
+    expect(e.whatChanged).toContain('had stopped working, and work again');
+    expect(e.whatChanged).toContain('CSV export kept working throughout');
+    expect(e.whatToDo).toBe('If an Excel or PDF export failed for you recently, try it again.');
+    for (const text of [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]) {
+      expect(text).not.toMatch(/exceljs|uuid|node|package|library|ERR_|\b\d{4}-\d{2}\b|since|days?\b|weeks?\b|hours?\b/i);
+    }
+  });
+
   it('says the export limits with the numbers the export code holds, and promises nothing beyond them', () => {
     const t = entry(EXPORT).whatChanged;
     expect(EXPORT_CSV_ROW_LIMIT).toBe(100_000);
@@ -104,7 +118,9 @@ describe('the exports, photos, Accounts counts and tabs release: the words', () 
 
   it('says the photo change shows on the next visit, names the four hours, and says nothing about a broken image', () => {
     const e = entry(PHOTOS);
-    expect(e.whatChanged).toContain('the next time you open it');
+    expect(e.whatChanged).toContain('on the web the next time you open it');
+    expect(e.whatChanged).toContain('pull down on Place an Order');
+    expect(e.whatChanged).toContain('without a pull the phone can still take up to four hours');
     expect(e.whatChanged).toContain('up to four hours');
     expect(e.howItAffectsYou).toContain('up to four hours');
     for (const text of [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]) {
