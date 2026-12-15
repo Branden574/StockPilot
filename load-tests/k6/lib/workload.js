@@ -621,7 +621,8 @@ const ACTIONS = {
     surface: 'phone',
     kind: 'write',
     run(who) {
-      const item = pick(POOLS.order);
+      // The cadence layout places an order in the person's own warehouse (a restricted person may not order from another).
+      const item = who.cad ? pick(CAD_WH[writeWarehouse(who)].order) : pick(POOLS.order);
       const body = {
         idempotencyKey: crypto.randomUUID(),
         placerUserId: who.session.userId,

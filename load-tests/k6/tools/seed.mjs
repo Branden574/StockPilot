@@ -247,6 +247,9 @@ ${whIds
           from public.purchase_order_items l join public.inventory_items i on i.id = l.item_id
          where l.organization_id = ${org} and i.warehouse_id = ${lit(whIds[w])}
          order by l.purchase_order_id, l.item_id) r),
+    'order', (select coalesce(json_agg(r), '[]') from (
+        select id, warehouse_id as "warehouseId" from (${eligible(w)}) e
+          join public.inventory_items i2 using (id) order by rn limit 200) r),
     'eligibleCount', (select count(*) from (${eligible(w)}) e),
     'adjust', (select coalesce(json_agg(r), '[]') from (
         select id from (${eligible(w)}) e
@@ -355,7 +358,7 @@ analyze public.cycle_counts; analyze public.cycle_count_lines; analyze public.pu
     accounts,
     byWarehouse: whIds.map((_id, w) => {
       const p = pools[`w${w}`];
-      return { read: p.read, other: p.other, receive: p.receive, adjust: p.adjust.map((r) => r.id) };
+      return { read: p.read, other: p.other, receive: p.receive, order: p.order, adjust: p.adjust.map((r) => r.id) };
     }),
     // The hot item: the first of the first warehouse's adjust pool. The hot location is that
     // warehouse's Unplaced location, which holds every item's stock.
