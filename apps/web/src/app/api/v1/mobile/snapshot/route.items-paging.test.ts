@@ -24,6 +24,12 @@ import {
  * The snapshot's items can be asked for a page at a time: ?itemsLimit=<n> for
  * the first page, and ?itemsLimit=<n>&itemsAfter=<item id> for a later one.
  * A request with neither is answered as it always was (route.golden.test.ts).
+ *
+ * Security invariant: a later page is never a way around what page one refuses or
+ * narrows. It gets every refusal page one gets (sign-in, set-up owed, module
+ * state, warehouse access, rate limit, item permission), the caller's warehouse
+ * scope and the since filter on every page, and its bucket is keyed on the
+ * verified user.
  */
 
 vi.mock('@/lib/auth/api-context', () => ({ withApiContext: vi.fn() }));
