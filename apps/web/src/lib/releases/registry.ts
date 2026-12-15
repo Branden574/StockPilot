@@ -313,7 +313,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-15T07:44:00Z (the first whole minute at or after the last of the five went live), directly below this one, above the item boxes release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-long-lists-imports-order-form (2026-12-15; was: '2026-12-15T07:44:00Z'): the web release of the long lists, purchase order imports and the public order form is
     // published at 2026-12-15T09:49:00Z (the first whole minute at or after the last of the three went live), directly below this one, above the exports, photos, Accounts counts and tabs release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T09:49:00Z',
+    // Moved again by docs/whats-new-phone-photos-and-import-lines (2026-12-15; was: '2026-12-15T09:49:00Z'): the phone release of Place an Order photos and the import review lines is
+    // published at 2026-12-15T10:15:00Z, directly below this one, above the long lists release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T10:15:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -398,6 +400,56 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T10:15:00Z, the first whole minute after the phone update was created (2026-12-15T10:14:05Z): the update for runtime 1.5.0, update group cbd21510-065b-452b-8301-32d3f3bb5da1, JS only, built from the squash 92e4ca6a74 of pull request #1217 (branch phone/sitting-1215). The Liquid Glass placeholder above takes the same minute. No web change and no database change.
+  // Where each sentence comes from (apps/mobile at 92e4ca6a7; DK/f11/phone1215/WHATS-NEW-FACTS.md):
+  // - photos follow a change on the next visit: src/lib/order-storefront/session.ts focus() reads the photos with visit = true (line 951); readPhotos (lines 727-737) reads them again on a visit when photosDueOnVisit says so, and records this phone's own read time (photosReadAt, line 750). photosDueOnVisit and PHOTO_VISIT_REREAD_MS = 60 * 1000 are in src/lib/order-storefront/setup.ts (lines 157 and 172-178): never read since the warehouse opened, or read a minute ago or more. Inside that minute a changed photo waits for the next visit after it, or a pull down (refresh() passes force, line 938). A read that fails leaves the pictures on screen (readPhotosNow, the facts file). The server side, a photo write expiring the order photo maps, is #1205 (live since 07:17Z).
+  // - "before this update the phone needed a pull down, or up to four hours": PHOTO_REFRESH_MS = 4 hours (setup.ts line 152) and the pull down (refresh(), line 938). The entry says the pull down asked for by the earlier Place an Order photo entry (item-photo-changes-show-in-place-an-order-on-the-next-visit, release exports-photos-accounts-counts-and-background-tabs-2026-12) is no longer needed on the phone. That earlier entry is NOT edited: it was true when published, and registry.test.ts and the other release tests do not require an older entry to be revised when a later one supersedes a sentence of it (each pins its own text).
+  // - photos audience: orders:request and the Orders module, the gate of the phone storefront (as the phone order entries have it).
+  // - the import review: app/po-import/[id].tsx reads the first page with the exact count (line 432, count: 'exact'; PO_IMPORT_LINES_PAGE = 500, src/lib/po-import-lines.ts), prints LINES from that count (line 832, lineTotal), says "Showing the first 500 of N lines." (linesCutSentence, po-import-lines.ts, shown at line 960), offers the next 500 lines on a button (showMoreLabel, "Show N more lines", lines 972-981; the page is read after the last shown line_number, line 550), and withholds Approve until every line is shown (everyLineShown, line 605; the sentence at lines 962-966). Before: the screen read .limit(500) and printed LINES from the array length (the header comment of po-import-lines.ts). The total worked out from the lines when the document has none shows only when every line is shown (the facts file).
+  // - the import review says nothing about the server: whether the server approves lines past 1,000 was changed by #1213 (web, in the long lists release), not by this update, so this entry does not say that every line of any size is approved.
+  // - import review audience: purchase_orders:read or purchase_orders:manage with the po_imports module: the drawer link and the scan entry are for purchase_orders:manage (src/screens/po-imports.tsx line 109), and the facts file says members who may open imports see the review while Approve and Cancel are for those who manage; both permissions are named so nobody who can open the review is left out.
+  // - deliberately NOT announced: the Notifications screen reading once per burst of live updates (src/lib/burst-reader.ts, app/(drawer)/notifications.tsx line 125). The facts file says a person sees nothing different, so there is nothing for a reader to act on or notice; an entry would only claim "faster", which is not measured.
+  // - not in this update, so not mentioned: the receive screen, the scan notice and the Notifications focus rule (a later phone update).
+  // - audience of the release: none; each entry carries its own.
+  {
+    id: 'phone-order-photos-and-import-review-lines-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: order photos follow a photo change, and the import review shows every line',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), Place an Order shows a changed item photo the next time you visit it, without a pull down, and the purchase order import review shows the true number of lines and lets you load all of them.',
+    publishedAt: '2026-12-15T10:15:00Z',
+    entries: [
+      {
+        id: 'phone-order-photos-follow-a-photo-change-on-the-next-visit',
+        category: 'improved',
+        area: 'Orders',
+        title: 'On the phone, Place an Order shows a changed photo on your next visit, without a pull down',
+        whatChanged:
+          'In the phone app, an item photo that was added, replaced or removed, on the web or on the phone, now shows the next time you open or return to Place an Order, without pulling down. This holds when the phone has not read the photo list in the last minute and is online; within that minute a changed photo waits for your next visit after it, or a pull down. If the read fails, the pictures already on the screen stay. The pull down that the earlier Place an Order photo note asked for on the phone is no longer needed.',
+        whyItMatters:
+          'Before this update, the phone showed a changed photo only after a pull down or up to four hours later.',
+        howItAffectsYou:
+          'Open Place an Order, or come back to it, and the photos are the current ones. Pulling down still reads everything again at once.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['orders:request'], modules: ['orders'] },
+      },
+      {
+        id: 'phone-po-import-review-shows-every-line',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'On the phone, the purchase order import review shows the true line count and every line',
+        whatChanged:
+          'In the phone app, the purchase order import review now shows the true number of lines next to LINES, where it used to stop at 500. When an import has more than 500 lines, the first 500 are shown with "Showing the first 500 of N lines." and a button for the next lines, 500 at a time, for example "Show 500 more lines". Approve appears once every line is shown.',
+        whyItMatters:
+          'It matters for imports longer than 500 lines: before, the screen showed 500 lines as if they were all of them.',
+        howItAffectsYou:
+          'An import of 500 lines or fewer looks as before, apart from the exact count. The lines past the first 500 are read when you tap the button. When the document has no total of its own, the total worked out from its lines shows once every line is shown.',
+        whatToDo: 'No action needed. To approve a long import, tap the button until every line is shown.',
+        audience: { anyPermission: ['purchase_orders:read', 'purchase_orders:manage'], modules: ['po_imports'] },
       },
     ],
   },
