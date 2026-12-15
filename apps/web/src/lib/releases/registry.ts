@@ -311,7 +311,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-15T06:08:00Z, directly below this one, above the Authenticator set-up list release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-export-photos-counts-tabs (2026-12-15; was: '2026-12-15T06:08:00Z'): the web release of larger exports, photo changes in Place an Order, true Accounts counts and background tabs is
     // published at 2026-12-15T07:44:00Z (the first whole minute at or after the last of the five went live), directly below this one, above the item boxes release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T07:44:00Z',
+    // Moved again by docs/whats-new-long-lists-imports-order-form (2026-12-15; was: '2026-12-15T07:44:00Z'): the web release of the long lists, purchase order imports and the public order form is
+    // published at 2026-12-15T09:49:00Z (the first whole minute at or after the last of the three went live), directly below this one, above the exports, photos, Accounts counts and tabs release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T09:49:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -396,6 +398,68 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T09:49:00Z (the first whole minute at or after the last of the three went live: 2026-12-15T09:49:00Z; the last of the three went live at 09:48:17Z); the Liquid Glass placeholder above takes the same minute: three web changes, pull requests #1212 (merge c448fea21c), #1213 (merge 06a8bc1fd4) and #1214 (merge 0aaea3b53a), no database change and no phone change.
+  // Where each sentence comes from (paths under apps/web/src; the lines are checked against origin/main 0aaea3b53 after the three merged):
+  // - the Customers list and the Price lists list: server/services/customers.ts listPage (limit CUSTOMERS_LIST_LIMIT + 1, line 205; cut when more than the limit, line 225) and the price lists page (limit PRICE_LISTS_LIST_LIMIT + 1, line 418; cut, line 426); CUSTOMERS_LIST_LIMIT = 500 and PRICE_LISTS_LIST_LIMIT = 200 (lib/list-limit-copy.ts lines 22 and 25); the two sentences are CUSTOMERS_LIST_LIMIT_COPY and PRICE_LISTS_LIST_LIMIT_COPY (lib/list-limit-copy.ts lines 28 and 31), shown under the cut list (components/customers/customers-panel.tsx lines 230 and 717) from the page (app/(dashboard)/dashboard/customers/page.tsx lines 78-79, 134-135).
+  // - the family suggestions: server/services/product-group-linking.ts (scan of FAMILY_SCAN_LIMIT = 1,000, lib/list-limit-copy.ts line 34; a one-row probe after a read that filled the scan sets scanCut, lines 174-178); the sentence is FAMILY_SCAN_LIMIT_COPY (lib/list-limit-copy.ts line 37), shown by app/(dashboard)/dashboard/product-groups/link/page.tsx lines 81-83. What is suggested does not change (DK/f11/cuts4/body.md).
+  // - "Before, these lists ended without a word": DK/f11/cuts4/body.md (What was wrong).
+  // - the phone snapshot flags of the same pull request (openPOsCut, openCycleCountsCut, app/api/v1/mobile/snapshot/route.ts) are not announced: no phone screen reads them.
+  // - entry 1 audience: none. The three screens have different gates (Accounts: customers:manage and the b2b_portal module; Review product families: sports:manage and the sports module), which one audience cannot name together, so the entry is shown to every member, as #1203's entry was.
+  // - approving an import reads every line: server/services/po-imports.ts get() reads the lines through readAllLines (lines 596 and 608-630: pages of PAGE_SIZE by line_number, a failed or non-advancing page throws), and approve() reads through get() (line 1776), so it works from every line; the review page (app/(dashboard)/dashboard/purchase-orders/imports/[id]/page.tsx line 76) and the CSV export (app/api/po-imports/[id]/export.csv/route.ts line 111) read through the same get(). Before: one select answered at most 1,000 rows (the comment at po-imports.ts lines 589-595; DK/f11/importlines/WHATS-NEW-FACTS.md). The facts file says no import is near that size, so the entry says only that it matters for imports longer than 1,000 lines and claims nothing about any order.
+  // - the phone: the phone's approve button calls the same server step, but no phone file changed, and its own review list still shows only the first 500 lines of a very large import (the facts file); the entry therefore says nothing about the phone.
+  // - entry 2 audience: purchase_orders:manage and the po_imports module, the gate of the imports pages (app/(dashboard)/dashboard/purchase-orders/imports/page.tsx line 99, server/services/po-imports.ts line 364).
+  // - the public order link: server/services/public-catalog.ts CATALOG_LIMIT = 500 (line 113); pickShownEligible takes the first CATALOG_LIMIT of the eligible items by display name (lines 416-444); getPublicCatalogViewForLink returns the items and the total (line 462); the sentence is publicCatalogCutCopy (lib/list-limit-copy.ts lines 71-75), shown only above 500 by app/r/[token]/page.tsx (lines 300 and 333). Every item shown can be ordered: the submit check asks about exactly the submitted ids (app/api/v1/public/order-requests/route.ts lines 491-516, fetchAllRowsByIds). Its photo is shown when it has one: app/api/v1/public/catalog-thumbnails/route.ts signs for pickShownEligible's items, the items the page shows. The other items of a long link cannot be reached from the page (facts file).
+  // - entry 3 audience: public_links:manage, the people who manage public links (as the public visibility entry has it); shoppers are not members and are not told. No production figure is given: the facts file says no link is near 500 items today.
+  // - audience of the release: none.
+  {
+    id: 'long-lists-imports-and-the-public-order-form-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Long lists say when they stop, import approval reads every line, and long public order links say their size',
+    summary:
+      'Customers, price lists and item family suggestions now say so when they stop before the end of a very long list. Approving a purchase order import reads every line, which matters for imports longer than 1,000 lines. A public order link with more than 500 items says how many items it holds.',
+    publishedAt: '2026-12-15T09:49:00Z',
+    entries: [
+      {
+        id: 'lists-say-when-they-stop-before-the-end',
+        category: 'improved',
+        area: 'Customers',
+        title: 'Customers, price lists and item family suggestions say when they stop before the end',
+        whatChanged:
+          'The Customers list and the Price lists list on Accounts, and the suggestions on Review product families, now say so when they stop before the end. Accounts shows the 500 newest customers and the first 200 price lists by name, and says "Showing the 500 newest customers." or "Showing the first 200 price lists by name." under a list that is cut. The suggestions are worked out from the first 1,000 ungrouped items by name, and the page says so when there are more.',
+        whyItMatters: 'Before, these lists ended without a word, so a very long list looked complete.',
+        howItAffectsYou:
+          'You see a sentence only when a list is longer than the page shows. The rows shown, their order and what is suggested are the same as before. This matters only for very long lists.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'purchase-order-import-approval-reads-every-line',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Approving a purchase order import reads every line of the import',
+        whatChanged:
+          'Approving a purchase order import now reads every line of the import, however long, and the review page and the CSV export of the import carry every line too. If a part of the import cannot be read, the approval stops with an error instead of using part of it. Before, an import of more than 1,000 lines was approved into an order holding only its first 1,000 lines.',
+        whyItMatters: 'It matters only for imports longer than 1,000 lines.',
+        howItAffectsYou:
+          'Nothing changes for an import of 1,000 lines or fewer, for who can approve, or for how lines are matched to items.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'public-order-links-with-over-500-items-say-how-many',
+        category: 'improved',
+        area: 'Public request links',
+        title: 'A public order link with more than 500 items says how many items it holds',
+        whatChanged:
+          'A public order link that offers more than 500 items in the chosen warehouse shows the first 500 by name and says "Showing the first 500 of N items.", where N is the number of items the link offers. Every item shown can be ordered, and its photo is shown when it has one. A link that offers 500 items or fewer is unchanged.',
+        whyItMatters: 'Before, a link with more items than the page shows did not say so.',
+        howItAffectsYou:
+          'The other items of such a link still cannot be reached from the page. This matters only for links with more than 500 items.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['public_links:manage'] },
       },
     ],
   },

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-long-lists-imports-order-form (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T07:44:00Z): the published release long-lists-imports-and-the-public-order-form-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T09:49:00Z. Nothing is loosened.
 // Re-pinned by docs/whats-new-export-photos-counts-tabs (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T06:08:00Z): the published release exports-photos-accounts-counts-and-background-tabs-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T07:44:00Z. Nothing is loosened.
 // Re-pinned by docs/whats-new-item-pickers (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T02:30:00Z): the published release item-boxes-on-five-screens-search-all-items-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T06:08:00Z. Nothing is loosened.
 
@@ -33,12 +34,12 @@ describe('the authenticator set-up list release: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the pending invitations release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[3]!.id).toBe(ID);
-    expect(RELEASES[4]!.id).toBe(PREVIOUS);
+    expect(RELEASES[4]!.id).toBe(ID);
+    expect(RELEASES[5]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-15T02:30:00Z');
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -48,8 +49,8 @@ describe('the authenticator set-up list release: where it sits', () => {
       const viewer: ReleaseViewer = { role, permissions: ['members:invite'], enabledModules: [] };
       expect(visibleReleases(RELEASES, viewer).map((r) => r.id), role).toContain(ID);
       const list = buildReleaseList(RELEASES, viewer, [], null);
-      expect(list.releases[2]!.id).toBe(ID);
-      expect(list.latestUnread?.id).toBe('exports-photos-accounts-counts-and-background-tabs-2026-12');
+      expect(list.releases[3]!.id).toBe(ID);
+      expect(list.latestUnread?.id).toBe('long-lists-imports-and-the-public-order-form-2026-12');
     }
     const without: ReleaseViewer = { role: 'admin', permissions: [], enabledModules: [] };
     expect(visibleReleases(RELEASES, without).map((r) => r.id), 'admin without').not.toContain(ID);
@@ -60,7 +61,7 @@ describe('the authenticator set-up list release: where it sits', () => {
       expect(buildReleaseList(RELEASES, viewer, [], null).latestUnread?.id).not.toBe(ID);
     }
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`exports-photos-accounts-counts-and-background-tabs-2026-12@1:published|item-boxes-on-five-screens-search-all-items-2026-12@1:published|${ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`long-lists-imports-and-the-public-order-form-2026-12@1:published|exports-photos-accounts-counts-and-background-tabs-2026-12@1:published|item-boxes-on-five-screens-search-all-items-2026-12@1:published|${ID}@1:published|`)).toBe(true);
   });
 
   it('has the one entry, with no link, told to the owner and admin roles who hold Invite members', () => {
