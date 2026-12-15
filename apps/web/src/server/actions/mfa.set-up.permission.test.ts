@@ -259,6 +259,22 @@ describe('a confirmation the service fails on its side', () => {
     expect(reportRefusedAfterPermission).toHaveBeenCalledWith('user-1', 'set_up');
   });
 
+  it('is reported for a 5xx the SDK names a retryable fetch error, not for no answer at all', async () => {
+    mfaStub.verify.mockResolvedValueOnce({
+      data: null,
+      error: { name: 'AuthRetryableFetchError', status: 500, message: 'failed' },
+    });
+    await run();
+    expect(reportRefusedAfterPermission).toHaveBeenCalledTimes(1);
+    vi.mocked(reportRefusedAfterPermission).mockClear();
+    mfaStub.verify.mockResolvedValueOnce({
+      data: null,
+      error: { name: 'AuthRetryableFetchError', status: 0, message: 'failed' },
+    });
+    await run();
+    expect(reportRefusedAfterPermission).not.toHaveBeenCalled();
+  });
+
   it('is not reported for a wrong code', async () => {
     mfaStub.verify.mockResolvedValueOnce({ data: null, error: WRONG_CODE });
     await run();

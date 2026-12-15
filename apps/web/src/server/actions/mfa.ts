@@ -99,6 +99,17 @@ function mfaCodeFailure(
   return err('internal_error', MFA_CODE_NOT_CHECKED);
 }
 
+/**
+ * The sign-in service failed on its own side: an answer this code does not
+ * know, or a 5xx (the SDK names a 5xx a retryable fetch error and gives its
+ * status; an answer that never came has no status). A wrong code is neither.
+ */
+function answeredOnItsOwnSide(error: GoTrueError): boolean {
+  const outcome = classifyMfaCodeError(error);
+  if (outcome === 'unchecked') return true;
+  return outcome === 'no_answer' && typeof error.status === 'number' && error.status >= 500;
+}
+
 /** The set-up could not confirm the session's account before the code was checked. */
 const SETUP_SESSION_UNCONFIRMED = 'Could not confirm your sign-in just now. Try again in a moment.';
 /** The set-up's permission could not be written, so the confirmation was not asked for. */
@@ -339,7 +350,7 @@ export async function verifyEnrollmentAction(input: {
     if (vErr) {
       // The service failing on its side after the permission was written is
       // not a wrong code: reported once an hour per account, counts only.
-      if (permission === 'written' && classifyMfaCodeError(vErr) === 'unchecked') {
+      if (permission === 'written' && answeredOnItsOwnSide(vErr)) {
         await reportRefusedAfterPermission(session.userId, 'set_up');
       }
       // A security event for a set-up code the sign-in service judged wrong
