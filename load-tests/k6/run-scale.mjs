@@ -360,7 +360,7 @@ function parseSteps(text) {
     const cadenceS = Number(m[2]);
     if (!(cadenceS > 0)) throw new Error('A step cadence must be above 0 s.');
     if (seconds(m[3]) > 50 * 60) throw new Error('A step is limited to 50m (sessions last 1 h).');
-    out.push({ name: m[1], cadenceS, duration: m[3] });
+    out.push({ name: m[1], cadenceS, duration: m[3], durationS: seconds(m[3]) });
   }
   if (out.length === 0) throw new Error('--steps is empty.');
   return out;

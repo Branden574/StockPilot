@@ -308,8 +308,9 @@ function markdown(run, steps, outbound) {
   const L = [];
   L.push(`# Load test report: ${run.label || run.startedAt}`, '');
   L.push(
-    `Local only. App ${run.baseUrl}, database on this machine. Seeded ${run.items} items, ${run.usersPerRole} accounts per role` +
-      ` (organization ${run.organizationId}). Each step ran ${run.duration}` +
+    `Local only. App ${run.baseUrl}, database on this machine. Seeded ${run.items} items, ` +
+      `${run.cadence ? `${run.cadence.accounts} accounts over ${run.cadence.warehouses ?? '?'} warehouses (head-count ${JSON.stringify(run.cadence.headcount)})` : `${run.usersPerRole} accounts per role`}` +
+      ` (organization ${run.organizationId}). ${run.cadence ? `Steps: ${run.cadence.steps.map((x) => `${x.name} (every ${x.cadenceS} s for ${x.duration})`).join(', ')}` : `Each step ran ${run.duration}`}` +
       `${run.warmup && !/^0s?$/.test(run.warmup) ? `, after one ${run.warmup} warm-up run that is not reported` : ''}.` +
       ` The app was ${run.server || 'started by hand'}; NEXT_PUBLIC_LIQUID_GLASS ${liquidGlassText(run.liquidGlass)}.`,
     '',
@@ -392,9 +393,10 @@ function markdown(run, steps, outbound) {
       const pass = (v, lim) => (v === null || v === undefined ? 'not measured' : v < lim ? 'met' : 'NOT met');
       L.push(
         `Cadence mode: every account one action every ${c.cadenceS} s. Offered ${c.offeredPerMinute} actions a minute; ` +
-          `${s.counts.iterations} iterations ran of ${s.plannedIterations ?? '-'} planned ` +
-          `(${s.plannedIterations ? (((s.counts.iterations - s.plannedIterations) / s.plannedIterations) * 100).toFixed(2) : '-'}% from the plan), ` +
-          `${s.counts.dropped_iterations} dropped.`,
+          `${c.actionsTotal} actions started plus ${s.counts.dropped_iterations} dropped = ${c.actionsTotal + s.counts.dropped_iterations} offered, of ${s.plannedIterations ?? '-'} planned ` +
+          `(started alone is ${s.plannedIterations ? (((c.actionsTotal - s.plannedIterations) / s.plannedIterations) * 100).toFixed(2) : '-'}% from the plan, ` +
+          `offered ${s.plannedIterations ? (((c.actionsTotal + s.counts.dropped_iterations - s.plannedIterations) / s.plannedIterations) * 100).toFixed(2) : '-'}%). ` +
+          `The iterations k6 counts (${s.counts.iterations}) also hold the phone sync and tab poll scenarios.`,
         '',
         `Stock-write share of actions: ${c.stockWriteShare === null ? '-' : (c.stockWriteShare * 100).toFixed(1)}% ` +
           `(target ${(c.stockWriteShareTarget * 100).toFixed(0)}%; ${c.stockWrites} of ${c.actionsTotal}: adjust, receive and pick completion; orders and counts are counted apart).`,
