@@ -21,9 +21,10 @@ vi.mock('@/lib/rate-limit', () => ({
 }));
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { makeSupabaseStub, servedLikePostgrest, type MockCall } from '@/test/supabase-mock';
+import { makeSupabaseStub, type MockCall } from '@/test/supabase-mock';
 
 import { GET } from './route';
+import { isHeadRequest, servedWithCounts } from './reread-test-helpers';
 
 const PO_ID = '11111111-1111-4111-8111-111111111111';
 const line = (i: number) => ({
@@ -40,7 +41,7 @@ type Answer = (call: MockCall) => { data: unknown; error: { message: string } | 
 
 function setUp(lineCount: number, wrap?: (served: Answer) => Answer) {
   const all = Array.from({ length: lineCount }, (_, i) => line(i + 1));
-  const served = servedLikePostgrest(all.slice().reverse()) as Answer;
+  const served = servedWithCounts(all) as Answer;
   const lineReads: MockCall[] = [];
   const stub = makeSupabaseStub({
     'warehouses.select': { data: [], error: null },
@@ -60,7 +61,7 @@ function setUp(lineCount: number, wrap?: (served: Answer) => Answer) {
       error: null,
     },
     'purchase_order_items.select': (call) => {
-      lineReads.push(call);
+      if (!isHeadRequest(call)) lineReads.push(call);
       return (wrap ? wrap(served) : served)(call);
     },
   });

@@ -27,9 +27,10 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: adminClient }));
 
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
 import { withApiContext } from '@/lib/auth/api-context';
-import { makeSupabaseStub, servedLikePostgrest, type MockCall } from '@/test/supabase-mock';
+import { makeSupabaseStub, type MockCall } from '@/test/supabase-mock';
 
 import { GET } from './route';
+import { isHeadRequest, servedWithCounts } from './reread-test-helpers';
 
 const CC_ID = '22222222-2222-4222-8222-222222222222';
 const OTHER_CC_ID = '33333333-3333-4333-8333-333333333333';
@@ -66,7 +67,7 @@ function setUp(
   // A different count's lines, in the same table: never part of this answer.
   const decoys = Array.from({ length: 1500 }, (_, i) => line(900_000 + i, OTHER_CC_ID));
   const secondLines = Array.from({ length: opts.second ?? 0 }, (_, i) => line(500_000 + i, 'second-count'));
-  const served = servedLikePostgrest([...decoys, ...all, ...secondLines].reverse()) as Answer;
+  const served = servedWithCounts([...decoys, ...all, ...secondLines]) as Answer;
   const lineReads: MockCall[] = [];
   const counts = [
     { ...header(CC_ID, 7), lines: all.slice(0, 1000).map(embeddedShape) },
@@ -80,7 +81,7 @@ function setUp(
     // What the data API does to the embedded list: the first 1,000 only.
     'cycle_counts.select': { data: counts, error: null },
     'cycle_count_lines.select': (call) => {
-      lineReads.push(call);
+      if (!isHeadRequest(call)) lineReads.push(call);
       return (opts.wrap ? opts.wrap(served) : served)(call);
     },
   });
