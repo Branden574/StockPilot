@@ -6,7 +6,11 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
-import { cronAttemptRecorder, readCronAttempts } from '@/server/services/lib/cron-sweep';
+import {
+  cronAttemptRecorder,
+  readCronAttempts,
+  sweepUntilDeadline,
+} from '@/server/services/lib/cron-sweep';
 import {
   prewarmInventoryList,
   type InventoryListPrewarmResult,
@@ -20,7 +24,8 @@ import {
   type PhoneThumbMapPrewarmResult,
 } from '@/server/loaders/orders-phone-catalog';
 
-import { KNOWN_HOT_ORG_IDS, ORG_SWEEP_CAP, ORG_SWEEP_WINDOW, planOrgSweep } from './org-sweep';
+import { KNOWN_HOT_ORG_IDS, ORG_SWEEP_CONCURRENCY, planOrgSweep } from './org-sweep';
+import { readRecentlyActiveOrgIds } from './recent-activity';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,10 +57,11 @@ const ORG_PAGE_SIZE = 1000;
  *   • KNOWN-HOT orgs (org-sweep.ts) keep the full treatment: orders-new
  *     catalog per warehouse pair + Items/Books 'all' AND per-warehouse
  *     variants.
- *   • EVERY OTHER ACTIVE ORG — any org with ≥1 accepted member, up to
- *     ORG_SWEEP_WINDOW a run, least recently warmed first, so with C warmed
- *     per run every one is warmed within ceil(N / C) runs (disclosed, see
- *     org-sweep.ts for the budget math) — gets the Items/Books 'all'
+ *   • EVERY OTHER ACTIVE ORG — any org with ≥1 accepted member, as many a
+ *     run as the time budget allows (no count cap), recently active ones
+ *     first (three for each idle one), each group least recently warmed
+ *     first, so the ones a run does not reach go first next run (see
+ *     org-sweep.ts) — gets the Items/Books 'all'
  *     variant, the one nearly every manager request resolves to. The
  *     cold-visit killer: before this sweep a first visit to any
  *     non-hot org paid ~4.8s of cold loaders at 50k-item scale.
@@ -123,18 +129,17 @@ export async function GET(req: Request) {
     // 1) Enumerate every org worth warming — FULL SWEEP ONLY: ≥1
     //    ACCEPTED member (the empty !inner() embed is a pure join
     //    filter — no member rows ship back), ALL of them, in id order, a
-    //    page at a time. planOrgSweep then takes the ORG_SWEEP_WINDOW
-    //    least recently warmed (plus the known-hot orgs, first), by the
-    //    time this cron last started each (cron_sweep_attempts, job
-    //    'prewarm'); an org the deadline leaves keeps its old time and goes
-    //    first next run. (It used to take the 50 most recently updated, so
-    //    an org past the 48th was never warmed.) The hot tier skips the
-    //    query entirely — its org list is the KNOWN_HOT_ORG_IDS constant.
+    //    page at a time. planOrgSweep then orders ALL of them (the known-hot
+    //    orgs first): recently active before idle, each by the time this
+    //    cron last started each (cron_sweep_attempts, job 'prewarm'); the
+    //    time budget, not a count, decides how many start, and an org the
+    //    deadline leaves keeps its old time and goes first next run. The hot
+    //    tier skips the query entirely — its org list is the
+    //    KNOWN_HOT_ORG_IDS constant.
     let sweepOrgIds: string[] = [...KNOWN_HOT_ORG_IDS];
     let activeOrgTotal: number | null = null;
-    let truncatedByCap = 0;
-    let runsToCoverAll = 1;
-    let windowOrgIds = new Set<string>();
+    let recentlyActiveTotal: number | null = null;
+    let restOrgIds = new Set<string>();
     if (!hotOnly) {
       const activeOrgIds: string[] = [];
       for (let from = 0; ; from += ORG_PAGE_SIZE) {
@@ -153,7 +158,7 @@ export async function GET(req: Request) {
         for (const r of page) activeOrgIds.push(r.id);
         if (page.length < ORG_PAGE_SIZE) break;
       }
-      // Ordering only: if this read fails (reported), the window moves with
+      // Ordering only: if this read fails (reported), the order moves with
       // the clock instead (planOrgSweep), never the same first ones by id.
       let lastWarmed: Map<string, number> | null = null;
       try {
@@ -161,18 +166,25 @@ export async function GET(req: Request) {
       } catch (err) {
         void reportError(err, { tag: 'cron.prewarm-orders-catalog.attempts', level: 'warning' });
       }
+      // Ordering only, too: if this read fails (reported), everyone counts
+      // as recently active and the order is least recently warmed alone.
+      let recentOrgIds: Set<string> | null = null;
+      try {
+        recentOrgIds = await readRecentlyActiveOrgIds(admin, Date.now());
+      } catch (err) {
+        void reportError(err, { tag: 'cron.prewarm-orders-catalog.activity', level: 'warning' });
+      }
       const plan = planOrgSweep({
         knownHotOrgIds: KNOWN_HOT_ORG_IDS,
         activeOrgIds,
-        windowSize: ORG_SWEEP_WINDOW,
+        recentOrgIds,
         lastWarmed,
         now: Date.now(),
       });
       sweepOrgIds = plan.orgIds;
-      windowOrgIds = new Set(plan.windowOrgIds);
+      restOrgIds = new Set(plan.restOrgIds);
       activeOrgTotal = activeOrgIds.length;
-      truncatedByCap = plan.outsideWindow;
-      runsToCoverAll = plan.runsToCoverAll;
+      recentlyActiveTotal = plan.recent;
     }
 
     // 2) Warehouse pairs — KNOWN-HOT orgs only. The orders-new picker
@@ -244,28 +256,36 @@ export async function GET(req: Request) {
     //    sweepOrgIds, so a deadline can only ever shed the cold tail.
     //    Per-view errors are captured inside prewarmInventoryList; the
     //    try/catch is belt-and-braces isolation.
-    //    Each window org's attempt is recorded as it starts (the stamp is
+    //    Each non-hot org's attempt is recorded as it starts (the stamp is
     //    sent before its warm and awaited after it); a failed write never
-    //    stops the sweep and is reported once.
+    //    stops the sweep and is reported once. One org at a time
+    //    (ORG_SWEEP_CONCURRENCY), none started after the deadline
+    //    (sweepUntilDeadline), a throwing org never stops the others.
     const recorder = cronAttemptRecorder(admin, 'prewarm', {
       failuresBefore: new Map(),
       reportTag: 'cron.prewarm-orders-catalog.attempts',
       countFailures: false,
     });
     const inventory: InventoryListPrewarmResult[] = [];
-    for (const orgId of sweepOrgIds) {
-      if (Date.now() > deadlineAt) {
-        skippedForBudget += 1;
-        continue;
-      }
-      const finish = windowOrgIds.has(orgId) ? recorder.start(orgId) : null;
-      try {
-        inventory.push(await prewarmInventoryList(orgId));
-      } catch (err) {
-        console.warn(`[prewarm] inventory sweep failed for org ${orgId}:`, err);
-      }
-      if (finish) await finish('neither');
+    const sweep = await sweepUntilDeadline(
+      sweepOrgIds,
+      { concurrency: ORG_SWEEP_CONCURRENCY, deadlineAt },
+      async (orgId) => {
+        const finish = restOrgIds.has(orgId) ? recorder.start(orgId) : null;
+        try {
+          return await prewarmInventoryList(orgId);
+        } finally {
+          if (finish) await finish('neither');
+        }
+      },
+    );
+    for (const entry of sweep.entries) {
+      if (!entry.started) continue;
+      if (entry.ok) inventory.push(entry.value);
+      else console.warn(`[prewarm] inventory sweep failed for org ${entry.item}:`, entry.error);
     }
+    skippedForBudget += sweep.leftForNextRun;
+    const orgsStarted = sweep.started;
 
     // 4) Per-warehouse cookie variants — known-hot pairs only (see the
     //    tier note above). Last on purpose: least-hit surface, first to
@@ -288,8 +308,8 @@ export async function GET(req: Request) {
     // NO SILENT CAPS: any shed work gets a log line, not just a
     // response field nobody reads.
     // NO SILENT CAPS: work shed for time gets a warning line; the orgs
-    //    outside this run's window (they take their turn in a later run)
-    //    are in the response and an info line, every run.
+    //    not reached by this run (they go first in the next) are in the
+    //    response and an info line, every run.
     if (skippedForBudget > 0) {
       console.warn(
         `[prewarm] sweep shed work for time: skippedForBudget=${skippedForBudget} ` +
@@ -298,15 +318,16 @@ export async function GET(req: Request) {
     }
     if (!hotOnly) {
       console.info(
-        `[prewarm] sweep: cap=${ORG_SWEEP_CAP} activeOrgTotal=${activeOrgTotal ?? 'n/a'} ` +
-          `swept=${sweepOrgIds.length} truncatedByCap=${truncatedByCap} ` +
-          `runsToCoverAll=${runsToCoverAll} skippedForBudget=${skippedForBudget}`,
+        `[prewarm] sweep: activeOrgTotal=${activeOrgTotal ?? 'n/a'} ` +
+          `recentlyActiveTotal=${recentlyActiveTotal ?? 'n/a'} ` +
+          `swept=${orgsStarted} leftForNextRun=${sweep.leftForNextRun} ` +
+          `skippedForBudget=${skippedForBudget}`,
       );
     }
 
     return NextResponse.json({
       // 'hot' = known-hot tier only (boot self-warm); 'full' = the
-      // all-active-orgs sweep, a window per run (cron / deploy hook).
+      // all-active-orgs sweep, as far as the time budget gets (cron / deploy hook).
       scope: hotOnly ? 'hot' : 'full',
       prewarmed: results.length,
       totalMs: Date.now() - startedAt,
@@ -315,15 +336,15 @@ export async function GET(req: Request) {
       inventoryPrewarmed: inventory.length,
       inventory,
       orgSweep: {
-        cap: ORG_SWEEP_CAP,
         // null on the hot tier — no enumeration ran.
         activeOrgTotal,
-        swept: sweepOrgIds.length,
-        // Active orgs outside this run's window (warmed in a later run), and
-        // how many runs the line takes to reach them all when no run is cut
-        // by its deadline.
-        truncatedByCap,
-        runsToCoverAll,
+        // null when the activity could not be read (everyone counted recent).
+        recentlyActiveTotal,
+        // Organizations started this run (known-hot ones included).
+        swept: orgsStarted,
+        // Organizations the time budget did not reach; they go first in the
+        // next run (an org's warehouse variants are in skippedForBudget too).
+        leftForNextRun: sweep.leftForNextRun,
         skippedForBudget,
       },
     });
