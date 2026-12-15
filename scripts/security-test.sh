@@ -2410,6 +2410,16 @@ PGTAP_TESTS=(
   # grants, definer, search path, the migration's own preflight and post-check
   # replayed, and mutation controls.
   supabase/tests/0628_members_without_authenticator_list.test.sql
+
+  # The rows of po_attachments and order_request_attachments are inserted by the
+  # server only (0629): the member insert rule of each table and the INSERT
+  # privilege of the signed-in role are removed; reading and deleting with the
+  # member's own client, the session rule and the service role's privileges are
+  # as before; anon holds nothing on po_attachments and no signed-in role may
+  # update a row. The file replays the preflight, lock prelude and post-check
+  # from the recorded statements and kills its mutation controls. The lock
+  # footprint is scripts/db-concurrency/0629_migration_lock_footprint.sh.
+  supabase/tests/0629_attachment_rows_are_inserted_by_the_server_only.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
