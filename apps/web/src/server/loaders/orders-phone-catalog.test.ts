@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import ts from 'typescript';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
@@ -26,9 +26,15 @@ import {
 } from './orders-phone-catalog';
 
 // unstable_cache ran once, when the module loaded (before any clearAllMocks).
-const CACHE_CALL = unstableCacheMock.mock.calls.find(([, keys]) =>
-  JSON.stringify(keys).includes('orders-phone-thumbmap-v2'),
-);
+// Re-pinned by fix/photo-edits-refresh-the-order-photo-maps: the maps' wrappers are made per call so each entry also carries the organization's photo-map tag; callbacks, keys, lifetimes and values are unchanged.
+let CACHE_CALL: unknown[] | undefined;
+beforeAll(async () => {
+  mapClient([imageRow('a')]);
+  await loadPhoneThumbMapCached(ORG, WH);
+  CACHE_CALL = unstableCacheMock.mock.calls.find(([, keys]) =>
+    JSON.stringify(keys).includes('orders-phone-thumbmap-v2'),
+  );
+});
 
 /**
  * The phone storefront's photo map (phone ordering PO-3, plan 3.1): its own
@@ -117,7 +123,10 @@ describe('loadPhoneThumbMapCached', () => {
     const call = CACHE_CALL;
     expect(call).toBeDefined();
     expect(call![1]).toEqual(['orders-phone-thumbmap-v2']);
-    expect(call![2]).toEqual({ revalidate: 4 * 60 * 60, tags: ['orders-phone-thumbmap'] });
+    expect(call![2]).toEqual({
+      revalidate: 4 * 60 * 60,
+      tags: ['orders-phone-thumbmap', `orders-photo-map:${ORG}`],
+    });
   });
 
   it('signs the thumbnail first, the master only when there is no thumbnail', async () => {
@@ -323,4 +332,4 @@ describe('orders-phone-catalog.ts source', () => {
 // reporter past 75 % of Next's 2 MB entry limit. The map's answer is unchanged
 // and the key stays orders-phone-thumbmap-v1 (it is a stated constant, so this
 // edit rotates nothing).
-const PHONE_THUMB_MAP_PIN = '8e3924cf74d5d41a6e02a0043ae3f5bccefba5d64e4c0bb83905bf1913bf4667';
+const PHONE_THUMB_MAP_PIN = '6a73b8647e6fe0e8f9a787525944989dec9bfeb7c155333a0b1091a24ec17291';
