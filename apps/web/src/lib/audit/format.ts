@@ -53,6 +53,7 @@ const EVENT_LABELS: Readonly<Record<string, string>> = {
   'user.category_access.changed': 'Category access changed',
   'supplier.updated': 'Supplier details changed',
   'location.updated': 'Location details changed',
+  'inventory.exported': 'Items exported to a file',
   // Rows the database writes itself (membership, sign-in and member-write
   // recorders). Plain words, never the stored name.
   'organization_member.row.deleted': 'Member removed',
