@@ -2401,6 +2401,15 @@ PGTAP_TESTS=(
   # kills its mutation controls. The real-session check is
   # scripts/db-concurrency/0627_rate_limit_first_requests_race.sh.
   supabase/tests/0627_rate_limit_counts_concurrent_first_requests.test.sql
+
+  # The list of members with no verified authenticator (0628):
+  # members_without_authenticator(organization) answers an admin who holds
+  # members:invite, past the security events check, with the accepted, enabled,
+  # non-seat members who have no verified factor and whether the setting asks
+  # their role for one; everyone else, anon and the service role are refused;
+  # grants, definer, search path, the migration's own preflight and post-check
+  # replayed, and mutation controls.
+  supabase/tests/0628_members_without_authenticator_list.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -63,6 +63,7 @@ export function DataListScreen<T>({
   onRefresh,
   trailing,
   header,
+  footer,
   emptyAction,
   failed,
   ItemSeparator,
@@ -84,6 +85,8 @@ export function DataListScreen<T>({
   /** Controls under the title (a view switch, say). Stays put while the list
    *  scrolls and while it loads, so switching never makes it jump. */
   header?: React.ReactNode;
+  /** A block after the last row, scrolling with the list (the Team screen's Authenticator set-up). Absent: nothing is added. */
+  footer?: React.ReactNode;
   /** A control under the empty state's words (the Orders list's "Place an
    *  order", or "Load again" after a failed read). */
   emptyAction?: React.ReactNode;
@@ -181,6 +184,7 @@ export function DataListScreen<T>({
             tabBarInset > 0 && { paddingBottom: 24 + tabBarInset },
           ]}
           ItemSeparatorComponent={ItemSeparator}
+          ListFooterComponent={footer ? <View style={{ marginTop: 16 }}>{footer}</View> : undefined}
           ListHeaderComponent={
             reloadNote ? (
               <View

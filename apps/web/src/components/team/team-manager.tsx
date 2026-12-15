@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 
 import { DetailSection } from '@/components/patterns/detail-section';
 import { PageHeader } from '@/components/patterns/page-header';
+import { AuthenticatorSetUpSection } from '@/components/team/authenticator-set-up-section';
 import { avatarHue } from '@/components/team/avatar-hue';
 import { CategoryAccessCard } from '@/components/team/category-access-card';
 import { removeDialogText } from '@/components/team/remove-member-copy';
@@ -78,6 +79,7 @@ import {
   formatOrgDateTime,
   ROLES,
   ROLE_LABELS,
+  type AuthenticatorSetUpState,
   type InviteableRole,
   type Role,
 } from '@stockpilot/core';
@@ -137,6 +139,8 @@ interface TeamManagerProps {
   currentUserId: string;
   members: Member[];
   pendingInvites: PendingInvite[];
+  /** The read-only Authenticator set-up list (0628): the rows or a failed read. Not passed, not drawn: the page passes it only to an owner or admin who holds Invite members. */
+  authenticatorSetUp?: AuthenticatorSetUpState;
   charters: Array<{ id: string; name: string }>;
   /** Charters that members hold and `charters` (the active list) lacks, by id,
    *  with name and status: an archived or inactive charter keeps its links and
@@ -182,6 +186,7 @@ export function TeamManager({
   currentUserId,
   members,
   pendingInvites,
+  authenticatorSetUp,
   charters,
   unlistedCharters = [],
   warehouses,
@@ -273,6 +278,16 @@ export function TeamManager({
           </Table>
         </DetailSection>
       )}
+
+      <AuthenticatorSetUpSection
+        state={authenticatorSetUp}
+        people={members.map((m) => ({
+          id: m.id,
+          fullName: m.fullName,
+          email: m.email,
+          role: m.role,
+        }))}
+      />
 
       <InviteDialog
         open={inviteOpen}

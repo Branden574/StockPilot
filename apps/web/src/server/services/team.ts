@@ -18,7 +18,12 @@ import { inviteIsClosed } from '@/lib/people/invite-closed';
 import { orderBusyRefusal } from '@/server/services/lib/order-busy';
 import { postgrestErrorText } from '@/server/services/lib/postgrest-error';
 
-import { type Role } from '@stockpilot/core';
+import {
+  canSeeAuthenticatorSetUp,
+  readAuthenticatorSetUpRows,
+  type AuthenticatorSetUpState,
+  type Role,
+} from '@stockpilot/core';
 import { z } from 'zod';
 
 import { audit, insertAuditRowReported } from './audit';
@@ -269,6 +274,46 @@ export class TeamService {
       .order('created_at', { ascending: false });
     if (error) throw new ServiceError('internal_error', error.message);
     return data ?? [];
+  }
+
+  /**
+   * The Authenticator set-up list of the Team page: the members with no
+   * verified authenticator, and whether the organization's setting asks their
+   * role for one (migration 0628, members_without_authenticator). Offered only
+   * to an owner or admin who holds members:invite (core
+   * canSeeAuthenticatorSetUp, from the role and effective permissions the
+   * request context already holds): the permission is asserted first, as the
+   * pending invitations do, and for anyone else the answer is undefined, the
+   * database function is not called and nothing is reported. Decided here so
+   * the page keeps its single Promise.all wave. Read through the member's own
+   * client with the context's organization and nothing else. An error or an
+   * answer that is not a list is a failed read, reported by its code only: the
+   * page shows "could not load" for this section and keeps the rest.
+   */
+  async listMembersWithoutAuthenticator(): Promise<AuthenticatorSetUpState | undefined> {
+    assertPermission(this.ctx, 'members:invite');
+    if (!canSeeAuthenticatorSetUp(this.ctx.role, this.ctx.permissions)) return undefined;
+    const { data, error } = await this.ctx.supabase.rpc('members_without_authenticator', {
+      p_organization_id: this.ctx.organizationId,
+    });
+    if (error) {
+      const code = (error as { code?: string | null }).code ?? '';
+      void reportError(new Error(`members_without_authenticator failed (${code || 'no code'})`), {
+        tag: 'team.authenticator-set-up',
+        organizationId: this.ctx.organizationId,
+        extra: { code: code || null },
+      });
+      return { kind: 'failed' };
+    }
+    const rows = readAuthenticatorSetUpRows(data);
+    if (rows === null) {
+      void reportError(new Error('members_without_authenticator answered an unreadable list'), {
+        tag: 'team.authenticator-set-up',
+        organizationId: this.ctx.organizationId,
+      });
+      return { kind: 'failed' };
+    }
+    return { kind: 'ok', rows };
   }
 
   async invite(params: {
