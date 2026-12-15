@@ -80,6 +80,7 @@ import { scanDroppedNotice } from '@/lib/po-import-scan-dropped';
 import {
   PO_IMPORT_LINES_PAGE,
   appendLinePage,
+  formatLineCount,
   lineCursor,
   linesCutSentence,
   moreLinesExist,
@@ -833,7 +834,7 @@ export default function PoImportDetailScreen() {
               </View>
 
               <View style={{ flexDirection: 'row', gap: 18, marginTop: 12 }}>
-                <HeaderStat label="LINES" value={String(lineTotal ?? lines.length)} />
+                <HeaderStat label="LINES" value={formatLineCount(lineTotal ?? lines.length)} />
                 <HeaderStat label="PO DATE" value={header.po_date ?? '—'} />
                 <HeaderStat
                   label="TOTAL"

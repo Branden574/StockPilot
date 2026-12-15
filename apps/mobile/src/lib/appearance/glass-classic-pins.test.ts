@@ -808,7 +808,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Before B57 the projection was bef95c29...9d7, the pin it had.
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 68c8b229...f562.
-  'app/po-import/[id].tsx': '33f283f2eadb234610fee64cdea59a3956520c455799906e20132ff9d52bd7bb',
+  'app/po-import/[id].tsx': '6a7dd653475c80ad359bef2995ce2db52bdd20afe47f7cc2fac412ce05f39327',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.
