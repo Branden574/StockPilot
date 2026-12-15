@@ -2437,6 +2437,24 @@ PGTAP_TESTS=(
   # reference is unchanged, an organization delete and an account delete still
   # pass, and the migration's own preflight and post-check are replayed.
   supabase/tests/0632_every_record_keeps_a_warehouse.test.sql
+
+  # An order is created only through the placing function (0635): an order
+  # header or line inserted by a signed-in or signed-out role is accepted only
+  # while the placing function (or, for a line, the add-lines function) holds
+  # its transaction-bound flag; the service role, the owner and the definer
+  # functions pass; the public link's eligible list holds no rental item or kit.
+  # The real-session proof of the file's lock footprint is
+  # scripts/db-concurrency/0635_migration_lock_footprint.sh.
+  supabase/tests/0635_orders_are_created_through_the_placing_function.test.sql
+
+  # An order with a rental item is not approved or held (0636): an order that
+  # has a rental line does not move into approved or pick_slip_generated, and a
+  # stock hold for an order is never for a rental item, for every role with no
+  # exemption; each refusal names only the item id; other status moves,
+  # Rentals' own holds and ordinary orders (replacement orders included) are
+  # untouched. The lock footprint is
+  # scripts/db-concurrency/0636_migration_lock_footprint.sh.
+  supabase/tests/0636_an_order_with_a_rental_item_is_not_approved_or_held.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
