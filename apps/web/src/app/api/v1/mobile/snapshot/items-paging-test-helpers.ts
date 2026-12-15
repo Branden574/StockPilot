@@ -1,5 +1,4 @@
 import { NextRequest } from 'next/server';
-import { ROLE_PERMISSIONS } from '@stockpilot/core';
 import { vi } from 'vitest';
 
 import { withApiContext } from '@/lib/auth/api-context';
@@ -104,6 +103,7 @@ function clientFor(world: World) {
 
 export interface Who {
   role?: 'owner' | 'admin' | 'manager' | 'staff' | 'viewer';
+  /** The member's effective permissions (the test names them; the route's own rules decide the rest). */
   permissions?: readonly string[];
   modules?: string[] | Set<string>;
   /** Readable warehouses for a scoped member (staff and viewer). */
@@ -133,7 +133,7 @@ export async function request(world: World, qs = '', who: Who = {}) {
           role,
           permissions: who.noPermissions
             ? undefined
-            : new Set(who.permissions ?? ROLE_PERMISSIONS[role]),
+            : new Set(who.permissions ?? []),
           enabledModules: who.modules instanceof Set ? who.modules : new Set(who.modules ?? MODULES),
           mfaRequired: who.mfaRequired === true,
           mfaSatisfied: false,

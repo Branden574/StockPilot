@@ -12,7 +12,7 @@ import {
   itemRow,
   itemSent,
   makeWorld,
-  request,
+  request as baseRequest,
   sentReads,
   sentTables,
   uid,
@@ -32,6 +32,10 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ allowed: true, resetAt: Date.now() + 60_000 })),
 }));
+
+/** A request as the role's default permissions would make it. */
+const request = (world: World, qs = '', who: Who = {}) =>
+  baseRequest(world, qs, { permissions: ROLE_PERMISSIONS[who.role ?? 'owner'], ...who });
 
 const SINCE = '2026-11-02T00:00:00.000Z';
 const worldOf = (n: number, extra: Record<string, unknown> = {}): World =>

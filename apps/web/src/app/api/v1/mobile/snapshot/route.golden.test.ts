@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
 import { withApiContext } from '@/lib/auth/api-context';
 
-import { itemRow, makeWorld, request, uid, type World } from './items-paging-test-helpers';
+import { ROLE_PERMISSIONS } from '@stockpilot/core';
+
+import { itemRow, makeWorld, request as baseRequest, uid, type Who, type World } from './items-paging-test-helpers';
 import { GOLDEN } from './route.golden.fixture';
 
 /**
@@ -20,6 +22,10 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ allowed: true, resetAt: Date.now() + 60_000 })),
 }));
+
+/** A request as the role's default permissions would make it. */
+const request = (world: World, qs = '', who: Who = {}) =>
+  baseRequest(world, qs, { permissions: ROLE_PERMISSIONS[who.role ?? 'owner'], ...who });
 
 function goldenWorld(): World {
   return makeWorld({
