@@ -309,7 +309,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // wraps at a large text size is centred like the glyph and words under it; with it off both
   // headings are drawn as before; the owner said yes on 2026-12-03). Before this the pin was
   // 63de1a32...2058.
-  // Re-pinned by S131 (Classic is meant to change: the Team screen shows the read-only Authenticator set-up list after its rows, to an owner or admin who holds Invite members, and the list screen takes an optional footer; data-list-screen was 1520810c...6ff7, team was ed5e5e4b...162a).
+  // Re-pinned by feat/admins-list-members-without-authenticator (Classic is meant to change: the Team screen shows the read-only Authenticator set-up list after its rows, to an owner or admin who holds Invite members, and the list screen takes an optional footer; data-list-screen was 1520810c...6ff7, team was ed5e5e4b...162a; owner's go 2026-12-14, 'finish all these').
   'src/components/data-list-screen.tsx':
     '4a5e32dba6444b5867c77942d6ca10d116abb2167b4e3d2aca2bb660dda933ee',
   // Re-pinned for the picker choosing the rack on the phone (Classic is meant to change: each
