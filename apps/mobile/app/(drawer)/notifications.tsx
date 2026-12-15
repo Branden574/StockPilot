@@ -17,6 +17,7 @@ import { Modal } from '@/components/ui/modal';
 import { IconChip } from '@/components/ui/row';
 import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
+import { createBurstReader, type BurstReader } from '@/lib/burst-reader';
 import { CUT_SHORT_LISTS, firstRows } from '@/lib/list-cut-short';
 import { Pill } from '@/components/ui/pill';
 import { Body, Mono } from '@/components/ui/text';
@@ -100,6 +101,15 @@ export default function NotificationsScreen() {
     setLoading(false);
   }, [user, activeOrgId]);
 
+  // The inbox reads once per burst of realtime events (lib/burst-reader.ts:
+  // 500 ms leading, one trailing, one read in flight). The reader calls the
+  // latest load(), so a workspace switch needs no new reader.
+  const loadRef = React.useRef(load);
+  React.useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
+  const burstRef = React.useRef<BurstReader | null>(null);
+
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await; the effect synchronizes with the server
     void load();
@@ -112,6 +122,8 @@ export default function NotificationsScreen() {
     if (!user) return;
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let cancelled = false;
+    const burst = createBurstReader(() => loadRef.current());
+    burstRef.current = burst;
     void (async () => {
       // Join AFTER the JWT reaches the realtime socket — a channel joined
       // off a restored session (INITIAL_SESSION) registers as `anon` and
@@ -134,7 +146,7 @@ export default function NotificationsScreen() {
             filter: `user_id=eq.${user.id}`,
           },
           () => {
-            void load();
+            burst.request();
           },
         )
         .subscribe();
@@ -144,9 +156,11 @@ export default function NotificationsScreen() {
     });
     return () => {
       cancelled = true;
+      burst.cancel();
+      if (burstRef.current === burst) burstRef.current = null;
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [user, load]);
+  }, [user]);
 
   // Unread stays HIGHLIGHTED until the user acts (owner ask 2026-07-10):
   // tapping a notification marks that one read; the header check-chip marks
@@ -168,7 +182,8 @@ export default function NotificationsScreen() {
 
   async function refresh() {
     setRefreshing(true);
-    await load();
+    // Reads at once (a pull is never delayed), joining a read already out.
+    await (burstRef.current ? burstRef.current.now() : load());
     setRefreshing(false);
   }
 
