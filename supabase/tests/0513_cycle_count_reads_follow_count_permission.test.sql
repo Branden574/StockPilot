@@ -36,7 +36,8 @@
 -- Fixtures as the test superuser; reads as `authenticated` with
 -- request.jwt.claim.sub. begin/rollback: nothing leaks. Namespace c5930000.
 begin;
-select plan(103);
+select plan(104);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the fixture held an item with no warehouse, its count line and its exception (f1), which no one could read; no record may lack a warehouse now, so they are gone, G1c no longer claims that no one reads that item, G1d pins that the insert is refused (23502), and the plan goes from 103 to 104. Who reads which of the other exceptions and lines is unchanged.
 
 \set org      c5930000-0000-4000-8000-00000000000a
 \set org2     c5930000-0000-4000-8000-00000000000b
@@ -521,7 +522,6 @@ set local "request.jwt.claim.sub" to '';
 \set catA     c5930000-0000-4000-8000-0000000000ca
 \set chA      c5930000-0000-4000-8000-0000000000cb
 \set chB      c5930000-0000-4000-8000-0000000000cc
-\set iNull    c5930000-0000-4000-8000-0000000000d6
 \set iDel     c5930000-0000-4000-8000-0000000000d7
 \set iCatA    c5930000-0000-4000-8000-0000000000d8
 \set iChA     c5930000-0000-4000-8000-0000000000d9
@@ -741,7 +741,6 @@ insert into public.locations (id, organization_id, warehouse_id, name, type) val
   (:'lOrg', :'org', null, 'S93 org level', 'bin'), (:'lArch', :'org', :'whN', 'S93 archived bin', 'bin');
 update public.locations set deleted_at = now() where id = :'lArch';
 insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type, category_id, charter_id) values
-  (:'iNull', :'org', null,   'S93-NU', 'No warehouse', 5, 'active', 'none', null, null),
   (:'iDel',  :'org', :'whN', 'S93-DL', 'Archived', 5, 'active', 'none', null, null),
   (:'iCatA', :'org', :'whN', 'S93-CA', 'Category A North', 5, 'active', 'none', :'catA', null),
   (:'iChA',  :'org', :'whN', 'S93-HA', 'Charter A North', 5, 'active', 'none', null, :'chA'),
@@ -752,7 +751,6 @@ set local session_replication_role = replica;
 update public.inventory_items set deleted_at = now() where id = :'iDel';
 insert into public.cycle_count_lines (cycle_count_id, item_id, warehouse_id, expected_quantity, counted_quantity, counted_by, counted_at) values
   (:'cW', :'iN1',   :'whN', 5, 6, :'mgr', now()),
-  (:'cW', :'iNull', null,   5, null, null, null),
   (:'cW', :'iDel',  :'whN', 5, 5, :'mgr', now()),
   (:'cW', :'iCatA', :'whN', 5, 4, :'mgr', now()),
   (:'cW', :'iChA',  :'whN', 5, null, null, null),
@@ -761,7 +759,6 @@ set local session_replication_role = origin;
 insert into public.exception_occurrences
   (id, organization_id, occurrence_number, rule, item_id, location_id, warehouse_id,
    first_seen_at, last_seen_at, recount_cycle_count_id) values
-  ('c5930000-0000-4000-8000-0000000001f1', :'org', 21, 'count_variance', :'iNull', null,     null,   now(), now(), :'cW'),
   ('c5930000-0000-4000-8000-0000000001f2', :'org', 22, 'count_variance', :'iDel',  null,     :'whN', now(), now(), :'cW'),
   ('c5930000-0000-4000-8000-0000000001f3', :'org', 23, 'count_variance', :'iCatA', null,     :'whN', now(), now(), :'cW'),
   ('c5930000-0000-4000-8000-0000000001f4', :'org', 24, 'count_variance', :'iChA',  null,     :'whN', now(), now(), :'cW'),
@@ -897,7 +894,11 @@ select is(pg_temp.cw_seen(:'chSt', :'org') || ' | ' || pg_temp.cw_seen(:'catVw',
        || pg_temp.cw_seen(:'flagCat', :'org') || ' | ' || pg_temp.cw_seen(:'multi', :'org') || ' | '
        || pg_temp.cw_seen(:'multi', :'org2'),
   'f2 f3 f4 f6 f7 f8 f9 | f3 f8 | f3 f8 | f2 f3 f4 f5 f6 f7 f8 f9 | (none)',
-  'G1c charter A staff: not charter B''s item; category A viewer and flag viewer: category A only; staff here, manager there: as staff here, nothing of this organization under the other; no one reads the item with no warehouse');
+  'G1c charter A staff: not charter B''s item; category A viewer and flag viewer: category A only; staff here, manager there: as staff here, nothing of this organization under the other');
+select throws_ok(
+  format($$insert into public.inventory_items (organization_id, sku, name, quantity_on_hand, status, tracking_type) values (%L, 'S93-NU', 'No warehouse', 5, 'active', 'none')$$, :'org'),
+  '23502', null,
+  'G1d an item with no warehouse (the one no one could read) cannot be made: every record keeps a warehouse');
 set local role authenticated;
 set local "request.jwt.claim.role" to 'authenticated';
 set local "request.jwt.claim.sub" to :'vwN';

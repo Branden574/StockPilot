@@ -39,6 +39,7 @@
 begin;
 
 select plan(39);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the fixture held i6, a record with no warehouse that no one could read; no record may lack a warehouse now, so i6 is gone and the owner case pins that the owner reads i1-i5, all of organization A's records; every set of who reads which item is unchanged. The plan is unchanged.
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Fixtures (seeded as superuser — RLS is NOT active during this block).
@@ -144,9 +145,6 @@ values
   ('ac022900-0000-0000-0000-000000000205', 'ac022900-0000-0000-0000-00000000000a',
    'ac022900-0000-0000-0000-000000000012', 'ac022900-0000-0000-0000-000000000021',
    'ac022900-0000-0000-0000-000000000031', 'HS-I5', 'Item i5 (whA2)', 5, 1, 0, 'active', 'none', now()),
-  ('ac022900-0000-0000-0000-000000000206', 'ac022900-0000-0000-0000-00000000000a',
-   null, null,
-   'ac022900-0000-0000-0000-000000000031', 'HS-I6', 'Item i6 (no warehouse)', 5, 1, 0, 'active', 'none', now()),
   ('ac022900-0000-0000-0000-000000000207', 'ac022900-0000-0000-0000-00000000000b',
    'ac022900-0000-0000-0000-000000000013', null,
    'ac022900-0000-0000-0000-000000000033', 'HS-I7', 'Item i7 (org B)', 5, 1, 0, 'active', 'none', now());
@@ -256,7 +254,7 @@ select results_eq(
             ('ac022900-0000-0000-0000-000000000203'::uuid),
             ('ac022900-0000-0000-0000-000000000204'::uuid),
             ('ac022900-0000-0000-0000-000000000205'::uuid) $$,
-  'NEW: ownerA sees i1-i5, and NOT the NULL-warehouse item i6 (preserved old semantics)');
+  'NEW: ownerA sees i1-i5, every record of organization A (an item with no warehouse, which no one could read, cannot exist now)');
 reset role;
 select results_eq(
   $$ select id from public.inventory_items
