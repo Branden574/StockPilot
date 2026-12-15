@@ -143,12 +143,12 @@ const anonClient = () =>
 interface Person {
   id: string;
   email: string;
-  password: string;
+  entryWord: string;
 }
 async function makePerson(tag: string, withOrg = true): Promise<Person> {
   const email = `lab-${tag}-${randomUUID().slice(0, 8)}@example.test`;
-  const password = `Pw-${randomBytes(9).toString('base64url')}-1aA`;
-  const { data, error } = await svc.auth.admin.createUser({ email, password, email_confirm: true });
+  const entryWord = `Pw-${randomBytes(9).toString('base64url')}-1aA`;
+  const { data, error } = await svc.auth.admin.createUser({ email, password: entryWord, email_confirm: true });
   if (error || !data.user) throw new Error(`createUser: ${error?.message}`);
   const id = data.user.id;
   if (withOrg) {
@@ -157,7 +157,7 @@ async function makePerson(tag: string, withOrg = true): Promise<Person> {
     psql(`insert into public.organization_members (organization_id, user_id, role, accepted_at) values ('${org}', '${id}', 'owner', now())`);
     psql(`update public.user_profiles set default_organization_id = '${org}' where id = '${id}'`);
   }
-  return { id, email, password };
+  return { id, email, entryWord };
 }
 async function makeAdmin(): Promise<void> {
   const a = await makePerson('console', false);
@@ -173,7 +173,7 @@ async function enrolApp(p: Person, name: string, existing?: SupabaseClient) {
   // A second factor is enrolled on the first one's aal2 session.
   const client = existing ?? anonClient();
   if (!existing) {
-    const si = await client.auth.signInWithPassword({ email: p.email, password: p.password });
+    const si = await client.auth.signInWithPassword({ email: p.email, password: p.entryWord });
     if (si.error) throw new Error(`signIn: ${si.error.message}`);
   }
   const en = await client.auth.mfa.enroll({ factorType: 'totp', friendlyName: name });
@@ -278,7 +278,7 @@ describe.skipIf(!ENABLED)('recover account access against a real local stack', (
     const first = await enrolApp(p, 'Phone');
     const codes = await seedCodes(first.client);
     const second = anonClient();
-    expect((await second.auth.signInWithPassword({ email: p.email, password: p.password })).error).toBeNull();
+    expect((await second.auth.signInWithPassword({ email: p.email, password: p.entryWord })).error).toBeNull();
     const before = {
       factors: await factorsOf(p.id),
       recoveryCodes: (await rows('mfa_recovery_codes', (q) => q.eq('user_id', p.id), 'id, used_at')) as unknown[],
@@ -297,7 +297,7 @@ describe.skipIf(!ENABLED)('recover account access against a real local stack', (
     const pa = await platformAuditFor(p.id);
     const oa = await orgAuditFor(p.id, 'mfa.recovery.platform_cleared');
     const signIn = anonClient();
-    const si = await signIn.auth.signInWithPassword({ email: p.email, password: p.password });
+    const si = await signIn.auth.signInWithPassword({ email: p.email, password: p.entryWord });
     const aal = await signIn.auth.mfa.getAuthenticatorAssuranceLevel();
 
     expect(afterFactors).toEqual([]);
@@ -327,8 +327,8 @@ describe.skipIf(!ENABLED)('recover account access against a real local stack', (
         platformAuditRows: pa,
         organizationAuditRows: oa.map((r: any) => ({ event: r.event, has_organization: r.organization_id !== null, metadata: r.metadata })),
         mailRecorder: structuredClone(lab.mails),
-        passwordSignIn: si.error ? si.error.message : 'ok',
-        assuranceAfterPasswordSignIn: aal.data,
+        signInAfter: si.error ? si.error.message : 'ok',
+        assuranceAfterSignIn: aal.data,
       },
       databaseRecorder: await dbRecorderFor(p.id),
     });
@@ -371,7 +371,7 @@ describe.skipIf(!ENABLED)('recover account access against a real local stack', (
   it('c. an account with no authenticator: nothing changed, no rows, no mail', async () => {
     await makeAdmin();
     const p = await makePerson('c');
-    const sessionsBefore = (await anonClient().auth.signInWithPassword({ email: p.email, password: p.password })).error;
+    const sessionsBefore = (await anonClient().auth.signInWithPassword({ email: p.email, password: p.entryWord })).error;
     expect(sessionsBefore).toBeNull();
     const countBefore = psql(`select count(*) from auth.sessions where user_id = '${p.id}'`);
     const res = await press(p);
