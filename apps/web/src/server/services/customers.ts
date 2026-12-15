@@ -672,11 +672,7 @@ export class CustomersService {
       .select('user_id, user:user_profiles!user_id(email)')
       .eq('organization_id', this.ctx.organizationId);
     const memberEmails = new Set(
-      (
-        (memberHit ?? []) as Array<{
-          user: { email: string | null } | { email: string | null }[] | null;
-        }>
-      )
+      ((memberHit ?? []) as Array<{ user: { email: string | null } | { email: string | null }[] | null }>)
         .map((m) => (Array.isArray(m.user) ? m.user[0] : m.user))
         .map((u) => (u?.email ?? '').toLowerCase())
         .filter(Boolean),
@@ -699,10 +695,7 @@ export class CustomersService {
       linkType = 'magiclink';
       linkRes = await admin.auth.admin.generateLink({ type: 'magiclink', email: normalized });
       if (linkRes.error) {
-        throw new ServiceError(
-          'internal_error',
-          `Could not create the invite link: ${linkRes.error.message}`,
-        );
+        throw new ServiceError('internal_error', `Could not create the invite link: ${linkRes.error.message}`);
       }
     }
     const hashedToken = linkRes.data?.properties?.hashed_token;
