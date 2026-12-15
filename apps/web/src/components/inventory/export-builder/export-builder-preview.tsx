@@ -175,7 +175,7 @@ export function ExportBuilderPreview({
               <p>
                 {formatCount(preview.readiness.withImage)} of {formatCount(preview.readiness.rows)} have a cover
                 {(preview.readiness.missingImage ?? 0) > 0
-                  ? ` · ${formatCount(preview.readiness.missingImage)} missing cover`
+                  ? ` · ${formatCount(preview.readiness.missingImage ?? 0)} missing cover`
                   : ''}
               </p>
             )
