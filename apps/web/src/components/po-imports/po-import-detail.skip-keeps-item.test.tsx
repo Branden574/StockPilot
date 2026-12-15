@@ -104,47 +104,6 @@ const PLAIN_LINE: PoImportLineRow = {
   mapping_confidence: null,
 } as PoImportLineRow;
 
-// Arrived with an advisory match (barcode/ISBN/vendor-mapping hit) but the
-// user has NOT accepted it — item_id stays null, so it's still unresolved.
-// This is the case Task 5 must prove reaches the create flow (and the
-// chosen item-charter) exactly like any other unmapped line.
-const SUGGESTED_LINE: LineWithSuggestion = {
-  id: 'l-suggested',
-  po_import_id: 'imp-1',
-  line_number: 2,
-  line_type: 'inventory',
-  qty_ordered_original: 10,
-  uom_original: 'EA',
-  description: 'Chromebook 11 G9',
-  unit_cost: 200,
-  line_total: 2000,
-  vendor_item_number: 'V-CB-1',
-  vendor_product_number: null,
-  auxiliary_number: null,
-  coa_code: null,
-  item_id: null,
-  suggested_item_id: 'itm-alp',
-  suggestionLabel: 'Chromebook · SKU-X · ALP',
-  match_status: 'suggested',
-  match_confidence: null,
-  extraction_confidence: null,
-  exception_reason: null,
-  // Sports variant columns (0301) — null on a non-sports import, which is
-  // every line these tests exercise.
-  variant_size: null,
-  variant_size_original: null,
-  variant_size_system: null,
-  variant_width: null,
-  variant_fit: null,
-  variant_color: null,
-  jersey_number: null,
-  player_name: null,
-  group_hint: null,
-  serial_hint: null,
-  suggested_group_id: null,
-  mapping_confidence: null,
-};
-
 const MAPPED_LINE: PoImportLineRow = {
   ...PLAIN_LINE,
   id: 'l-mapped',
@@ -186,13 +145,6 @@ function getSelectTrigger(text: RegExp): HTMLElement {
     .find((el) => text.test(el.textContent ?? ''));
   if (!trigger) throw new Error(`No select trigger showing ${String(text)}`);
   return trigger;
-}
-
-/** The two charter Selects both start as "No charter" — disambiguate by the
- *  field label tied to each trigger (its accessible name) instead of by
- *  trigger text. */
-function getSelectTriggerByLabel(labelText: RegExp): HTMLElement {
-  return screen.getByRole('combobox', { name: labelText });
 }
 
 async function pickFromTrigger(

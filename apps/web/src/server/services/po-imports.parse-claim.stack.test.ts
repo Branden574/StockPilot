@@ -212,9 +212,9 @@ describeStack('re-parse against a real database', () => {
       message: 'This import just changed (it may have been approved or cancelled). Reload it to see where it stands.',
     });
 
-    const row = await must(
+    const row = (await must(
       svc.from('po_imports').select('status, approved_po_id').eq('id', imp.id).single(),
-    );
+    ))!;
     expect(row.status).toBe('approved');
     expect(row.approved_po_id).not.toBeNull();
     const lines = await must(svc.from('po_import_lines').select('id').eq('po_import_id', imp.id));
@@ -225,7 +225,7 @@ describeStack('re-parse against a real database', () => {
     const imp = await seedImport();
     await service(member).parseImport(imp.id);
 
-    const row = await must(svc.from('po_imports').select('status, approved_po_id').eq('id', imp.id).single());
+    const row = (await must(svc.from('po_imports').select('status, approved_po_id').eq('id', imp.id).single()))!;
     expect(['parsed', 'needs_review']).toContain(row.status);
     expect(row.approved_po_id).toBeNull();
     const lines = (await must(svc.from('po_import_lines').select('id').eq('po_import_id', imp.id))) as Array<{ id: string }>;
