@@ -117,12 +117,13 @@ describe('open cycle counts for a member limited to some warehouses', () => {
     ]);
   });
 
+  // Re-pinned by fix/lists-say-when-they-are-cut: the read asks for one row more than the 50 sent, to know whether the list is cut.
   it('the read is still the open counts of the active organization, newest first, at most 50', async () => {
     await pull('staff');
     const calls = countReads()[0]!.calls;
     expect(calls).toContainEqual({ method: 'eq', args: ['organization_id', 'org-1'] });
     expect(calls).toContainEqual({ method: 'eq', args: ['status', 'in_progress'] });
-    expect(calls).toContainEqual({ method: 'limit', args: [50] });
+    expect(calls).toContainEqual({ method: 'limit', args: [51] });
   });
 
   it('a member with no readable warehouse: no counts, and the read is not sent', async () => {
