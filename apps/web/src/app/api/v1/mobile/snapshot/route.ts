@@ -14,6 +14,7 @@ import { fetchAllRows } from '@/server/services/lib/paginate';
 import { ModulesUnavailableError, moduleSetUnreadable } from '@/lib/modules/module-state';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
+import { withEveryPoLine } from './po-lines';
 
 /**
  * Funnels every supabase error in this route through reportError() and
@@ -72,6 +73,10 @@ function unwrap<T>(s: Settled<T>): T {
  * narrowed to NO warehouse. Only `data` and `error` are ever read from a
  * result in this route.
  */
+/** The most open purchase orders and in-progress counts one snapshot carries. */
+const SNAPSHOT_OPEN_PO_LIMIT = 200;
+const SNAPSHOT_OPEN_COUNT_LIMIT = 50;
+
 const NO_ROWS = { data: [] as never[], error: null };
 
 /**
@@ -481,7 +486,8 @@ async function snapshotGET(req: NextRequest) {
     .eq('organization_id', ctx.organizationId)
     .in('status', ['ordered', 'partially_received', 'draft'])
     .order('updated_at', { ascending: false })
-    .limit(200);
+    // One more than the 200 sent, to know whether the list is cut (openPOsCut).
+    .limit(SNAPSHOT_OPEN_PO_LIMIT + 1);
   // in-list-bound: the caller's readable warehouses (an org's handful of sites)
   if (scopeIds) poQ = poQ.in('destination.warehouse_id', scopeIds);
   if (since) poQ = poQ.gte('updated_at', since);
@@ -510,7 +516,9 @@ async function snapshotGET(req: NextRequest) {
       .eq('organization_id', ctx.organizationId)
       .eq('status', 'in_progress')
       .order('started_at', { ascending: false })
-      .limit(50);
+      // One more than the 50 sent, to know whether the list is cut
+      // (openCycleCountsCut).
+      .limit(SNAPSHOT_OPEN_COUNT_LIMIT + 1);
     // The count read rule as a filter (countScope): the caller's readable
     // warehouses, and a count with no header warehouse only when it is
     // assigned to them. Built only for a caller whose read is sent
@@ -672,11 +680,21 @@ async function snapshotGET(req: NextRequest) {
   const { rows: items, err: itemFetchErr } = await itemsP;
   if (itemFetchErr) return dbError(ctx, 'items', itemFetchErr);
 
-  const { data: pos, error: poErr } = unwrap(await posP);
+  const { data: posRead, error: poErr } = unwrap(await posP);
   if (poErr) return dbError(ctx, 'pos', poErr);
+  // The cut flag counts ORDERS (one past the limit was asked for), never lines,
+  // so it is computed before any order's lines are re-read.
+  const openPOsCut = (posRead ?? []).length > SNAPSHOT_OPEN_PO_LIMIT;
+  const posSent = (posRead ?? []).slice(0, SNAPSHOT_OPEN_PO_LIMIT);
+  // An order of 1,000 lines or more may have come back cut: read it in full.
+  const poLines = await withEveryPoLine(ctx, posSent as unknown as Array<{ id: string; items?: unknown }>);
+  if (poLines.error) return dbError(ctx, 'po_lines', poLines.error);
+  const pos = poLines.pos as unknown as typeof posSent;
 
-  const { data: counts, error: ccErr } = unwrap(await countsP);
+  const { data: countsRead, error: ccErr } = unwrap(await countsP);
   if (ccErr) return dbError(ctx, 'cycle_counts', ccErr);
+  const openCycleCountsCut = (countsRead ?? []).length > SNAPSHOT_OPEN_COUNT_LIMIT;
+  const counts = (countsRead ?? []).slice(0, SNAPSHOT_OPEN_COUNT_LIMIT);
 
   const bundleReads = unwrap(await bundlesP);
   if (!bundleReads.ok) return dbError(ctx, 'bundles', bundleReads.error);
@@ -827,6 +845,11 @@ async function snapshotGET(req: NextRequest) {
         })),
       };
     }),
+    // True when more open purchase orders (200 sent) or in-progress counts
+    // (50 sent) match the caller's reads than the lists above carry. On a
+    // delta pull the purchase orders are the ones changed since the cursor.
+    openPOsCut,
+    openCycleCountsCut,
     openCycleCounts: (counts ?? []).map((c) => {
       const lines = ((c as { lines?: unknown[] }).lines ?? []) as Array<{
         id: string;

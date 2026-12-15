@@ -11,6 +11,7 @@ import {
   type CreateProductGroupInput,
 } from '@stockpilot/core';
 
+import { FAMILY_SCAN_LIMIT } from '@/lib/list-limit-copy';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { chunkInFilterValues } from '@/lib/supabase/in-filter';
 
@@ -63,8 +64,13 @@ const LINK_TARGET_COLUMNS =
   'variant_size_system, variant_width, variant_fit, variant_color, jersey_number, ' +
   'player_name, variant_key';
 
-/** How many ungrouped rows one suggestion pass will read. */
-const SUGGEST_SCAN_CAP = 2000;
+/**
+ * How many ungrouped rows one suggestion pass reads: the most the Data API
+ * answers to one read (it clips a larger limit to this silently). A read that
+ * fills it is followed by a one-row probe past it, so the page can say when
+ * the pass saw only the first rows.
+ */
+const SUGGEST_SCAN_CAP = FAMILY_SCAN_LIMIT;
 
 /** Default number of families proposed per pass. */
 const DEFAULT_SUGGESTION_LIMIT = 25;
@@ -125,29 +131,52 @@ export async function suggestFamilies(
   deps: { supabase: ServiceContext['supabase']; organizationId: string },
   opts: { categoryId?: string | null; warehouseId?: string | null; limit?: number } = {},
 ): Promise<FamilySuggestion[]> {
+  return (await suggestFamiliesScanned(deps, opts)).suggestions;
+}
+
+/**
+ * suggestFamilies, and whether the pass read only the first SUGGEST_SCAN_CAP
+ * ungrouped items because more exist (`scanCut`). What is suggested is the
+ * same either way.
+ */
+export async function suggestFamiliesScanned(
+  deps: { supabase: ServiceContext['supabase']; organizationId: string },
+  opts: { categoryId?: string | null; warehouseId?: string | null; limit?: number } = {},
+): Promise<{ suggestions: FamilySuggestion[]; scanCut: boolean }> {
   const limit = Math.min(Math.max(opts.limit ?? DEFAULT_SUGGESTION_LIMIT, 1), 100);
 
-  let q = deps.supabase
-    .from('inventory_items')
-    .select(SUGGEST_COLUMNS)
-    .eq('organization_id', deps.organizationId)
-    .is('deleted_at', null)
-    .is('group_id', null)
-    .eq('status', 'active')
-    .eq('is_rental', false)
-    // Books are never sized (the lists gate size runs off for them for the
-    // same reason), and a phantom awaiting its first receipt is not yet a
-    // thing anyone can look at on a shelf to confirm a family.
-    .neq('item_type', 'book')
-    .eq('awaiting_first_receipt', false)
-    .order('name', { ascending: true })
-    .limit(SUGGEST_SCAN_CAP);
-  if (opts.categoryId) q = q.eq('category_id', opts.categoryId);
-  if (opts.warehouseId) q = q.eq('warehouse_id', opts.warehouseId);
+  const scan = (columns: string) => {
+    let q = deps.supabase
+      .from('inventory_items')
+      .select(columns)
+      .eq('organization_id', deps.organizationId)
+      .is('deleted_at', null)
+      .is('group_id', null)
+      .eq('status', 'active')
+      .eq('is_rental', false)
+      // Books are never sized (the lists gate size runs off for them for the
+      // same reason), and a phantom awaiting its first receipt is not yet a
+      // thing anyone can look at on a shelf to confirm a family.
+      .neq('item_type', 'book')
+      .eq('awaiting_first_receipt', false)
+      .order('name', { ascending: true });
+    if (opts.categoryId) q = q.eq('category_id', opts.categoryId);
+    if (opts.warehouseId) q = q.eq('warehouse_id', opts.warehouseId);
+    return q;
+  };
 
-  const { data, error } = await q;
+  const { data, error } = await scan(SUGGEST_COLUMNS).range(0, SUGGEST_SCAN_CAP - 1);
   if (error) throw new ServiceError('internal_error', error.message);
   const rows = (data ?? []) as unknown as SuggestRow[];
+
+  // A full read cannot tell "exactly the cap" from "more": ask for the one
+  // row after it, same filters and order.
+  let scanCut = false;
+  if (rows.length >= SUGGEST_SCAN_CAP) {
+    const probe = await scan('id').range(SUGGEST_SCAN_CAP, SUGGEST_SCAN_CAP);
+    if (probe.error) throw new ServiceError('internal_error', probe.error.message);
+    scanCut = (probe.data ?? []).length > 0;
+  }
 
   // Cluster on the SAME key the lists collapse on, so what the reviewer is
   // asked to confirm is exactly what they can already see collapsed.
@@ -187,7 +216,7 @@ export async function suggestFamilies(
   // Biggest families first: they are the ones worth a reviewer's attention,
   // and they are also the ones a wrong guess would damage most.
   out.sort((a, b) => b.members.length - a.members.length || a.baseName.localeCompare(b.baseName));
-  return out.slice(0, limit);
+  return { suggestions: out.slice(0, limit), scanCut };
 }
 
 /**

@@ -24,6 +24,7 @@ import {
   type ModulePlanOrgRow,
 } from '@/lib/modules/module-plan';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { CUSTOMERS_LIST_LIMIT, PRICE_LISTS_LIST_LIMIT } from '@/lib/list-limit-copy';
 
 import {
   assertModuleEnabled,
@@ -182,6 +183,14 @@ export class CustomersService {
   // ── Customers ─────────────────────────────────────────────────────────────
 
   async list(): Promise<CustomerRow[]> {
+    return (await this.listPage()).rows;
+  }
+
+  /**
+   * The newest CUSTOMERS_LIST_LIMIT customers, and whether more exist. One
+   * row more than the limit is read to know; it is never returned.
+   */
+  async listPage(): Promise<{ rows: CustomerRow[]; cut: boolean }> {
     this.gate();
     const { data, error } = await this.ctx.supabase
       .from('customers')
@@ -193,9 +202,10 @@ export class CustomersService {
       )
       .eq('organization_id', this.ctx.organizationId)
       .order('created_at', { ascending: false })
-      .limit(500);
+      .limit(CUSTOMERS_LIST_LIMIT + 1);
     if (error) throw new ServiceError('internal_error', error.message);
-    return ((data ?? []) as Array<Record<string, unknown>>).map((r) => {
+    const all = (data ?? []) as Array<Record<string, unknown>>;
+    const rows = all.slice(0, CUSTOMERS_LIST_LIMIT).map((r) => {
       const pl = r.price_list as { name: string | null } | { name: string | null }[] | null;
       const plObj = Array.isArray(pl) ? pl[0] : pl;
       const users = r.customer_users as Array<{ count: number }> | null;
@@ -212,6 +222,7 @@ export class CustomersService {
         created_at: r.created_at as string,
       };
     });
+    return { rows, cut: all.length > CUSTOMERS_LIST_LIMIT };
   }
 
   async create(input: CustomerInput): Promise<{ id: string }> {
@@ -390,19 +401,29 @@ export class CustomersService {
   // ── Price lists ───────────────────────────────────────────────────────────
 
   async listPriceLists(): Promise<Array<{ id: string; name: string; item_count: number }>> {
+    return (await this.listPriceListsPage()).rows;
+  }
+
+  /** The first PRICE_LISTS_LIST_LIMIT price lists by name, and whether more exist. */
+  async listPriceListsPage(): Promise<{
+    rows: Array<{ id: string; name: string; item_count: number }>;
+    cut: boolean;
+  }> {
     this.gate();
     const { data, error } = await this.ctx.supabase
       .from('price_lists')
       .select('id, name, price_list_items(count)')
       .eq('organization_id', this.ctx.organizationId)
       .order('name')
-      .limit(200);
+      .limit(PRICE_LISTS_LIST_LIMIT + 1);
     if (error) throw new ServiceError('internal_error', error.message);
-    return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    const all = (data ?? []) as Array<Record<string, unknown>>;
+    const rows = all.slice(0, PRICE_LISTS_LIST_LIMIT).map((r) => ({
       id: r.id as string,
       name: r.name as string,
       item_count: (r.price_list_items as Array<{ count: number }> | null)?.[0]?.count ?? 0,
     }));
+    return { rows, cut: all.length > PRICE_LISTS_LIST_LIMIT };
   }
 
   async createPriceList(name: string): Promise<{ id: string }> {
