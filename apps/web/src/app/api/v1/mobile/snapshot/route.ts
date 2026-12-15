@@ -14,6 +14,7 @@ import { fetchAllRows } from '@/server/services/lib/paginate';
 import { ModulesUnavailableError, moduleSetUnreadable } from '@/lib/modules/module-state';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
+import { withEveryPoLine } from './po-lines';
 
 /**
  * Funnels every supabase error in this route through reportError() and
@@ -672,8 +673,12 @@ async function snapshotGET(req: NextRequest) {
   const { rows: items, err: itemFetchErr } = await itemsP;
   if (itemFetchErr) return dbError(ctx, 'items', itemFetchErr);
 
-  const { data: pos, error: poErr } = unwrap(await posP);
+  const { data: posRead, error: poErr } = unwrap(await posP);
   if (poErr) return dbError(ctx, 'pos', poErr);
+  // An order of 1,000 lines or more may have come back cut: read it in full.
+  const poLines = await withEveryPoLine(ctx, (posRead ?? []) as Array<{ id: string; items?: unknown }>);
+  if (poLines.error) return dbError(ctx, 'po_lines', poLines.error);
+  const pos = posRead ? (poLines.pos as unknown as typeof posRead) : posRead;
 
   const { data: counts, error: ccErr } = unwrap(await countsP);
   if (ccErr) return dbError(ctx, 'cycle_counts', ccErr);
