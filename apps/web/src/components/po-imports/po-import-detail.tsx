@@ -439,7 +439,10 @@ export function PoImportDetail({
         poNumber: poNumber.trim(),
         lineOverrides: Object.entries(overrides).map(([lineId, o]) => ({
           lineId,
-          itemId: o.itemId ?? null,
+          // Only what the person changed is named: an item the line already
+          // has stays when only skip was touched. null is the person's own
+          // clearing of the picker, and still unmaps the line.
+          ...(o.itemId !== undefined ? { itemId: o.itemId } : {}),
           skip: o.skip === true,
         })),
       });

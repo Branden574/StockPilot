@@ -199,7 +199,7 @@ describe('PoImportDetail Skip boxes (shared Checkbox, keyed by line id)', () => 
     const payload = approvePoImportAction.mock.calls[0]![0] as {
       lineOverrides: Array<{ lineId: string; skip: boolean }>;
     };
-    expect(payload.lineOverrides).toEqual([{ lineId: 'line-a', itemId: null, skip: true }]);
+    expect(payload.lineOverrides).toEqual([{ lineId: 'line-a', skip: true }]);
   });
 });
 
