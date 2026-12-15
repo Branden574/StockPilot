@@ -1726,7 +1726,7 @@ async function loadInventoryValueOnHandUncached(
   warehouseKey: string,
   view: InventoryListView,
 ): Promise<number> {
-  const admin = createAdminClient();
+  const admin = createAdminClient({ logFetchFailureAs: 'inventory-list value' });
   // Only the type is needed here: the RPC below carries the rest of the view
   // predicate (is_rental = false included) in SQL, so migration 0227 is a THIRD
   // copy of the rule that @stockpilot/core owns for the two clients. Changing
@@ -1800,7 +1800,7 @@ export async function loadInventoryTrendBuckets(organizationId: string): Promise
 async function loadInventoryTrendBucketsUncached(
   organizationId: string,
 ): Promise<ItemTrendBuckets> {
-  const admin = createAdminClient();
+  const admin = createAdminClient({ logFetchFailureAs: 'inventory-list trend-buckets' });
 
   // ONE SQL aggregate round trip (cold-start plan item 2, migration
   // 0223) instead of paging every org movement row in the window
