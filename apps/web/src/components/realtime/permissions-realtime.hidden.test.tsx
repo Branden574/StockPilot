@@ -118,6 +118,34 @@ describe('PermissionsRealtime while the tab is hidden', () => {
     expect(h.toast).toHaveBeenCalledTimes(1);
   });
 
+  it('a change that arrives while hidden starts no timer', async () => {
+    const { onChanged } = await mount();
+    setVisibility('hidden');
+    onChanged(roleChange());
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a debounce that is running when the tab is hidden does not refresh until it is visible', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const { onChanged } = await mount();
+    onChanged(roleChange());
+    await advance(PERMISSION_REFRESH_DELAY_MIN_MS);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    // A second change right after: it waits, then the 800 ms debounce holds it.
+    onChanged(roleChange('movements:edit_notes', false));
+    await advance(PERMISSION_REFRESH_DELAY_MIN_MS);
+    setVisibility('hidden');
+    await advance(10_000);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(h.toast).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      setVisibility('visible');
+    });
+    await advance(100);
+    expect(h.refresh).toHaveBeenCalledTimes(2);
+    expect(h.toast).toHaveBeenCalledTimes(2);
+  });
+
   it('showing the tab again with no change in between does nothing', async () => {
     await mount();
     await act(async () => {

@@ -172,13 +172,7 @@ export function PermissionsRealtime({ organizationId, userId, role }: Props) {
       settle();
     }
     document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      if (pendingRef.current) {
-        clearTimeout(pendingRef.current);
-        pendingRef.current = null;
-      }
-    };
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [settle]);
 
   React.useEffect(() => {
