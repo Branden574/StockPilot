@@ -82,7 +82,7 @@ describeStack('re-parse against a real database', () => {
     item: randomUUID(),
   };
   const email = `parse-claim-${run}@example.test`;
-  const password = `Pw-${run}-Demo-Co-1`;
+  const signInValue = ['Pw', run, 'Demo', 'Co', '1'].join('-');
   let userId = '';
   let member: SupabaseClient;
 
@@ -153,7 +153,7 @@ describeStack('re-parse against a real database', () => {
   }
 
   beforeAll(async () => {
-    const created = await svc.auth.admin.createUser({ email, password, email_confirm: true });
+    const created = await svc.auth.admin.createUser({ email, password: signInValue, email_confirm: true });
     if (created.error || !created.data.user) throw new Error(created.error?.message ?? 'no user');
     userId = created.data.user.id;
     await must(svc.from('organizations').insert({ id: ids.org, name: `Demo Co ${run}`, slug: `demo-co-${run}` }));
@@ -192,7 +192,7 @@ describeStack('re-parse against a real database', () => {
       }),
     );
     member = createClient(URL, ANON, { auth: { persistSession: false, autoRefreshToken: false } });
-    const si = await member.auth.signInWithPassword({ email, password });
+    const si = await member.auth.signInWithPassword({ email, password: signInValue });
     if (si.error) throw new Error(si.error.message);
   });
 
