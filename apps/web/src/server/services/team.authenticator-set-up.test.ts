@@ -89,6 +89,29 @@ describe('the permission', () => {
   });
 });
 
+describe('who is offered the list', () => {
+  it('a manager granted Invite members gets no state, no database call and no report', async () => {
+    const db = client();
+    const out = await service(db, {
+      role: 'manager',
+      permissions: new Set(['members:invite']),
+    }).listMembersWithoutAuthenticator();
+    expect(out).toBeUndefined();
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect(h.report).not.toHaveBeenCalled();
+  });
+
+  it.each(['owner', 'admin'] as const)('an %s holding Invite members still gets the list', async (role) => {
+    const db = client();
+    const out = await service(db, {
+      role,
+      permissions: new Set(['members:invite']),
+    }).listMembersWithoutAuthenticator();
+    expect(out?.kind).toBe('ok');
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the rows', () => {
   it('maps the answer to member id, account id, role, acceptance time and asked', async () => {
     const out = await service(client()).listMembersWithoutAuthenticator();
@@ -109,8 +132,8 @@ describe('the rows', () => {
   it('keeps asked false as false and the order of the answer', async () => {
     const second = { ...ROW, member_id: 'a1b2c3d4-0000-4000-8000-000000000002', role: 'viewer', asked: false };
     const out = await service(client({ data: [ROW, second], error: null })).listMembersWithoutAuthenticator();
-    expect(out.kind).toBe('ok');
-    if (out.kind !== 'ok') return;
+    expect(out?.kind).toBe('ok');
+    if (out?.kind !== 'ok') return;
     expect(out.rows.map((r) => [r.memberId, r.role, r.asked])).toEqual([
       [ROW.member_id, 'staff', true],
       [second.member_id, 'viewer', false],

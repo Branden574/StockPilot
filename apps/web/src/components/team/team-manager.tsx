@@ -139,7 +139,7 @@ interface TeamManagerProps {
   currentUserId: string;
   members: Member[];
   pendingInvites: PendingInvite[];
-  /** The read-only Authenticator set-up list (0628): the rows or a failed read. Not passed, not drawn: the page passes it to a person who holds Invite members. */
+  /** The read-only Authenticator set-up list (0628): the rows or a failed read. Not passed, not drawn: the page passes it only to an owner or admin who holds Invite members. */
   authenticatorSetUp?: AuthenticatorSetUpState;
   charters: Array<{ id: string; name: string }>;
   /** Charters that members hold and `charters` (the active list) lacks, by id,

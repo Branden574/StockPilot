@@ -347,3 +347,22 @@ describe('Team page: Authenticator set-up list', () => {
     expect(props.authenticatorSetUp).toEqual({ kind: 'failed' });
   });
 });
+
+describe('Team page: Authenticator set-up list not offered', () => {
+  it('passes no state when the service offers none, so the section is not drawn', async () => {
+    const { TeamService } = await import('@/server/services/team');
+    vi.mocked(TeamService.forCurrentUser).mockResolvedValueOnce({
+      listMembers: async () => members,
+      listPendingInvites: async () => [],
+      listMembersWithoutAuthenticator: async () => undefined,
+    } as never);
+    stubRef.current = makeSupabaseStub({
+      'organizations.select': { data: { terminology: null }, error: null },
+      'categories.select': { data: [], error: null },
+      'user_category_assignments.select': { data: [], error: null },
+    }).client;
+    render(await TeamPage());
+    const props = managerProps.mock.calls.at(-1)?.[0] as { authenticatorSetUp: unknown };
+    expect(props.authenticatorSetUp).toBeUndefined();
+  });
+});
