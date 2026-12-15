@@ -218,6 +218,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
     "Paces the posts from one address that may write report lines to the log (30 per 10 minutes, at most 2 lines each); a refusal drops sample lines, not a request anyone needs answered.",
   // The platform console.
   'org-delete:': PLATFORM_ADMIN,
+  'platform-account-recovery:': PLATFORM_ADMIN,
   'org-passphrase-rotate:': PLATFORM_ADMIN,
   // A working API key.
   'api-key:': API_KEY,

@@ -486,6 +486,7 @@ const DOORS: Record<string, string[]> = {
     'app/api/v1/account/delete/route.ts',
     'server/actions/auth.ts',
     'server/actions/profile.ts',
+    'server/services/platform/account-recovery.ts',
     'server/services/platform/account-status.ts',
     'server/services/platform/session-tools.ts',
     'server/services/platform/sessions.ts',
@@ -519,8 +520,9 @@ const DOORS: Record<string, string[]> = {
     'server/actions/profile.ts',
     'server/lib/account-deletion.ts',
   ],
+  // Re-pinned by web/platform-account-recovery
   deleteFactor: [
-    'server/actions/mfa-recovery.ts',
+    'server/security/account-factors.ts',
     'server/security/passkey-maintenance.ts',
     'server/security/passkeys.ts',
     'test/passkey-world.ts',

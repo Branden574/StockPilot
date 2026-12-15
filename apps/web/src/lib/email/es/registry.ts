@@ -450,6 +450,31 @@ export const ES_EMAILS: readonly EsEmailDefinition[] = [
     footer: 'ess',
   }),
 
+  // A platform administrator cleared the authenticators of an account whose
+  // person could no longer pass the code step. Sent to that person, after
+  // the recovery; the sentences about devices are only the true ones.
+  d({
+    id: 'platform-access-recovered',
+    family: 'security',
+    name: 'Authenticators Cleared By An Administrator',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger:
+      "A platform administrator cleared the account's authenticators from the platform console",
+    to: 'Account holder (current address)',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'A StockPilot administrator cleared the authenticators on your account',
+    preheader: () =>
+      'Sign in with your password and set up your authenticator again. If you did not ask for this, contact support.',
+    badge: { variant: 'sec', label: () => 'Authenticators cleared' },
+    cta: 'Sign in',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+
   // ── Invitations ───────────────────────────────────────────────────
   d({
     id: 'team-invite',
