@@ -14,6 +14,7 @@ import {
   SESSION_REFUSAL_CHECK_TIMEOUT_MS,
   type SessionRefusalCheck,
 } from './session-refusal';
+import { endStoredSessionOnServer } from './end-stored-session';
 import {
   checkInstallationAtStart,
   readInstallationMarker,
@@ -147,7 +148,16 @@ const installationCheck = checkInstallationAtStart({
   readMarker: readInstallationMarker,
   readSession: async () => {
     // Rejects when the Keychain cannot be read: the check then changes nothing.
-    return { present: (await SecureStore.getItemAsync(AUTH_STORAGE_KEY)) !== null };
+    const present = (await SecureStore.getItemAsync(AUTH_STORAGE_KEY)) !== null;
+    if (!present) return { present, accessToken: null, refreshToken: null };
+    // The tokens are read before the removal, for ending the session on the
+    // server; a value that cannot be read or parsed gives none.
+    try {
+      const tokens = storedSessionTokens(await ExpoSecureStoreAdapter.getItem(AUTH_STORAGE_KEY));
+      return { present, accessToken: tokens?.accessToken ?? null, refreshToken: tokens?.refreshToken ?? null };
+    } catch {
+      return { present, accessToken: null, refreshToken: null };
+    }
   },
   // The entries auth-js removes when a session ends, by the same adapter.
   removeSession: async () => {
@@ -155,6 +165,10 @@ const installationCheck = checkInstallationAtStart({
       await ExpoSecureStoreAdapter.removeItem(`${AUTH_STORAGE_KEY}${suffix}`);
     }
   },
+  // Plain fetch, never the client's (which counts writes and checks refused
+  // sessions): see end-stored-session.ts.
+  endOnServer: (tokens) =>
+    endStoredSessionOnServer({ authUrl: AUTH_URL, publicKey: PROJECT_PUBLIC_KEY, ...tokens }),
   writeMarker: recordInstallation,
   timeoutMs: START_CHECK_TIMEOUT_MS,
 });

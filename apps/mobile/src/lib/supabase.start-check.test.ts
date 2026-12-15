@@ -151,13 +151,78 @@ describe('supabase.ts start check', () => {
     expect(asyncStore.setItem.mock.invocationCallOrder[0]).toBeGreaterThan(lastRemoval);
   });
 
-  it('record absent, session stored: no request is sent to the server', async () => {
+  it('record absent, session stored: the server is asked once to end that session, after the local removal, with the plain fetch', async () => {
+    keychain.values.set(SESSION_KEY, storedSession());
+    const { supabase } = await startApp();
+    const { data } = await supabase.auth.getSession();
+    expect(data.session).toBeNull();
+    await vi.waitFor(() => expect(logoutCalls).toHaveLength(1));
+    expect(logoutCalls[0]).toEqual({
+      url: 'https://project-ref.example.test/auth/v1/logout?scope=local',
+      auth: 'Bearer access-token-1',
+    });
+    const secure = await import('expo-secure-store');
+    const lastRemoval = Math.max(...vi.mocked(secure.deleteItemAsync).mock.invocationCallOrder);
+    expect(vi.mocked(globalThis.fetch).mock.invocationCallOrder[0]).toBeGreaterThan(lastRemoval);
+    // Nothing was stored by the step.
+    expect(keychain.log.filter((l) => l.startsWith('set:'))).toEqual([]);
+  });
+
+  it('record absent, session stored, token past its hour: refresh then logout with the new token; the new session is stored nowhere', async () => {
+    keychain.values.set(SESSION_KEY, storedSession());
+    const sent: { url: string; auth: string | null; body: unknown }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        sent.push({ url: String(input), auth: new Headers(init?.headers).get('authorization'), body: init?.body });
+        if (sent.length === 1) return new Response('{}', { status: 401 });
+        if (sent.length === 2) return new Response(JSON.stringify({ access_token: 'access-token-2', refresh_token: 'refresh-token-2' }), { status: 200 });
+        return new Response(null, { status: 204 });
+      }),
+    );
+    const { supabase } = await startApp();
+    const { data } = await supabase.auth.getSession();
+    expect(data.session).toBeNull();
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent.map((r) => r.url.replace('https://project-ref.example.test/auth/v1', ''))).toEqual([
+      '/logout?scope=local',
+      '/token?grant_type=refresh_token',
+      '/logout?scope=local',
+    ]);
+    expect(sent[1].body).toBe(JSON.stringify({ refresh_token: 'refresh-token-1' }));
+    expect(sent[2].auth).toBe('Bearer access-token-2');
+    expect(keychain.log.filter((l) => l.startsWith('set:'))).toEqual([]);
+    expect([...keychain.values.keys()]).toEqual([]);
+  });
+
+  it('record absent, session stored, a server that never answers does not hold the start', async () => {
+    keychain.values.set(SESSION_KEY, storedSession());
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    const { supabase } = await startApp();
+    const { data } = await supabase.auth.getSession();
+    expect(data.session).toBeNull();
+    await vi.waitFor(() => expect(asyncStore.values.get(MARKER_KEY)).toBe('1'));
+  });
+
+  it('record present, session stored: no request is sent', async () => {
+    asyncStore.values.set(MARKER_KEY, '1');
     keychain.values.set(SESSION_KEY, storedSession());
     const { supabase } = await startApp();
     await supabase.auth.getSession();
     await new Promise((r) => setTimeout(r, 20));
     expect(logoutCalls).toEqual([]);
-    expect(keychain.values.has(SESSION_KEY)).toBe(false);
+  });
+
+  it('after the removal the client starts with no session and raises no sign-out event', async () => {
+    keychain.values.set(SESSION_KEY, storedSession());
+    const { supabase } = await startApp();
+    const events: string[] = [];
+    supabase.auth.onAuthStateChange((e) => {
+      events.push(e);
+    });
+    const { data } = await supabase.auth.getSession();
+    expect(data.session).toBeNull();
+    expect(events).not.toContain('SIGNED_OUT');
   });
 
   it('record absent, session stored, no network: the session is removed all the same (the removal is local)', async () => {

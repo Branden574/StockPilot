@@ -80,6 +80,9 @@ export type StartCheckOutcome =
 
 export interface StoredSessionProbe {
   present: boolean;
+  /** The stored tokens, read before the removal, for ending the session on the server. */
+  accessToken: string | null;
+  refreshToken: string | null;
 }
 
 export interface StartCheckDeps {
@@ -88,6 +91,12 @@ export interface StartCheckDeps {
   readSession(): Promise<StoredSessionProbe>;
   /** Removes the stored session locally; never depends on the network. */
   removeSession(): Promise<void>;
+  /**
+   * Ends the removed session on the server (end-stored-session.ts). Called
+   * after the local removal succeeded, never awaited, never able to change the
+   * outcome.
+   */
+  endOnServer(tokens: { accessToken: string | null; refreshToken: string | null }): void | Promise<void>;
   writeMarker(): Promise<void>;
   /** The bound on each read and on the removal. */
   timeoutMs: number;
@@ -126,7 +135,8 @@ let checking: Promise<StartCheckOutcome> | null = null;
 /**
  * The rule. Once per JS runtime, never rejects. Reads the record and whether a
  * stored session exists, each bounded; with no record and a session it removes
- * the session locally; and only then writes the record. Everything that uses the stored session at start
+ * the session locally, asks the server to end it (unawaited) and only then
+ * writes the record. Everything that uses the stored session at start
  * waits for the answer (supabase.ts).
  *
  * Anything unclear changes nothing and writes nothing: a refused or unanswered
@@ -163,6 +173,13 @@ async function runStartCheck(deps: StartCheckDeps): Promise<StartCheckOutcome> {
       return 'removal-failed';
     }
     console.info('[install-marker] no installation record: the stored session was removed');
+    try {
+      void Promise.resolve(
+        deps.endOnServer({ accessToken: session.accessToken, refreshToken: session.refreshToken }),
+      ).catch(() => undefined);
+    } catch {
+      // The local removal above already holds.
+    }
     afterwards(deps);
     return 'session-removed';
   } catch (e) {

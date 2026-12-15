@@ -18,7 +18,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-type Session = { present: boolean };
+type Session = { present: boolean; accessToken: string | null; refreshToken: string | null };
 
 async function runtime() {
   vi.resetModules();
@@ -41,7 +41,10 @@ function fakes(opts: {
       calls.push('readSession');
       if (opts.session === 'reject') throw new Error('keychain locked');
       if (opts.session === 'hang') return new Promise<never>(() => undefined);
-      return opts.session ?? { present: false };
+      return opts.session ?? NONE;
+    }),
+    endOnServer: vi.fn((_tokens: { accessToken: string | null; refreshToken: string | null }) => {
+      calls.push('endOnServer');
     }),
     removeSession: vi.fn(async () => {
       calls.push('removeSession');
@@ -60,8 +63,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const SESSION: Session = { present: true };
-const NONE: Session = { present: false };
+const SESSION: Session = { present: true, accessToken: 'access-1', refreshToken: 'refresh-1' };
+const NONE: Session = { present: false, accessToken: null, refreshToken: null };
 
 beforeEach(() => {
   storage.getItem.mockReset();
@@ -165,6 +168,58 @@ describe('checkInstallationAtStart: the decision table', () => {
     await expect(m.checkInstallationAtStart(deps)).resolves.toBe('removal-failed');
     await new Promise((r) => setTimeout(r, 10));
     expect(deps.writeMarker).not.toHaveBeenCalled();
+  });
+});
+
+describe('checkInstallationAtStart: the server step', () => {
+  it('runs only after a removal, with the stored tokens, and after the local removal', async () => {
+    const m = await runtime();
+    const { deps, calls } = fakes({ marker: 'absent', session: SESSION });
+    await expect(m.checkInstallationAtStart(deps)).resolves.toBe('session-removed');
+    expect(deps.endOnServer).toHaveBeenCalledTimes(1);
+    expect(deps.endOnServer).toHaveBeenCalledWith({ accessToken: 'access-1', refreshToken: 'refresh-1' });
+    expect(calls.indexOf('endOnServer')).toBeGreaterThan(calls.indexOf('removeSession'));
+  });
+
+  it.each([
+    ['present, session', { marker: 'present', session: SESSION }],
+    ['present, no session', { marker: 'present', session: NONE }],
+    ['absent, no session', { marker: 'absent', session: NONE }],
+    ['unreadable record', { marker: 'unreadable', session: SESSION }],
+    ['record read that hangs', { marker: 'hang', session: SESSION }],
+    ['session read refused', { marker: 'absent', session: 'reject' }],
+    ['session read that hangs', { marker: 'absent', session: 'hang' }],
+    ['removal refused', { marker: 'absent', session: SESSION, removeFails: true }],
+    ['removal that hangs', { marker: 'absent', session: SESSION, removeFails: 'hang' }],
+  ] as const)('no request: %s', async (_name, opts) => {
+    const m = await runtime();
+    const { deps } = fakes({ ...opts } as Parameters<typeof fakes>[0]);
+    await m.checkInstallationAtStart(deps);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(deps.endOnServer).not.toHaveBeenCalled();
+  });
+
+  it('a step that throws or rejects changes nothing and the record is still written', async () => {
+    const m = await runtime();
+    const { deps } = fakes({ marker: 'absent', session: SESSION });
+    deps.endOnServer.mockImplementation(() => {
+      throw new Error('offline');
+    });
+    await expect(m.checkInstallationAtStart(deps)).resolves.toBe('session-removed');
+    await vi.waitFor(() => expect(deps.writeMarker).toHaveBeenCalledTimes(1));
+    const two = fakes({ marker: 'absent', session: SESSION });
+    two.deps.endOnServer.mockRejectedValue(new Error('offline'));
+    const m2 = await runtime();
+    await expect(m2.checkInstallationAtStart(two.deps)).resolves.toBe('session-removed');
+    await vi.waitFor(() => expect(two.deps.writeMarker).toHaveBeenCalledTimes(1));
+  });
+
+  it('the answer does not wait for a step that never finishes', async () => {
+    const m = await runtime();
+    const { deps } = fakes({ marker: 'absent', session: SESSION });
+    deps.endOnServer.mockImplementation(() => new Promise<void>(() => undefined));
+    await expect(m.checkInstallationAtStart(deps)).resolves.toBe('session-removed');
+    await vi.waitFor(() => expect(deps.writeMarker).toHaveBeenCalledTimes(1));
   });
 });
 
