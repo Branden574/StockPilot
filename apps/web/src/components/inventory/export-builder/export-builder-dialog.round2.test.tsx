@@ -39,6 +39,11 @@ function renderDialog(over: Partial<Parameters<typeof ExportBuilderDialog>[0]> =
   );
   return { onOpenChange };
 }
+function renderDialogWithUnmount(over: Partial<Parameters<typeof ExportBuilderDialog>[0]> = {}) {
+  return render(
+    <ExportBuilderDialog open onOpenChange={vi.fn()} scope="filtered" itemType="product" filters={{}} rowCountHint={2500} {...over} />,
+  );
+}
 const format = (name: 'CSV' | 'Excel' | 'PDF') =>
   userEvent.click(screen.getByRole('radio', { name: new RegExp(name, 'i') }));
 
@@ -107,13 +112,28 @@ describe('the limit sentence sits under the format cards', () => {
 });
 
 describe('the PDF page estimate counts the rows the file holds', () => {
-  it('2,500 rows estimate like 1,000 rows', async () => {
-    renderDialog();
+  const estimateFor = async (total: number) => {
+    previewState.total = total;
+    previewState.rows = Math.min(total, 1000);
+    const { unmount } = (() => {
+      const r = renderDialogWithUnmount({ rowCountHint: total });
+      return r;
+    })();
     await format('PDF');
-    const estimate = async () => (await screen.findByText(/Estimated .* PDF pages?/)).textContent?.match(/Estimated [\d,-]+ PDF pages?/)?.[0];
-    const big = await estimate();
-    expect(big).toBeTruthy();
-    expect(big).toMatch(/Estimated \d{1,2}(-\d{1,2})? PDF pages/);
+    const text = (await screen.findByText(/Estimated .* PDF pages?/)).textContent ?? '';
+    const found = text.match(/Estimated [\d,]+(-[\d,]+)? PDF pages?/)![0];
+    unmount();
+    return found;
+  };
+
+  it('2,500 and 100,001 rows estimate like 1,000 rows', async () => {
+    const thousand = await estimateFor(1000);
+    expect(await estimateFor(2500)).toBe(thousand);
+    expect(await estimateFor(100001)).toBe(thousand);
+  });
+
+  it('fewer rows than the limit still estimate from their own count', async () => {
+    expect(await estimateFor(100)).not.toBe(await estimateFor(1000));
   });
 });
 
