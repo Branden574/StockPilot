@@ -317,7 +317,7 @@ export const RELEASES: Release[] = [
     // published at 2026-12-15T10:15:00Z, directly below this one, above the long lists release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-purchase-order-lines-and-import-re-parse (2026-12-15; was: '2026-12-15T10:15:00Z'): the purchase order lines and import re-parse release is
     // published at the minute below, directly below this one, above the phone photos release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T11:30:00Z',
+    publishedAt: '2026-12-15T10:56:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -405,7 +405,7 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-15T11:30:00Z: A STAND-IN minute. Two of the changes (the import re-parse, pull request #1219, and the phone count lines, #1218) are not live yet; scripts/set_minute.sh sets the first whole minute at or after the last of the three goes live, here, in the Liquid Glass placeholder above and in every test that pins it. The third, #1216 (the order page, PDF, recurring seed and the scan notice), is live on main (8ac78f205a).
+  // PUBLISHED 2026-12-15T10:56:00Z: A STAND-IN minute. Two of the changes (the import re-parse, pull request #1219, and the phone count lines, #1218) are not live yet; scripts/set_minute.sh sets the first whole minute at or after the last of the three goes live, here, in the Liquid Glass placeholder above and in every test that pins it. The third, #1216 (the order page, PDF, recurring seed and the scan notice), is live on main (8ac78f205a).
   // Where each sentence comes from (web, at main 8ac78f205a plus origin/fix/import-parse-claims-only-an-open-import f9082c1847 and origin/fix/phone-sync-carries-every-count-line 63b990eb66; DK/f11/polines, importparse and cclines WHATS-NEW-FACTS.md):
   // - an order carries every line: apps/web/src/server/services/purchase-orders.ts get() reads lines with readAllLines (keyset on the line id, 1,000 a page; a failed read throws, never a short list), used by the order page, the edit page (the draft is saved back from what it loaded) and the PDF (purchase-order-pdf.tsx takes the loaded order); the PDF reads every charge with fetchAllRowsKeyset and a failed read fails the PDF; recurring-pos.ts seeds the template from every line (the Make recurring button is the label in the order page).
   // - the audience of that entry: purchase_orders:read and the purchase_orders module, as the other purchase order entries have it.
@@ -424,7 +424,7 @@ export const RELEASES: Release[] = [
     title: 'Purchase orders show every line, a re-parse starts only from an open import, and phone counts keep more lines',
     summary:
       'A purchase order shows, prints, edits and repeats every line it has; a scan says when it kept only part of a document; a re-parse starts only from an import that is still open and says so when the result cannot be saved; skipping and unskipping a line keeps its item; and an open cycle count of more than 1,000 lines reaches the phone with its lines, within a limit.',
-    publishedAt: '2026-12-15T11:30:00Z',
+    publishedAt: '2026-12-15T10:56:00Z',
     entries: [
       {
         id: 'purchase-order-shows-and-keeps-every-line',
