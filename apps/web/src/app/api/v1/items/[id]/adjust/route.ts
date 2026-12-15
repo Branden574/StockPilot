@@ -12,10 +12,17 @@ import {
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { apiContextGate } from '@/server/lib/api-context-gate';
+import { apiContextGate, refusedBeforeAnyWriteAnswer } from '@/server/lib/api-context-gate';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { assertPermission, ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { ADJUST_WAREHOUSE_WRITE_REFUSED, InventoryService } from '@/server/services/inventory';
+import {
+  isStockOperationReplay,
+  readStockOperationStatus,
+  StockOperationBusyError,
+  StockOperationConflictError,
+  StockOperationUnavailableError,
+} from '@/server/services/stock-operations';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
@@ -120,6 +127,31 @@ export const maxDuration = 30;
  * such phones are gone and this path can be closed. The phone's version
  * headers are NOT used for this: they are for counting only
  * (lib/app-version-headers.ts).
+ *
+ * ═══ OPERATION IDS (F11-4, migration 0630) ═══
+ *
+ * `operationId` (a uuid, optional) makes the write apply ONCE, however many
+ * times it is sent: the phone stores an id with a queued adjustment and sends
+ * the same one again when an answer is lost. It is accepted only with
+ * `reasonCode` (the by-hand path; without it, 400). A request WITHOUT an id
+ * takes today's code path exactly as before.
+ *
+ * Order for a request that carries an id: signed in, rate limit, body, the
+ * caller's own record of the id (stock_operation_status: membership only, no
+ * permission, warehouse, archived or purchase order refusal in front of it),
+ * THEN today's gates and refusals, THEN adjust_stock_once, which looks the id
+ * up again under the id's lock.
+ *
+ *   - applied before (the record is found, in either place): 200 { ok: true,
+ *     replayed: true, operationId, appliedAt }. NO quantity: the phone reads
+ *     the item again. None of the work after a write runs: no audit row, no
+ *     webhook, no cache expiry.
+ *   - first run: 200 as today plus the echoed `operationId`.
+ *   - the same id with another request: 409 { error: 'idempotency_conflict' }.
+ *   - the database has no adjust_stock_once yet: the marked 503 (refused
+ *     before any write, retryable) and NOTHING written; never the unkeyed call.
+ *   - the id's lock busy past 5 s: 503 { error: 'busy' } with Retry-After;
+ *     nothing was written, send the same id again.
  */
 const bodyFields = z.object({
   // `.finite()` rejects "Infinity"/"NaN" that coerce would otherwise pass; the
@@ -152,9 +184,21 @@ const bodyFields = z.object({
     .array(z.string().uuid())
     .max(OPEN_PURCHASE_ORDER_WARNING_MAX)
     .optional(),
+  // F11-4: apply once per id (header). Only with reasonCode (below).
+  operationId: z.string().uuid().optional(),
 });
 
 const bodySchema = bodyFields.superRefine((v, ctx) => {
+  // An operation id goes only with a reason code: the by-hand path is the one
+  // that stores the composed reason the id's request hash covers. Without one,
+  // the request is refused (nothing written) rather than quietly unkeyed.
+  if (v.operationId !== undefined && v.reasonCode === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'An operation id needs a reason code.',
+      path: ['operationId'],
+    });
+  }
   // The by-hand path only (a request with a reason code): a change smaller
   // than the column's four decimals would be stored as 0, a movement that
   // moves nothing (core MANUAL_STOCK_QUANTITY_MIN, as the web action). An
@@ -167,6 +211,11 @@ const bodySchema = bodyFields.superRefine((v, ctx) => {
     });
   }
 });
+
+/** The answer for an operation id that was applied before: the time only, never a quantity. */
+function replayedBody(operationId: string, appliedAt: string | null) {
+  return { ok: true, replayed: true, operationId, ...(appliedAt ? { appliedAt } : {}) };
+}
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   // First, before the rate limit, the body or the write: a context that could
@@ -209,6 +258,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const body = parsed.data;
 
   try {
+    // F11-4: the caller's own record of the id, BEFORE every gate below. A
+    // member whose permission was taken away after the first send must still
+    // learn that it applied (and nothing else), and a replay must never meet a
+    // refusal that depends on the time (an item archived since, a purchase
+    // order opened since). The lookup writes nothing and answers only the time.
+    if (body.operationId !== undefined) {
+      const known = await readStockOperationStatus(ctx, body.operationId);
+      if (known.outcome === 'applied') {
+        return NextResponse.json(replayedBody(body.operationId, known.appliedAt));
+      }
+    }
+
     // Fail-fast on authorization BEFORE the service reads the item — a caller
     // without stock:adjust shouldn't learn whether the item exists.
     // adjustStock asserts it again (defense in depth).
@@ -221,15 +282,28 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const movementType = body.movementType ?? (body.quantityChange > 0 ? 'add' : 'remove');
     const item = (
       body.reasonCode !== undefined
-        ? await svc.adjustStockByHand({
-            itemId: id,
-            quantityChange: body.quantityChange,
-            movementType,
-            reasonCode: body.reasonCode,
-            reasonText: body.reasonText,
-            notes: body.notes,
-            acknowledgedPurchaseOrderIds: body.acknowledgedPurchaseOrderIds,
-          })
+        ? await (body.operationId !== undefined
+            ? svc.adjustStockByHand(
+                {
+                  itemId: id,
+                  quantityChange: body.quantityChange,
+                  movementType,
+                  reasonCode: body.reasonCode,
+                  reasonText: body.reasonText,
+                  notes: body.notes,
+                  acknowledgedPurchaseOrderIds: body.acknowledgedPurchaseOrderIds,
+                },
+                { operationId: body.operationId },
+              )
+            : svc.adjustStockByHand({
+                itemId: id,
+                quantityChange: body.quantityChange,
+                movementType,
+                reasonCode: body.reasonCode,
+                reasonText: body.reasonText,
+                notes: body.notes,
+                acknowledgedPurchaseOrderIds: body.acknowledgedPurchaseOrderIds,
+              }))
         : await svc.adjustStock(
             {
               itemId: id,
@@ -241,6 +315,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             { auditExtra: () => ({ manual_entry: { reason_code: null, legacy_client: true } }) },
           )
     ) as { quantity_on_hand?: number } | null;
+
+    // The database found the id already applied (it was recorded between the
+    // lookup above and the write): nothing was written now, so no cache expiry
+    // here either, and no stock number.
+    if (isStockOperationReplay(item)) {
+      return NextResponse.json(replayedBody(body.operationId as string, item.appliedAt));
+    }
 
     // The adjustment changes the on-hand total shown in the cached Items/Books
     // views — refresh the org cache, same as every other stock write.
@@ -269,8 +350,38 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       ...(typeof item?.quantity_on_hand === 'number'
         ? { quantityOnHand: Number(item.quantity_on_hand) }
         : {}),
+      // F11-4: the echo is how a phone knows this server honoured the id.
+      ...(body.operationId !== undefined ? { operationId: body.operationId } : {}),
     });
   } catch (e) {
+    // F11-4, keyed requests only (an unkeyed one never throws these).
+    if (e instanceof StockOperationUnavailableError) {
+      // The database has no adjust_stock_once yet. Nothing was written (the
+      // call that found it missing ran nothing), and the request is never
+      // written without its id: the marked 503 the phone sends again.
+      return refusedBeforeAnyWriteAnswer('StockOperationUnavailableError');
+    }
+    if (e instanceof StockOperationConflictError) {
+      return NextResponse.json(
+        {
+          error: 'idempotency_conflict',
+          message: 'This operation id was already used for a different adjustment. Nothing was changed.',
+          details: { reason: 'idempotency_conflict' },
+        },
+        { status: 409 },
+      );
+    }
+    if (e instanceof StockOperationBusyError) {
+      return NextResponse.json(
+        {
+          error: 'busy',
+          message: 'The stock is busy. Nothing was changed; try again.',
+          details: { reason: 'busy', retryable: true },
+        },
+        { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } },
+      );
+    }
+
     // The service already maps the RPC's raise-exception strings
     // (insufficient_placed_stock BEFORE insufficient_stock — they are different
     // classes and the general one does not contain the specific one) plus the

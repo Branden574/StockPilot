@@ -681,6 +681,10 @@ const REGISTRY: Record<string, Entry> = {
     'read_first:get',
     'The item is read in the organization (get) first.',
   ],
+  'server/services/inventory.ts::adjust_stock_once': [
+    'read_first:get',
+    'The item is read in the organization (get) first; the keyed call is the same write, recorded once (0630).',
+  ],
   'server/services/inventory.ts::duplicate_inventory_item': [
     'read_first:inline',
     "The original is read in the organization; 'Original item no longer exists.' on a miss.",
@@ -1073,6 +1077,14 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/services/verification.ts::item_verification_summaries': RO(),
   'server/services/verification.ts::location_holdings_visible': RO(),
+  'server/services/stock-operations.ts::stock_operation_status': [
+    'takes_org',
+    'Passes the active organization (0630): the caller reads only their own record of one operation id.',
+  ],
+  'server/services/stock-operation-retention.ts::purge_stock_operations': [
+    'not_org_data',
+    'Scheduled purge of stock operation records older than their floor, in every organization (0630, service role only, run by the daily cron behind the cron secret); no active organization.',
+  ],
   'server/services/retry-key-retention.ts::purge_retry_keys': [
     'not_org_data',
     'Scheduled purge of retry key rows older than their scope floor, in every organization (0553, service role only, run by the daily cron behind the cron secret); no active organization.',

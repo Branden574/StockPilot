@@ -766,6 +766,15 @@ async function snapshotGET(req: NextRequest) {
   return NextResponse.json({
     serverTime,
     since,
+    // Capability, learned from the server and never guessed (F11-4): this web
+    // build accepts an operationId on POST /api/v1/items/[id]/adjust and answers
+    // a repeat of it without moving the stock again. Additive: no shipped phone
+    // reads it as anything but a missing field (apps/mobile api() casts the
+    // answer; there is no schema), and a phone that has not learned it sends no
+    // id. Set by code that has the route; the database half (migration 0630) is
+    // guarded by the route itself, which refuses a keyed request before any write
+    // when the function is missing.
+    acceptsAdjustOperationIds: true,
     // The org's enabled module ids. Mobile derives its drawer + gates its
     // bottom tabs from this set (mirrors the web sidebar, which already
     // derives from the registry). string[] over the wire; mobile re-hydrates

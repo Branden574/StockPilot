@@ -1509,6 +1509,12 @@ const REVIEWED: Record<string, Reviewed> = {
       "The retry key retention step of the daily purge-ai-chat-history job, behind the cron secret and off unless its flag is on: removes the retry key rows older than their scope's floor, in batches, through a service-role-only database function (0553).",
     writes: ['rpc:purge_retry_keys'],
   },
+  'server/services/stock-operation-retention.ts#runStockOperationRetention': {
+    kind: 'system',
+    reason:
+      "The stock operation retention step of the daily purge-ai-chat-history job, behind the cron secret and off unless its flag is on: removes the quick adjust records older than their floor, in batches, through a service-role-only database function (0630).",
+    writes: ['rpc:purge_stock_operations'],
+  },
   'server/services/auto-archive.ts#archiveExpiredZeroStockItems': {
     kind: 'system',
     reason: "The scheduled auto-archive of out-of-stock items, by each organization's own setting.",

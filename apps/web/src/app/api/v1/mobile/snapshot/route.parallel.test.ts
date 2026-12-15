@@ -1,3 +1,4 @@
+// Re-pinned by F11-4 (0630): the snapshot answer gained the boolean acceptsAdjustOperationIds, after since; both pins gain that one line.
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -768,6 +769,7 @@ describe('a scoped member with no readable warehouse gets no warehouse-scoped da
 const GOLDEN_DELTA_BODY = JSON.stringify({
   serverTime: NOW,
   since: SINCE,
+  acceptsAdjustOperationIds: true,
   enabledModules: ['inventory', 'purchasing', 'bundles', 'cycle_counts', 'purchase_orders'],
   permissions: [
     'inventory.read',
@@ -921,6 +923,7 @@ describe('the response is the one the serial route sent', () => {
     expect(Object.keys(body)).toEqual([
       'serverTime',
       'since',
+      'acceptsAdjustOperationIds',
       'enabledModules',
       'permissions',
       'warehouseScope',
