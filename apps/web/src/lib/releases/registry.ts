@@ -321,7 +321,9 @@ export const RELEASES: Release[] = [
     // published at the minute below, directly below this one, above the purchase order lines and import re-parse release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-order-load-error (2026-12-15; was: '2026-12-15T11:17:00Z'): the phone order load error release is
     // published at the minute below, directly below this one, above the phone receive lines release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T13:26:00Z',
+    // Moved again by whatsnew/assign-delivery-list-2026-12 (2026-12-15; was: '2026-12-15T13:26:00Z'): the assign delivery list release is
+    // published at 2026-12-15T17:56:00Z, directly below this one, above the phone order load message release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T17:56:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -406,6 +408,39 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T17:56:00Z, the first whole minute after pull request #1229 (squash 205306dc6e on main) went live at 2026-12-15T17:55:31Z. The Liquid Glass placeholder above takes the same minute. Web change; the phone app reads the same list from the server, so no phone update was needed.
+  // Where each sentence comes from (apps/web at 205306dc6e):
+  // - the list no longer offers a disabled member: src/server/lib/order-drivers.ts offerableOrderDrivers drops a member whose profile has disabled_at set; fetchOrderDrivers is the one read for both rosters.
+  // - on the web: app/(dashboard)/dashboard/orders/[id]/page.tsx builds the Assign delivery dialog's list with fetchOrderDrivers (line 625); before it listed every accepted member (or every marked driver).
+  // - in the phone app: app/api/v1/orders/[id]/drivers/route.ts answers the phone's list through the same fetchOrderDrivers, gated on orders:assign_delivery, so the phone shows the same list with no app update.
+  // - the refusal sentence quoted in the entry: "That user is not an active member of this organization." (assign_order_delivery refuses a disabled account with driver_not_member, supabase/migrations/0390_approval_follows_permission.sql lines 183-195; src/server/services/order-requests.ts line 721 words it that way); the reviewer verified a disabled member was refused with it.
+  // - shape rule used: a change that reaches the phone through the server and needs no app update is ONE web entry that says it applies on the web and in the phone app (as the earlier entries 'you see it on the web and in the phone app'), not a phone-form entry (those are for phone updates).
+  // - deliberately NOT mentioned (internal): the members whose act-as seat has run out, the schedule updates, and the organization wording of the schedule updates.
+  // - audience: orders:assign_delivery (the gate of the dialog and of the phone's list route, order page line 475) and the orders module.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'assign-delivery-list-skips-disabled-members-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Assign delivery no longer offers a member whose account is disabled',
+    summary:
+      'On the web and in the phone app, the list of people in Assign delivery no longer includes a member whose account is disabled.',
+    publishedAt: '2026-12-15T17:56:00Z',
+    entries: [
+      {
+        id: 'assign-delivery-list-skips-disabled-members',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'Assign delivery no longer offers a member whose account is disabled',
+        whatChanged:
+          'In Assign delivery, on the web order page and in the phone app, the list of people no longer includes a member whose account is disabled. Before, such a person could be picked, and the assignment was then refused with "That user is not an active member of this organization."',
+        whyItMatters: 'You no longer pick a disabled member and then get that refusal.',
+        howItAffectsYou: 'The phone app shows the same shorter list, and it needs no update.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['orders:assign_delivery'], modules: ['orders'] },
       },
     ],
   },
