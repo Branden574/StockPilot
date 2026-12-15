@@ -60,6 +60,7 @@ import type { PoImportLineRow, PoImportRow } from '@/server/services/po-imports'
 import type { LineResolution } from '@/server/services/po-imports-variants';
 import { HelpTip } from '@/components/onboarding/help-tip';
 import { cn } from '@/lib/utils';
+import { droppedScanLinesSentence, readDroppedLineCount } from '@/lib/po-imports/scan-dropped';
 
 // createdAt drives the match dropdown's SKU-dedupe (oldest row wins); the
 // preview only needs the PreviewItem fields and ignores the extra key.
@@ -484,6 +485,8 @@ export function PoImportDetail({
   );
 
   const isScan = header.source_type === 'scan';
+  // A scan keeps at most 500 lines; how many it left out is in parsed_json.
+  const droppedLineCount = readDroppedLineCount((header as { parsed_json?: unknown }).parsed_json);
   const overallConf = header.extraction_confidence;
   const lowConfLineCount = lines.filter(
     (l) => l.extraction_confidence != null && l.extraction_confidence < 0.85,
@@ -558,6 +561,12 @@ export function PoImportDetail({
         pending={busy}
         onConfirm={confirmCancel}
       />
+
+      {isScan && droppedLineCount > 0 && (
+        <Notice tone="warning">
+          <p className="font-medium">{droppedScanLinesSentence(droppedLineCount)}</p>
+        </Notice>
+      )}
 
       {isScan && lowConfLineCount > 0 && (
         <Notice tone="warning">
