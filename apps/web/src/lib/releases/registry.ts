@@ -325,7 +325,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-15T17:56:00Z, directly below this one, above the phone order load message release, so the placeholder is that same minute.
     // Moved again by whatsnew/tracking-page-return-button-2026-12 (2026-12-15; was: '2026-12-15T17:56:00Z'): the tracking page return button release is
     // published at 2026-12-15T18:33:00Z, directly below this one, above the assign delivery list release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T18:33:00Z',
+    // Moved again by whatsnew/authenticator-change-emails (2026-12-15; was: '2026-12-15T18:33:00Z'): the authenticator change emails release is
+    // published at 2026-12-15T21:56:00Z, directly below this one, above the tracking page return button release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T21:56:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -410,6 +412,41 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T21:56:00Z, the minute pull request #1237 (main 056d08065c) went live (2026-12-15T21:56Z). The Liquid Glass placeholder above takes the same minute. Web registry only; the phone What's New is not changed.
+  // Where each sentence comes from (apps/web at 056d08065c):
+  // - 'emails you ... when an authenticator is added to or removed from your account': src/server/security/authenticator-change-mails.ts (the person part: one email per recorded added or removed event, to that account); the email is renderAuthenticatorChangedEmail in src/lib/email/es/families/security.ts (about lines 1650-1790): "An authenticator was added to / removed from your StockPilot account on <when>".
+  // - 'within about 15 minutes': authenticator-change-mails.ts WAIT (a row is looked at once it is 5 minutes old) plus the frequent job that runs it (app/api/cron/schedule-reminders/route.ts); the 15-minute figure is the reviewer's, an upper bound for the wait plus the job's own schedule, so the text says 'about'.
+  // - 'the time, shown in UTC': whenWords() in authenticator-change-mails.ts (toLocaleString in UTC, then " UTC"); the email's detail grid in security.ts shows Added/Removed and Kind.
+  // - 'the kind, for example an authenticator app': kindWords() in authenticator-change-mails.ts: totp 'Authenticator app', phone 'Phone number', webauthn 'Security key or passkey'. The text names only the authenticator app, as an example: StockPilot's own screens set up an authenticator app only. A passkey is not named: the hidden factor a passkey set-up makes is not mailed (the file's WHAT IS NOT MAILED block), so the entry does not say a passkey sends this email.
+  // - 'no sign-in link' and the quoted sentence: security.ts, the banner "Was this not you?" with "If this was not you, contact your administrator or StockPilot support right away." and one button to support.
+  // - 'owners and admins ... notice and an email': authenticator-change-mails.ts, the admin part (members with role owner or admin of the organization; notice title "An authenticator was added to a member's account", link /dashboard/settings/security/activity); the email words are authenticatorUnrecordedWords() in security.ts: "An authenticator was added to <who>'s account, and StockPilot has no record of its own set-up for it. If <who> did not do this, contact StockPilot support to recover the account." The entry paraphrases it, because the registry text schema refuses < and >.
+  // - 'works as before': the change adds mail and a notice only; the set-up and removal screens are not part of #1237.
+  // - deliberately NOT mentioned (internal): the audit rows, the once-only markers, the lease and try count, the lookback window, the hidden passkey factor, the cron job.
+  // - audience: none (everyone); the email goes to the person whose account changed, the notice only to owners and admins, as the entry says.
+  {
+    id: 'authenticator-changes-are-emailed-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'You are emailed when an authenticator is added to or removed from your account',
+    summary:
+      'StockPilot now emails you when an authenticator is added to or removed from your account, and tells the owners and admins of your organization when one is added and StockPilot has no record of its own set-up for it.',
+    publishedAt: '2026-12-15T21:56:00Z',
+    entries: [
+      {
+        id: 'authenticator-changes-are-emailed',
+        category: 'new',
+        area: 'Security',
+        title: 'You are emailed when an authenticator is added to or removed from your account',
+        whatChanged:
+          'When an authenticator is added to or removed from your account, StockPilot now emails you, within about 15 minutes. The email gives the time, shown in UTC, and the kind, for example an authenticator app. It has no sign-in link, and it says: "If this was not you, contact your administrator or StockPilot support right away." When an authenticator is added to a member\'s account and StockPilot has no record of its own set-up for it, the owners and admins of the organization get a notice and an email saying so.',
+        whyItMatters:
+          'You hear about a change to how your account signs in, and your administrators hear about one that did not go through the usual set-up.',
+        howItAffectsYou:
+          'Everyone with an account gets the email for their own account. Owners and admins also get the notice for members of their organization. Setting up or removing an authenticator in Settings, Security works as before.',
+        whatToDo: 'No action needed. If an email is not about something you did, contact your administrator or StockPilot support.',
       },
     ],
   },
