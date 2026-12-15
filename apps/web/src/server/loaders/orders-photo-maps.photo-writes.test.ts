@@ -89,6 +89,7 @@ import * as nextCache from 'next/cache';
 
 import { recordImageAction, removeImageAction } from '@/server/actions/item-images';
 import { duplicateItemAction } from '@/server/actions/duplicate-item';
+import { ServiceError } from '@/server/services/context';
 import { POST as phoneFinalize } from '@/app/api/v1/items/[id]/images/route';
 import type { FakeDataCache } from '@/test/fake-data-cache';
 import { createFakePostgrest } from '@/test/fake-postgrest';
@@ -326,6 +327,24 @@ describe('phone: finalize route (add, replace main photo)', () => {
     const res = await post(ITEM_A, { path, replacePrimary: true });
     expect(res.status).toBe(200);
     await expectMapsMatchWorld([ITEM_A, ITEM_B, ITEM_C]);
+  });
+
+  it('a Replace that was not made the main photo (rows changed on the way) still expires the maps; a refusal from the service before any write does not', async () => {
+    await readMaps();
+    const expired = (nextCache as unknown as { __expired: string[] }).__expired;
+    const path = ORIGINAL_FILE(ITEM_A, 'a-lost.jpg');
+    services.images.finalizePhoneUpload = async () => {
+      throw new ServiceError('conflict', 'not replaced', { reason: 'not_replaced' });
+    };
+    expect((await post(ITEM_A, { path, replacePrimary: true })).status).toBe(409);
+    expect(expired).toContain(`orders-photo-map:${ORG}`);
+
+    expired.length = 0;
+    services.images.finalizePhoneUpload = async () => {
+      throw new ServiceError('validation_error', 'not an image');
+    };
+    expect((await post(ITEM_A, { path })).status).toBe(400);
+    expect(expired).toEqual([]);
   });
 
   it('a finalize the server refuses before it writes anything expires nothing', async () => {
