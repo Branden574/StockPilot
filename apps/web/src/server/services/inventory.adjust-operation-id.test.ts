@@ -37,6 +37,7 @@ import { InventoryService } from './inventory';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
 import {
   isStockOperationReplay,
+  keyedRequestValues,
   StockOperationBusyError,
   StockOperationConflictError,
   StockOperationUnavailableError,
@@ -171,5 +172,40 @@ describe('with an operation id: refusals', () => {
     await expect(
       new InventoryService(makeServiceContext(forbidden.client)).adjustStockByHand(INPUT, { operationId: OP }),
     ).rejects.toBeInstanceOf(ServiceError);
+  });
+});
+
+describe('the early lookup and the write hash the same request values (F11-4, review round 1)', () => {
+  const first = { replay: false, applied_at: '2026-12-15T10:00:00Z', item: { quantity_on_hand: 2, reorder_point: 3 } };
+  const bodies = [
+    { itemId: ITEM_ID, quantityChange: -2, movementType: 'remove' as const, reasonCode: 'damaged_or_lost' },
+    { itemId: ITEM_ID, quantityChange: -2, movementType: 'remove' as const, reasonCode: 'damaged_or_lost', reasonText: '  two cracked  ', notes: 'n' },
+    { itemId: ITEM_ID, quantityChange: 5, movementType: 'add' as const, reasonCode: 'other', reasonText: 'counted twice' },
+    { itemId: ITEM_ID, quantityChange: 5, movementType: 'add' as const, reasonCode: 'correction', notes: '' },
+  ];
+  for (const b of bodies) {
+    it(`keyedRequestValues gives exactly the p_reason and p_notes adjust_stock_once receives (${b.reasonCode}${b.reasonText ? ' + words' : ''}${b.notes !== undefined ? ' + notes' : ''})`, async () => {
+      const s = stub(first);
+      await new InventoryService(makeServiceContext(s.client)).adjustStockByHand(b, { operationId: OP });
+      const sent = s.rpcCalls[0]!.args as { p_reason: unknown; p_notes: unknown; p_quantity_change: unknown; p_movement_type: unknown };
+      const early = keyedRequestValues({
+        quantityChange: b.quantityChange,
+        movementType: b.movementType,
+        reasonCode: b.reasonCode,
+        reasonText: (b as { reasonText?: string }).reasonText,
+        notes: (b as { notes?: string }).notes,
+      });
+      expect(early).not.toBeNull();
+      expect(sent.p_reason).toBe(early!.reason);
+      expect(sent.p_notes).toBe(early!.notes);
+      expect(sent.p_quantity_change).toBe(b.quantityChange);
+      expect(sent.p_movement_type).toBe(b.movementType);
+    });
+  }
+  it('is a pure function of the body: the same answer twice, no database, a refused request is null', () => {
+    const b = { quantityChange: 3, movementType: 'add', reasonCode: 'correction', notes: 'x' };
+    expect(keyedRequestValues(b)).toEqual(keyedRequestValues({ ...b }));
+    expect(keyedRequestValues({ ...b, reasonCode: 'nonsense' })).toBeNull();
+    expect(keyedRequestValues({ ...b, movementType: 'remove' })).toBeNull();
   });
 });

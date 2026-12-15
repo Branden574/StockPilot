@@ -1077,6 +1077,10 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/services/verification.ts::item_verification_summaries': RO(),
   'server/services/verification.ts::location_holdings_visible': RO(),
+  'server/services/stock-operations.ts::stock_operation_replay_check': [
+    'takes_org',
+    'Passes the active organization (0630): the caller reads only their own record of one operation id, compared with the request.',
+  ],
   'server/services/stock-operations.ts::stock_operation_status': [
     'takes_org',
     'Passes the active organization (0630): the caller reads only their own record of one operation id.',

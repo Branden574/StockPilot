@@ -44,7 +44,7 @@
 
 begin;
 
-select plan(51);
+select plan(60);
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -178,6 +178,34 @@ create function pg_temp.once(p_id text, p_item text, p_qty numeric, p_type text 
                 p_id, p_item, p_qty, p_type, p_loc, p_reason, p_notes, p_mode) $$;
 create function pg_temp.status(p_org text, p_id text) returns text language sql immutable as $$
   select format($q$select public.stock_operation_status(%L::uuid, 'quick_adjust', %L::uuid)::text$q$, p_org, p_id) $$;
+create function pg_temp.rc(p_org text, p_id text, p_item text, p_qty numeric, p_type text default 'add',
+                            p_reason text default 'Count', p_notes text default null) returns text language sql immutable as $$
+  select format($q$select public.stock_operation_replay_check(%L::uuid, %L::uuid, %L::uuid, %s::numeric, %L, %L, %L)::text$q$,
+                p_org, p_id, p_item, p_qty, p_type, p_reason, p_notes) $$;
+-- A call after p_prep, as a role, ALWAYS undone, answering its text or 'ERR <sqlstate>:<hint>'.
+create function pg_temp.alt(p_prep text, p_as text, p_sub uuid, p_sql text) returns text language plpgsql as $$
+declare v text; v_state text; v_hint text;
+begin
+  begin
+    if p_prep is not null then execute p_prep; end if;
+    perform set_config('request.jwt.claim.sub', coalesce(p_sub::text, ''), true);
+    perform set_config('request.jwt.claim.role', p_as, true);
+    perform set_config('role', p_as, true);
+    begin
+      execute p_sql into v;
+    exception when others then
+      get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint;
+      v := 'ERR ' || v_state || ':' || pg_temp.hint(v_hint);
+    end;
+    perform set_config('role', 'none', true);
+    raise exception using errcode = 'XX405', message = 'undo';
+  exception when sqlstate 'XX405' then null;
+  end;
+  perform set_config('role', 'none', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claim.role', '', true);
+  return v;
+end $$;
 create function pg_temp.onhand(p_item uuid) returns numeric language sql as $$ select quantity_on_hand from public.inventory_items where id = p_item $$;
 create function pg_temp.moves(p_item uuid) returns bigint language sql as $$ select count(*) from public.stock_movements where item_id = p_item $$;
 create function pg_temp.ops(p_org uuid) returns bigint language sql as $$ select count(*) from public.stock_operations where organization_id = p_org $$;
@@ -207,7 +235,9 @@ begin
 end $$;
 -- The state before 0630 (undone by the caller's subtransaction).
 create function pg_temp.pre_state() returns text language sql as $$
-  select 'drop function public.adjust_stock_once(uuid, uuid, numeric, text, uuid, text, text, text);
+  select 'drop function public.stock_operation_replay_check(uuid, uuid, uuid, numeric, text, text, text);
+          drop function public.adjust_stock_once(uuid, uuid, numeric, text, uuid, text, text, text);
+          drop function public._stock_operation_request_hash(uuid, numeric, text, text, text);
           drop function public.stock_operation_status(uuid, text, uuid);
           drop function public.purge_stock_operations();
           drop function public._stock_operation_floors();
@@ -254,25 +284,30 @@ select is(
   (select string_agg(p.oid::regprocedure::text || '|' || p.prosecdef::text || '|' || p.provolatile::text || '|' || coalesce(array_to_string(p.proconfig, ';'), '')
                      || '|' || pg_get_userbyid(p.proowner) || '|' || coalesce(p.proacl::text, '') || '|' || (obj_description(p.oid, 'pg_proc') is not null)::text,
                      E'\n' order by p.proname)
-     from pg_proc p where p.proname in ('adjust_stock_once', 'stock_operation_status', 'purge_stock_operations', '_stock_operation_floors')
+     from pg_proc p where p.proname in ('adjust_stock_once', 'stock_operation_status', 'purge_stock_operations', '_stock_operation_floors', '_stock_operation_request_hash', 'stock_operation_replay_check')
       and p.pronamespace = 'public'::regnamespace),
   E'_stock_operation_floors()|false|i|search_path=""|postgres|{postgres=X/postgres}|true\n'
+  || E'_stock_operation_request_hash(uuid,numeric,text,text,text)|false|i|search_path=""|postgres|{postgres=X/postgres,authenticated=X/postgres}|true\n'
   || E'adjust_stock_once(uuid,uuid,numeric,text,uuid,text,text,text)|false|v|search_path=public, pg_temp;lock_timeout=5s|postgres|{postgres=X/postgres,authenticated=X/postgres}|true\n'
   || E'purge_stock_operations()|true|v|search_path="";lock_timeout=2s|postgres|{postgres=X/postgres,service_role=X/postgres}|true\n'
+  || E'stock_operation_replay_check(uuid,uuid,uuid,numeric,text,text,text)|false|s|search_path=public, pg_temp|postgres|{postgres=X/postgres,authenticated=X/postgres}|true\n'
   || E'stock_operation_status(uuid,text,uuid)|false|s|search_path=public, pg_temp|postgres|{postgres=X/postgres,authenticated=X/postgres}|true',
-  'P4: the four functions: the once-function and the status are SECURITY INVOKER (the status STABLE), the purge SECURITY DEFINER with an empty search_path and a 2 s lock timeout, the floors helper private; owner postgres; each commented');
+  'P4: the six functions (the hash helper pure and immutable, the replay check and the status STABLE, all invoker; the purge definer): the once-function and the status are SECURITY INVOKER (the status STABLE), the purge SECURITY DEFINER with an empty search_path and a 2 s lock timeout, the floors helper private; owner postgres; each commented');
 select is(
   (select string_agg(r.rolname || '=' || has_function_privilege(r.oid, 'public.adjust_stock_once(uuid, uuid, numeric, text, uuid, text, text, text)', 'execute')::text
                      || '/' || has_function_privilege(r.oid, 'public.stock_operation_status(uuid, text, uuid)', 'execute')::text
                      || '/' || has_function_privilege(r.oid, 'public.purge_stock_operations()', 'execute')::text
-                     || '/' || has_function_privilege(r.oid, 'public._stock_operation_floors()', 'execute')::text, ' ' order by r.rolname)
+                     || '/' || has_function_privilege(r.oid, 'public._stock_operation_floors()', 'execute')::text
+                     || '/' || has_function_privilege(r.oid, 'public._stock_operation_request_hash(uuid, numeric, text, text, text)', 'execute')::text
+                     || '/' || has_function_privilege(r.oid, 'public.stock_operation_replay_check(uuid, uuid, uuid, numeric, text, text, text)', 'execute')::text, ' ' order by r.rolname)
      from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role'))
   || ' / public=' || (select count(*) from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                        where a.grantee = 0 and p.oid in ('public.adjust_stock_once(uuid, uuid, numeric, text, uuid, text, text, text)'::regprocedure,
                              'public.stock_operation_status(uuid, text, uuid)'::regprocedure, 'public.purge_stock_operations()'::regprocedure,
-                             'public._stock_operation_floors()'::regprocedure)),
-  'anon=false/false/false/false authenticated=true/true/false/false service_role=false/false/true/false / public=0',
-  'P5: EXECUTE: authenticated holds the once-function and the status only; service_role the purge only; anon, PUBLIC and the floors helper nobody');
+                             'public._stock_operation_floors()'::regprocedure, 'public._stock_operation_request_hash(uuid, numeric, text, text, text)'::regprocedure,
+                             'public.stock_operation_replay_check(uuid, uuid, uuid, numeric, text, text, text)'::regprocedure)),
+  'anon=false/false/false/false/false/false authenticated=true/true/false/false/true/true service_role=false/false/true/false/false/false / public=0',
+  'P5: EXECUTE: authenticated holds the once-function, the status, the hash helper and the replay check; service_role the purge only; anon, PUBLIC and the floors helper nobody');
 select is(
   public._stock_operation_floors(),
   '{"batch": 5000, "days": {"quick_adjust": 400}}'::jsonb,
@@ -523,6 +558,81 @@ select is(
   'false|false|4',
   'U7: after the record is purged the same id is a first request again (the documented end of the memory: why the floor is 400 days)');
 
+
+-- ══ N. The replay check (the route's early lookup) and the one hash ═════════
+-- Applies as staff stf on item iA2; one request per corpus row.
+select pg_temp.keep('authenticated', :stf, pg_temp.once('06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null)) as "n1" \gset
+select pg_temp.keep('authenticated', :stf, pg_temp.once('06302222-0000-4000-8000-0000000000c2', :iA2, 1.0, 'add', '', '')) as "n2" \gset
+select pg_temp.keep('authenticated', :stf, pg_temp.once('06302222-0000-4000-8000-0000000000c3', :iA2, 1.00004, 'add', null, '')) as "n3" \gset
+select pg_temp.keep('authenticated', :stf, pg_temp.once('06302222-0000-4000-8000-0000000000c4', :iA2, -2, 'remove', 'Damaged: cracked', null)) as "n4" \gset
+select pg_temp.keep('authenticated', :stf, pg_temp.once('06302222-0000-4000-8000-0000000000c5', :iA2, 3, 'adjust', 'Count', 'a note')) as "n5" \gset
+select is(
+  (select string_agg(left(s.request_hash, 3) || (s.request_hash = public._stock_operation_request_hash(s.item_id,
+            case s.operation_id::text when '06302222-0000-4000-8000-0000000000c1' then 1 when '06302222-0000-4000-8000-0000000000c2' then 1
+                 when '06302222-0000-4000-8000-0000000000c3' then 1.00004 when '06302222-0000-4000-8000-0000000000c4' then -2 else 3 end,
+            case s.operation_id::text when '06302222-0000-4000-8000-0000000000c4' then 'remove' when '06302222-0000-4000-8000-0000000000c5' then 'adjust' else 'add' end,
+            case s.operation_id::text when '06302222-0000-4000-8000-0000000000c4' then 'Damaged: cracked' when '06302222-0000-4000-8000-0000000000c5' then 'Count' else null end,
+            case s.operation_id::text when '06302222-0000-4000-8000-0000000000c5' then 'a note' else null end))::text, ',' order by s.operation_id)
+     from public.stock_operations s where s.organization_id = :orgA and s.operation_id::text like '06302222-0000-4000-8000-0000000000c_'),
+  'v1:true,v1:true,v1:true,v1:true,v1:true',
+  'N1: the hash the once-function stored is the helper''s for each corpus row (a null and an empty reason or note, 1 and 1.0 and 1.00004, a negative, remove, adjust)');
+select is(
+  (select count(distinct s.request_hash)::text || '/' || count(*)::text
+     from public.stock_operations s where s.organization_id = :orgA and s.operation_id::text in
+       ('06302222-0000-4000-8000-0000000000c1', '06302222-0000-4000-8000-0000000000c2', '06302222-0000-4000-8000-0000000000c3'))
+  || ' / ' || (public._stock_operation_request_hash(:iA2::uuid, 5, 'add', 'x', 'y') = 'v1:' || md5('quick_adjust:v1|' || jsonb_build_object('item', :iA2::uuid, 'quantity', '5.0000', 'type', 'add', 'reason', 'x', 'notes', 'y')::text))::text
+  || ' / ' || (select string_agg((public._stock_operation_request_hash(:iA2::uuid, 1, t, null, null) is not null)::text, ',') from unnest(array['add', 'remove', 'adjust', 'damage', 'loss', 'return', 'correction']) t)
+  || ' / ' || (public._stock_operation_request_hash(:iA2::uuid, 9999999999.9999, 'add', null, null) is not null)::text,
+  '1/3 / true / true,true,true,true,true,true,true / true',
+  'N1b: 1, 1.0 and 1.00004 are one request; the helper is the written formula; every type the phone may send hashes; the largest numeric(14,4) hashes');
+select is(
+  pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c9', :iA2, 1))
+  || ' / ' || regexp_replace(pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null)), '"applied_at": "[^"]*"', '"applied_at": T')
+  || ' / ' || pg_temp.keys(pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c4', :iA2, -2, 'remove', 'Damaged: cracked', null))),
+  '{"outcome": "none"} / {"outcome": "applied", "applied_at": T} / applied_at,outcome',
+  'N2: an id never used reads none; the same request reads applied with the time and nothing else (no item, no quantity)');
+select is(
+  pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c4', :iA2, -3, 'remove', 'Damaged: cracked', null))
+  || ' / ' || pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c4', :iA2, -2, 'adjust', 'Damaged: cracked', null))
+  || ' / ' || pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c4', :iA2, -2, 'remove', 'Damaged: other', null))
+  || ' / ' || pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c4', :iA2, -2, 'remove', 'Damaged: cracked', 'extra'))
+  || ' / ' || pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c4', :iA, -2, 'remove', 'Damaged: cracked', null))
+  || ' / ' || pg_temp.detail('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c4', :iA, -2, 'remove', 'Damaged: cracked', null)),
+  'ERR P0001:idempotency_conflict:idempotency_conflict / ERR P0001:idempotency_conflict:idempotency_conflict / ERR P0001:idempotency_conflict:idempotency_conflict / ERR P0001:idempotency_conflict:idempotency_conflict / ERR P0001:idempotency_conflict:idempotency_conflict / <no detail>',
+  'N3: the same id with another quantity, type, reason words, notes or item is refused P0001 idempotency_conflict, no detail (the same refusal the write gives)');
+select is(
+  pg_temp.keep('authenticated', :stf2, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null))
+  || ' / ' || pg_temp.keep('authenticated', :stfB, pg_temp.rc(:orgB, '06302222-0000-4000-8000-0000000000c1', :iB, 1, 'add', null, null))
+  || ' / ' || pg_temp.keep('authenticated', :stfB, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null))
+  || ' / ' || pg_temp.alt(format($q$delete from public.organization_members where organization_id = %L and user_id = %L$q$, :orgA, :stf), 'authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null)),
+  '{"outcome": "none"} / {"outcome": "none"} / {"outcome": "none"} / {"outcome": "none"}',
+  'N4: another member, a member of another organization, a stranger to this one and a removed member all read none, even with the right request (own rows of a current member only)');
+select is(
+  regexp_replace(pg_temp.alt(format($q$delete from public.user_warehouse_assignments where organization_id = %L and user_id = %L$q$, :orgA, :stf), 'authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null)), '"applied_at": "[^"]*"', '"applied_at": T')
+  || ' / ' || pg_temp.alt(format($q$delete from public.user_warehouse_assignments where organization_id = %L and user_id = %L$q$, :orgA, :stf), 'authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 7, 'add', null, null))
+  || ' / ' || pg_temp.alt(format($q$delete from public.user_warehouse_assignments where organization_id = %L and user_id = %L$q$, :orgA, :stf), 'authenticated', :stf, format($q$select count(*)::text from public.inventory_items where id = %L$q$, :iA2))
+  || ' / ' || regexp_replace(pg_temp.alt(format($q$update public.organization_members set role = 'viewer' where organization_id = %L and user_id = %L$q$, :orgA, :stf), 'authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null)), '"applied_at": "[^"]*"', '"applied_at": T')
+  || ' / ' || pg_temp.alt(format($q$update public.organization_members set role = 'viewer' where organization_id = %L and user_id = %L$q$, :orgA, :stf), 'authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 7, 'add', null, null)),
+  '{"outcome": "applied", "applied_at": T} / ERR P0001:idempotency_conflict / 0 / {"outcome": "applied", "applied_at": T} / ERR P0001:idempotency_conflict',
+  'N5: a member who can no longer see the item (0 rows of it) or whose role fell below staff: the same request still reads applied, another is still a conflict (no item read, no permission gate)');
+select is(
+  pg_temp.keep('authenticated', null, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null))
+  || ' / ' || pg_temp.keep('authenticated', :stf, format($q$select public.stock_operation_replay_check(null, %L::uuid, %L::uuid, 1, 'add', null, null)::text$q$, '06302222-0000-4000-8000-0000000000c1', :iA2))
+  || ' / ' || pg_temp.keep('authenticated', :stf, format($q$select public.stock_operation_replay_check(%L::uuid, %L::uuid, %L::uuid, null, 'add', null, null)::text$q$, :orgA, '06302222-0000-4000-8000-0000000000c1', :iA2))
+  || ' / ' || pg_temp.attempt('anon', null, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null))
+  || ' / ' || pg_temp.attempt('service_role', null, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000c1', :iA2, 1, 'add', null, null)),
+  'ERR 42501:unauthenticated:unauthenticated / ERR 22023:invalid_request:invalid_request / ERR 22023:invalid_request:invalid_request / 42501:-:permission denied for function stock_operation_replay_check / 42501:-:permission denied for function stock_operation_replay_check',
+  'N6: signed out is 42501, a missing argument 22023, anon and service_role hold no EXECUTE');
+select is(
+  pg_temp.keep('authenticated', :stf, pg_temp.once('06302222-0000-4000-8000-0000000000d1', :iA2, 10000000000))
+  || ' / ' || pg_temp.keep('authenticated', :stf, pg_temp.once('06302222-0000-4000-8000-0000000000d1', :iA2, -10000000000, 'remove'))
+  || ' / ' || pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000d1', :iA2, 10000000000))
+  || ' / ' || pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000d1', :iA2, 1000000))
+  || ' / ' || pg_temp.keep('authenticated', :stf, pg_temp.rc(:orgA, '06302222-0000-4000-8000-0000000000d1', :iA2, -1000000, 'remove'))
+  || ' / ' || pg_temp.ops(:orgA)::text,
+  'ERR 22023:invalid_request:invalid_request / ERR 22023:invalid_request:invalid_request / ERR 22023:invalid_request:invalid_request / {"outcome": "none"} / {"outcome": "none"} / ' || pg_temp.ops(:orgA)::text,
+  'N7: a quantity of 10^10 or more is a plain 22023 (never a raw numeric overflow) in the once-function and the check and writes nothing; the route''s bound of 1,000,000 either way is far inside');
+
 -- ══ F. The migration''s preflight and post-check, replayed ═════════════════
 select is(
   pg_temp.mig_count('0630', '$pre630$')::text || '/' || pg_temp.mig_count('0630', '$lock630$')::text || '/' || pg_temp.mig_count('0630', '$post630$')::text,
@@ -530,7 +640,7 @@ select is(
   'F0: the CLI recorded the preflight, the lock prelude and the post-check exactly once each (this file runs that text)');
 select is(
   pg_temp.try_block('$pre630$', null),
-  '55000:f11_4_preflight:f11_4_preflight: public.stock_operations already exists; public.adjust_stock_once already exists; public.stock_operation_status already exists; public._stock_operation_floors() already exists; public.purge_stock_operations() already exists;',
+  '55000:f11_4_preflight:f11_4_preflight: public.stock_operations already exists; public.adjust_stock_once already exists; public.stock_operation_status already exists; public._stock_operation_floors() already exists; public.purge_stock_operations() already exists; public._stock_operation_request_hash already exists; public.stock_operation_replay_check already exists;',
   'F1: run again after 0630, the preflight stops (55000, f11_4_preflight): everything exists');
 select is(
   pg_temp.try_block('$pre630$', pg_temp.pre_state()) || ' / ' || pg_temp.try_block('$lock630$', null),
@@ -544,6 +654,9 @@ select is(
   '55000:f11_4_preflight:f11_4_preflight: public.adjust_stock drifted (true:search_path=public:postgres:inventory_items:329b71a0add8df3e1a13bdd609e7e652); / '
   '55000:f11_4_preflight:f11_4_preflight: public.adjust_stock drifted (false:search_path=public, pg_temp:postgres:inventory_items:329b71a0add8df3e1a13bdd609e7e652);',
   'F3: a restated adjust_stock (another body, SECURITY DEFINER, another search_path) is refused by the preflight: a later change fails loudly');
+-- The session rule was taken out at the top (S6p); the post-check asks for it, so it goes back for the file's last checks.
+create policy aal2_gate on public.stock_operations as restrictive for all to authenticated
+  using ((select gate.session_meets_mfa())) with check ((select gate.session_meets_mfa()));
 select is(
   pg_temp.try_block('$post630$', null)
   || ' / ' || pg_temp.try_block('$post630$', $x$grant update on public.stock_operations to authenticated$x$)
@@ -561,13 +674,34 @@ select is(
   '55000:f11_4_postcheck:f11_4_postcheck: stock_operations grants of service_role are DELETE,SELECT; / '
   '55000:f11_4_postcheck:f11_4_postcheck: stock_operations grants of anon are SELECT; / '
   '55000:f11_4_postcheck:f11_4_postcheck: stock_operations is not as described (kind r, owner postgres, row security false, forced false); / '
-  '55000:f11_4_postcheck:f11_4_postcheck: stock_operations policies differ (stock_operations_insert:a:true:authenticated); / '
+  '55000:f11_4_postcheck:f11_4_postcheck: stock_operations policies differ (aal2_gate:*:false:authenticated,stock_operations_insert:a:true:authenticated); / '
   '55000:f11_4_postcheck:f11_4_postcheck: public.purge_stock_operations() is not as described (definer true, config search_path="";lock_timeout=2s, acl {postgres=X/postgres}, volatility v, owner postgres, comment true, anon false); / '
   '55000:f11_4_postcheck:f11_4_postcheck: public.adjust_stock_once(uuid, uuid, numeric, text, uuid, text, text, text) is not as described (definer false, config search_path=public, pg_temp;lock_timeout=5s, acl {postgres=X/postgres,authenticated=X/postgres,anon=X/postgres}, volatility v, owner postgres, comment true, anon true); / '
   '55000:f11_4_postcheck:f11_4_postcheck: public.adjust_stock_once(uuid, uuid, numeric, text, uuid, text, text, text) is not as described (definer true, config search_path=public, pg_temp;lock_timeout=5s, acl {postgres=X/postgres,authenticated=X/postgres}, volatility v, owner postgres, comment true, anon false); / '
   '55000:f11_4_postcheck:f11_4_postcheck: the floors are not the ones written; / '
   '55000:f11_4_postcheck:f11_4_postcheck: stock_operations has a trigger;',
   'F4: the post-check passes on the finished state and refuses: an UPDATE grant, a DELETE grant to service_role, an anon grant, row security off, a missing policy, the purge''s grant gone, an anon EXECUTE, a definer once-function, other floors, a trigger');
+
+select is(
+  pg_temp.try_block('$post630$', $x$drop policy aal2_gate on public.stock_operations$x$)
+  || ' / ' || pg_temp.try_block('$post630$', $x$alter policy aal2_gate on public.stock_operations using (true) with check (true)$x$)
+  || ' / ' || pg_temp.try_block('$post630$', $x$alter policy stock_operations_select on public.stock_operations using (true)$x$)
+  || ' / ' || pg_temp.try_block('$post630$', $x$alter policy stock_operations_insert on public.stock_operations with check (true)$x$)
+  || ' / ' || pg_temp.try_block('$post630$', $x$create policy aal2_gate_extra on public.stock_operations as restrictive for all to authenticated using (true)$x$)
+  || ' / ' || pg_temp.try_block('$post630$', $x$alter function public._stock_operation_request_hash(uuid, numeric, text, text, text) set search_path = 'public'$x$),
+  E'55000:f11_4_postcheck:f11_4_postcheck: stock_operations policies differ (stock_operations_insert:a:true:authenticated,stock_operations_select:r:true:authenticated); / '
+  || E'55000:f11_4_postcheck:f11_4_postcheck: stock_operations rule expressions differ (aal2_gate|true|true\n'
+  || E'stock_operations_insert|-|((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_org_member(stock_operations.organization_id) AS is_org_member) AND (COALESCE(current_setting(''stockpilot.stock_operation''::text, true), ''''::text) = (pg_current_xact_id())::text))\n'
+  || E'stock_operations_select|((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_org_member(stock_operations.organization_id) AS is_org_member))|-); / '
+  || E'55000:f11_4_postcheck:f11_4_postcheck: stock_operations rule expressions differ (aal2_gate|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|( SELECT gate.session_meets_mfa() AS session_meets_mfa)\n'
+  || E'stock_operations_insert|-|((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_org_member(stock_operations.organization_id) AS is_org_member) AND (COALESCE(current_setting(''stockpilot.stock_operation''::text, true), ''''::text) = (pg_current_xact_id())::text))\n'
+  || E'stock_operations_select|true|-); / '
+  || E'55000:f11_4_postcheck:f11_4_postcheck: stock_operations rule expressions differ (aal2_gate|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|( SELECT gate.session_meets_mfa() AS session_meets_mfa)\n'
+  || E'stock_operations_insert|-|true\n'
+  || E'stock_operations_select|((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_org_member(stock_operations.organization_id) AS is_org_member))|-); / '
+  || E'55000:f11_4_postcheck:f11_4_postcheck: stock_operations policies differ (aal2_gate:*:false:authenticated,aal2_gate_extra:*:false:authenticated,stock_operations_insert:a:true:authenticated,stock_operations_select:r:true:authenticated); / '
+  || E'55000:f11_4_postcheck:f11_4_postcheck: public._stock_operation_request_hash(uuid, numeric, text, text, text) is not as described (definer false, config search_path=public, acl {postgres=X/postgres,authenticated=X/postgres}, volatility i, owner postgres, comment true, anon false);',
+  'F5: the post-check is the proof of the session rule: it refuses the rule gone, widened, and every other rule widened or a fourth added (no test runs in production)');
 
 -- ══ Z. Frozen ══════════════════════════════════════════════════════════════
 select is(

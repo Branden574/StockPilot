@@ -17,8 +17,9 @@ import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { assertPermission, ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { ADJUST_WAREHOUSE_WRITE_REFUSED, InventoryService } from '@/server/services/inventory';
 import {
+  checkStockOperationReplay,
   isStockOperationReplay,
-  readStockOperationStatus,
+  keyedRequestValues,
   StockOperationBusyError,
   StockOperationConflictError,
   StockOperationUnavailableError,
@@ -258,15 +259,37 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const body = parsed.data;
 
   try {
-    // F11-4: the caller's own record of the id, BEFORE every gate below. A
-    // member whose permission was taken away after the first send must still
-    // learn that it applied (and nothing else), and a replay must never meet a
-    // refusal that depends on the time (an item archived since, a purchase
-    // order opened since). The lookup writes nothing and answers only the time.
-    if (body.operationId !== undefined) {
-      const known = await readStockOperationStatus(ctx, body.operationId);
-      if (known.outcome === 'applied') {
-        return NextResponse.json(replayedBody(body.operationId, known.appliedAt));
+    // F11-4: the caller's own record of the id COMPARED WITH THIS REQUEST,
+    // BEFORE every gate below. A member whose permission was taken away after
+    // the first send must still learn that it applied (and nothing else), and a
+    // replay must never meet a refusal that depends on the time (an item
+    // archived since, a purchase order opened since). The same id with another
+    // request is the same 409 the write gives, so a change that never applied
+    // is never told it did. The values are those the write passes to
+    // adjust_stock_once (keyedRequestValues: a pure function of the body). The
+    // lookup writes nothing and answers only the time.
+    // The type of change is decided from the sign, as below (pure).
+    const movementType = body.movementType ?? (body.quantityChange > 0 ? 'add' : 'remove');
+    if (body.operationId !== undefined && body.reasonCode !== undefined) {
+      const values = keyedRequestValues({
+        quantityChange: body.quantityChange,
+        movementType,
+        reasonCode: body.reasonCode,
+        reasonText: body.reasonText,
+        notes: body.notes,
+      });
+      // A request the by-hand check refuses has nothing to compare: the write
+      // path refuses it (before any write) with its own message.
+      if (values) {
+        const known = await checkStockOperationReplay(ctx, body.operationId, {
+          itemId: id,
+          quantityChange: body.quantityChange,
+          movementType,
+          ...values,
+        });
+        if (known.outcome === 'applied') {
+          return NextResponse.json(replayedBody(body.operationId, known.appliedAt));
+        }
       }
     }
 
@@ -276,10 +299,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     assertPermission(ctx, 'stock:adjust');
 
     const svc = new InventoryService(ctx);
-    // Default from the SIGN, not zod's 'adjust': a phone tap of −1 is a
-    // removal in the item history, and mislabelling it would corrupt the
-    // movement-kind filters that Activity and the exports read.
-    const movementType = body.movementType ?? (body.quantityChange > 0 ? 'add' : 'remove');
+    // (movementType: decided above, from the SIGN, not zod's 'adjust': a phone
+    // tap of −1 is a removal in the item history, and mislabelling it would
+    // corrupt the movement-kind filters that Activity and the exports read.)
     const item = (
       body.reasonCode !== undefined
         ? await (body.operationId !== undefined

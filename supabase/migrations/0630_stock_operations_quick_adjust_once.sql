@@ -4,7 +4,7 @@
 -- many times it is sent (F11-4). A table that remembers which operation ids a
 -- member has applied, a new function that runs the existing adjustment and
 -- records the id in the same transaction, a status read, and a bounded
--- retention. EXPAND ONLY: a table, an index, three policies (the session rule among them), four functions, their
+-- retention. EXPAND ONLY: a table (its primary key's index is the only index), three policies (the session rule among them), six functions, their
 -- grants and comments. No existing function, policy, trigger, grant or row
 -- changes; public.adjust_stock and ledger.adjust_stock are called, never
 -- restated, so no existing pin moves.
@@ -149,6 +149,12 @@ begin
   if to_regprocedure('public.purge_stock_operations()') is not null then
     v_bad := v_bad || ' public.purge_stock_operations() already exists;';
   end if;
+  if to_regprocedure('public._stock_operation_request_hash(uuid, numeric, text, text, text)') is not null then
+    v_bad := v_bad || ' public._stock_operation_request_hash already exists;';
+  end if;
+  if to_regprocedure('public.stock_operation_replay_check(uuid, uuid, uuid, numeric, text, text, text)') is not null then
+    v_bad := v_bad || ' public.stock_operation_replay_check already exists;';
+  end if;
 
   if v_bad <> '' then
     raise exception 'f11_4_preflight:%', v_bad
@@ -248,6 +254,48 @@ comment on policy stock_operations_select on public.stock_operations is
 comment on policy stock_operations_insert on public.stock_operations is
   'Flag-gated (0630, the 0359 carrier pattern): only adjust_stock_once raises stockpilot.stock_operation, inline around its one insert. A value left in a pooled session never matches a later transaction''s id; set_config is not reachable through PostgREST.';
 
+-- ═══ 3a. The request hash: the ONE implementation ════════════════════════
+-- Called by adjust_stock_once and by stock_operation_replay_check, which are
+-- SECURITY INVOKER and run as the caller, so the caller must be able to execute
+-- this (EXECUTE to authenticated only). It reads nothing: a pure function of
+-- its five arguments that answers a digest string and nothing else. It is
+-- listed wherever the exposed functions are listed.
+create function public._stock_operation_request_hash(
+  p_item_id         uuid,
+  p_quantity_change numeric,
+  p_movement_type   text,
+  p_reason          text,
+  p_notes           text
+)
+returns text
+language plpgsql
+immutable
+security invoker
+set search_path = ''
+as $$
+begin
+  -- numeric(14,4) holds less than 10^10; a larger value is refused plainly, not
+  -- with a raw overflow (the route's own bound is 1,000,000).
+  if p_quantity_change is null or abs(p_quantity_change) >= 10000000000 then
+    raise exception 'invalid_request' using errcode = '22023', hint = 'invalid_request';
+  end if;
+  return 'v1:' || pg_catalog.md5('quick_adjust:v1|' || pg_catalog.jsonb_build_object(
+    'item', p_item_id,
+    'quantity', (p_quantity_change::pg_catalog.numeric(14, 4))::pg_catalog.text,
+    'type', p_movement_type,
+    'reason', coalesce(p_reason, ''),
+    'notes', coalesce(p_notes, ''))::pg_catalog.text);
+end;
+$$;
+
+revoke all on function public._stock_operation_request_hash(uuid, numeric, text, text, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public._stock_operation_request_hash(uuid, numeric, text, text, text)
+  to authenticated;
+
+comment on function public._stock_operation_request_hash(uuid, numeric, text, text, text) is
+  'The request hash of a quick adjust operation (0630): ''v1:'' and the md5 of ''quick_adjust:v1|'' and the canonical jsonb text of (item, quantity at numeric(14,4), movement type, reason words, notes); null reason and notes read as empty. A pure function of its arguments (reads no table), answering a digest only; 22023 for a quantity of 10^10 or more. The one implementation: adjust_stock_once and stock_operation_replay_check both call it. SECURITY INVOKER, immutable, EXECUTE to authenticated only (its callers run as the caller).';
+
 -- ═══ 3. adjust_stock_once ═════════════════════════════════════════════════
 create function public.adjust_stock_once(
   p_operation_id    uuid,
@@ -291,12 +339,8 @@ begin
   end if;
 
   -- ── 2. The request hash (the one implementation) ─────────────────────────
-  v_hash := 'v1:' || md5('quick_adjust:v1|' || jsonb_build_object(
-    'item', p_item_id,
-    'quantity', (p_quantity_change::numeric(14, 4))::text,
-    'type', p_movement_type,
-    'reason', coalesce(p_reason, ''),
-    'notes', coalesce(p_notes, ''))::text);
+  v_hash := public._stock_operation_request_hash(
+    p_item_id, p_quantity_change, p_movement_type, p_reason, p_notes);
 
   -- ── 3. The operation's lock, held to commit ──────────────────────────────
   perform pg_advisory_xact_lock(hashtextextended(
@@ -372,6 +416,61 @@ grant execute on function public.stock_operation_status(uuid, text, uuid) to aut
 
 comment on function public.stock_operation_status(uuid, text, uuid) is
   'The caller''s own operation (0630): {outcome: none} or {outcome: applied, applied_at}, nothing else (no item, no quantity). Read under row security, so a foreign id, another organization''s, a removed member''s and an id never used all answer none. Takes no lock: none means only that nothing has committed under the id yet. 42501 unauthenticated. STABLE INVOKER, EXECUTE to authenticated only, never 40001/40P01.';
+
+-- ═══ 4a. stock_operation_replay_check ════════════════════════════════════
+-- The adjust route's early lookup: the caller's own record of the id, compared
+-- with the request. It reads NO item (a member who lost sight of the item still
+-- gets the answer), takes no lock, writes nothing.
+create function public.stock_operation_replay_check(
+  p_organization_id uuid,
+  p_operation_id    uuid,
+  p_item_id         uuid,
+  p_quantity_change numeric,
+  p_movement_type   text,
+  p_reason          text,
+  p_notes           text
+)
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid  uuid := auth.uid();
+  v_hash text;
+  v_prev public.stock_operations%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'unauthenticated' using errcode = '42501', hint = 'unauthenticated';
+  end if;
+  if p_organization_id is null or p_operation_id is null or p_item_id is null
+     or p_quantity_change is null or p_movement_type is null then
+    raise exception 'invalid_request' using errcode = '22023', hint = 'invalid_request';
+  end if;
+  v_hash := public._stock_operation_request_hash(
+    p_item_id, p_quantity_change, p_movement_type, p_reason, p_notes);
+  select s.* into v_prev
+    from public.stock_operations s
+   where s.organization_id = p_organization_id and s.user_id = v_uid
+     and s.operation_type = 'quick_adjust' and s.operation_id = p_operation_id;
+  if not found then
+    return jsonb_build_object('outcome', 'none');
+  end if;
+  if v_prev.request_hash is distinct from v_hash then
+    raise exception 'idempotency_conflict' using errcode = 'P0001', hint = 'idempotency_conflict';
+  end if;
+  return jsonb_build_object('outcome', 'applied', 'applied_at', v_prev.applied_at);
+end;
+$$;
+
+revoke all on function public.stock_operation_replay_check(uuid, uuid, uuid, numeric, text, text, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.stock_operation_replay_check(uuid, uuid, uuid, numeric, text, text, text)
+  to authenticated;
+
+comment on function public.stock_operation_replay_check(uuid, uuid, uuid, numeric, text, text, text) is
+  'The caller''s own quick adjust record compared with a request (0630): {outcome: none}; {outcome: applied, applied_at} when the stored request hash equals the request''s; P0001 idempotency_conflict (hint idempotency_conflict, no detail) when it differs. Reads no item, so a member who lost sight of the item still gets the answer. Read under row security (own rows of a current member), takes no lock, writes nothing; none means only that nothing has committed under the id yet. 42501 unauthenticated; 22023 invalid_request. STABLE INVOKER, EXECUTE to authenticated only.';
 
 -- ═══ 5. The retention (the scheduled call, service_role) ══════════════════
 create function public._stock_operation_floors()
@@ -484,16 +583,28 @@ begin
     if exists (select 1 from pg_trigger t where t.tgrelid = 'public.stock_operations'::regclass and not t.tgisinternal) then
       v_bad := v_bad || ' stock_operations has a trigger;';
     end if;
-    -- Exactly the two policies, for authenticated, select and insert (the session rule aal2_gate is read by the catalog test).
+    -- Exactly the two policies, for authenticated, select and insert (and the session rule aal2_gate, compared below).
     select string_agg(pol.polname || ':' || pol.polcmd::text || ':' || pol.polpermissive::text || ':'
                       || (select string_agg(pg_get_userbyid(x), ',') from unnest(pol.polroles) x),
                       ',' order by pol.polname)
       into v_got
-      from pg_policy pol where pol.polrelid = 'public.stock_operations'::regclass
-       and pol.polname <> 'aal2_gate'; -- the session rule is pinned by aal2_gate_catalog.test.sql
+      from pg_policy pol where pol.polrelid = 'public.stock_operations'::regclass;
     if v_got is distinct from
-         'stock_operations_insert:a:true:authenticated,stock_operations_select:r:true:authenticated' then
+         'aal2_gate:*:false:authenticated,stock_operations_insert:a:true:authenticated,stock_operations_select:r:true:authenticated' then
       v_bad := v_bad || format(' stock_operations policies differ (%s);', coalesce(v_got, 'none'));
+    else
+    -- The session rule, its expressions as created (the proof in production,
+    -- where no test runs), and the other two rules' expressions.
+    select string_agg(pol.polname || '|' || coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-') || '|'
+                      || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-'), E'\n' order by pol.polname)
+      into v_got
+      from pg_policy pol where pol.polrelid = 'public.stock_operations'::regclass;
+    if v_got is distinct from
+         'aal2_gate|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|( SELECT gate.session_meets_mfa() AS session_meets_mfa)' || E'\n'
+         || 'stock_operations_insert|-|((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_org_member(stock_operations.organization_id) AS is_org_member) AND (COALESCE(current_setting(''stockpilot.stock_operation''::text, true), ''''::text) = (pg_current_xact_id())::text))' || E'\n'
+         || 'stock_operations_select|((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_org_member(stock_operations.organization_id) AS is_org_member))|-' then
+      v_bad := v_bad || format(' stock_operations rule expressions differ (%s);', coalesce(v_got, 'none'));
+    end if;
     end if;
     -- The grants: nothing by PUBLIC or to anon; authenticated SELECT and INSERT;
     -- service_role SELECT; nobody grantable.
@@ -531,6 +642,10 @@ begin
       from (values
         ('public.adjust_stock_once(uuid, uuid, numeric, text, uuid, text, text, text)', false,
          'search_path=public, pg_temp;lock_timeout=5s', '{postgres=X/postgres,authenticated=X/postgres}', 'v'),
+        ('public._stock_operation_request_hash(uuid, numeric, text, text, text)', false,
+         'search_path=""', '{postgres=X/postgres,authenticated=X/postgres}', 'i'),
+        ('public.stock_operation_replay_check(uuid, uuid, uuid, numeric, text, text, text)', false,
+         'search_path=public, pg_temp', '{postgres=X/postgres,authenticated=X/postgres}', 's'),
         ('public.stock_operation_status(uuid, text, uuid)', false,
          'search_path=public, pg_temp', '{postgres=X/postgres,authenticated=X/postgres}', 's'),
         ('public._stock_operation_floors()', false,

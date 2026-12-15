@@ -1,3 +1,5 @@
+import { checkManualStockReason } from '@stockpilot/core';
+
 import type { ServiceContext } from './context';
 
 /**
@@ -120,6 +122,75 @@ export async function readStockOperationStatus(
     const missing = keyedCallFailure(error);
     if (missing instanceof StockOperationUnavailableError) throw missing;
     throw new Error(`stock_operation_status failed (${String((error as { code?: unknown }).code ?? 'no code')})`);
+  }
+  const a = (data ?? {}) as { outcome?: unknown; applied_at?: unknown };
+  if (a.outcome === 'applied') {
+    return { outcome: 'applied', appliedAt: typeof a.applied_at === 'string' ? a.applied_at : null };
+  }
+  return { outcome: 'none' };
+}
+
+/**
+ * THE REQUEST VALUES A KEYED WRITE HASHES, composed WITHOUT the database.
+ *
+ * adjustStockByHand hands adjust_stock_once, as p_reason, the words
+ * checkManualStockReason composes from the reason code and its details, and, as
+ * p_notes, the body's notes unchanged (inventory.ts adjustStockByHand, the
+ * `adjustStock({ ..., reason: check.reason, notes: input.notes })` call; and
+ * adjustStock passes `input.reason ?? null` and `input.notes ?? null`). The
+ * composition is a pure function of the request body: checkManualStockReason
+ * reads constants (the reason list and its labels) and the text it is given;
+ * no database read, no clock, no purchase order acknowledgement (that runs in
+ * beforeWrite, after the lookup, and changes no request value) and no item
+ * name. The early lookup passes exactly these values, so the hash it compares
+ * is the hash the write would store. Null when the by-hand check refuses the
+ * request (the write path then refuses it with its own message, before any
+ * write, so there is nothing to compare).
+ */
+export function keyedRequestValues(input: {
+  quantityChange: number;
+  movementType: string;
+  reasonCode: string;
+  reasonText?: string;
+  notes?: string;
+}): { reason: string; notes: string | null } | null {
+  const check = checkManualStockReason({
+    quantityChange: input.quantityChange,
+    reasonCode: input.reasonCode,
+    reasonText: input.reasonText,
+    movementType: input.movementType,
+  });
+  if (!check.ok) return null;
+  return { reason: check.reason, notes: input.notes ?? null };
+}
+
+/**
+ * The caller's own record of an operation id compared with the request
+ * (stock_operation_replay_check): applied when the stored request equals this
+ * one, none when no record exists. Reads no item and no permission, so a member
+ * whose access was taken away after the first send still learns it applied.
+ * Throws StockOperationConflictError (the id belongs to another request) and
+ * StockOperationUnavailableError (the function is missing); anything else is an
+ * Error that carries the code only.
+ */
+export async function checkStockOperationReplay(
+  ctx: Pick<ServiceContext, 'supabase' | 'organizationId'>,
+  operationId: string,
+  request: { itemId: string; quantityChange: number; movementType: string; reason: string; notes: string | null },
+): Promise<StockOperationStatus> {
+  const { data, error } = await ctx.supabase.rpc('stock_operation_replay_check', {
+    p_organization_id: ctx.organizationId,
+    p_operation_id: operationId,
+    p_item_id: request.itemId,
+    p_quantity_change: request.quantityChange,
+    p_movement_type: request.movementType,
+    p_reason: request.reason,
+    p_notes: request.notes,
+  });
+  if (error) {
+    const known = keyedCallFailure(error);
+    if (known) throw known;
+    throw new Error(`stock_operation_replay_check failed (${String((error as { code?: unknown }).code ?? 'no code')})`);
   }
   const a = (data ?? {}) as { outcome?: unknown; applied_at?: unknown };
   if (a.outcome === 'applied') {

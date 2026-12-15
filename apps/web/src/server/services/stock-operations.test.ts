@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  checkStockOperationReplay,
   isStockOperationReplay,
   keyedCallFailure,
   readOnceAnswer,
@@ -71,6 +72,39 @@ describe('readStockOperationStatus', () => {
     );
     await expect(run({ data: null, error: { code: 'XX000', message: 'table text' } }).read()).rejects.toThrow(
       'stock_operation_status failed (XX000)',
+    );
+  });
+});
+
+describe('checkStockOperationReplay', () => {
+  const REQ = { itemId: 'i-1', quantityChange: 2, movementType: 'add', reason: 'Correction', notes: null };
+  const run = (answer: unknown) => {
+    const rpc = vi.fn().mockResolvedValue(answer);
+    return { rpc, check: () => checkStockOperationReplay({ supabase: { rpc } as never, organizationId: 'org-1' }, 'op-1', REQ) };
+  };
+  it('sends the organization, the id and the request values; reads applied with the time only, and none', async () => {
+    const r = run({ data: { outcome: 'applied', applied_at: 't', item_id: 'leak' }, error: null });
+    expect(await r.check()).toEqual({ outcome: 'applied', appliedAt: 't' });
+    expect(r.rpc).toHaveBeenCalledWith('stock_operation_replay_check', {
+      p_organization_id: 'org-1',
+      p_operation_id: 'op-1',
+      p_item_id: 'i-1',
+      p_quantity_change: 2,
+      p_movement_type: 'add',
+      p_reason: 'Correction',
+      p_notes: null,
+    });
+    expect(await run({ data: { outcome: 'none' }, error: null }).check()).toEqual({ outcome: 'none' });
+  });
+  it('the conflict (by its hint) and the missing function are typed; another error carries the code only', async () => {
+    await expect(
+      run({ data: null, error: { code: 'P0001', message: 'x', hint: 'idempotency_conflict' } }).check(),
+    ).rejects.toBeInstanceOf(StockOperationConflictError);
+    await expect(run({ data: null, error: { code: '42883', message: 'm' } }).check()).rejects.toBeInstanceOf(
+      StockOperationUnavailableError,
+    );
+    await expect(run({ data: null, error: { code: 'XX000', message: 'table text' } }).check()).rejects.toThrow(
+      'stock_operation_replay_check failed (XX000)',
     );
   });
 });

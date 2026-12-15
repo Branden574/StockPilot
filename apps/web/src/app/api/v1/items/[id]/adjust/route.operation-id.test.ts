@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isRefusedBeforeAnyWrite } from '@stockpilot/core';
+import { checkManualStockReason, isRefusedBeforeAnyWrite } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
@@ -44,6 +44,12 @@ vi.mock('@/server/services/context', async (importOriginal) => {
 const ITEM_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const OP = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const BODY = { quantityChange: 3, reasonCode: 'correction' };
+const composed = (b: { quantityChange: number; reasonCode: string; reasonText?: string; movementType?: string }) => {
+  const c = checkManualStockReason({ ...b, movementType: b.movementType ?? (b.quantityChange > 0 ? 'add' : 'remove') });
+  if (!c.ok) throw new Error('fixture');
+  return c.reason;
+};
+const REASON_CORRECTION = composed(BODY);
 
 const rpc = vi.fn();
 function buildCtx() {
@@ -121,10 +127,14 @@ describe('with an operation id', () => {
     const { status, body } = await post({ ...BODY, operationId: OP });
     expect(status).toBe(200);
     expect(body).toEqual({ ok: true, quantityOnHand: 9, operationId: OP });
-    expect(rpc).toHaveBeenCalledWith('stock_operation_status', {
+    expect(rpc).toHaveBeenCalledWith('stock_operation_replay_check', {
       p_organization_id: 'org-1',
-      p_operation_type: 'quick_adjust',
       p_operation_id: OP,
+      p_item_id: ITEM_ID,
+      p_quantity_change: 3,
+      p_movement_type: 'add',
+      p_reason: REASON_CORRECTION,
+      p_notes: null,
     });
     expect(byHand.mock.calls[0]![1]).toEqual({ operationId: OP });
     expect(revalidateInventoryList).toHaveBeenCalledTimes(1);
@@ -201,7 +211,7 @@ describe('the database has no adjust_stock_once yet', () => {
     expect(byHand).not.toHaveBeenCalled();
     expect(legacy).not.toHaveBeenCalled();
     expect(assertPermission).not.toHaveBeenCalled();
-    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['stock_operation_status']);
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['stock_operation_replay_check']);
   });
 
   it('a lookup that fails for another reason is a 500, never a replay and never a write', async () => {
@@ -210,5 +220,88 @@ describe('the database has no adjust_stock_once yet', () => {
     const r = await post({ ...BODY, operationId: OP });
     expect(r.status).toBe(500);
     expect(byHand).not.toHaveBeenCalled();
+  });
+});
+
+
+const conflictAnswer = { data: null, error: { code: 'P0001', message: 'idempotency_conflict', hint: 'idempotency_conflict' } };
+
+describe('the early lookup compares the request (F11-4, review round 1)', () => {
+  it('asks with exactly the values the write passes: the item of the path, the quantity, the type from the sign, the composed reason words, the notes', async () => {
+    rpc.mockResolvedValue(none);
+    vi.spyOn(InventoryService.prototype, 'adjustStockByHand').mockResolvedValue({ quantity_on_hand: 1 } as never);
+    await post({ quantityChange: -2, reasonCode: 'damaged_or_lost', reasonText: '  cracked  ', notes: 'n1', operationId: OP });
+    expect(rpc).toHaveBeenCalledWith('stock_operation_replay_check', {
+      p_organization_id: 'org-1',
+      p_operation_id: OP,
+      p_item_id: ITEM_ID,
+      p_quantity_change: -2,
+      p_movement_type: 'remove',
+      p_reason: composed({ quantityChange: -2, reasonCode: 'damaged_or_lost', reasonText: 'cracked' }),
+      p_notes: 'n1',
+    });
+  });
+
+  it('the same id with another request is a 409 at the early lookup, before any gate, with nothing written (other quantity, reason code, reason text, notes, item)', async () => {
+    const byHand = vi.spyOn(InventoryService.prototype, 'adjustStockByHand');
+    const legacy = vi.spyOn(InventoryService.prototype, 'adjustStock');
+    const variants: Array<Record<string, unknown>> = [
+      { quantityChange: 4, reasonCode: 'correction' },
+      { quantityChange: 3, reasonCode: 'found_in_count' },
+      { quantityChange: 3, reasonCode: 'other', reasonText: 'a different reason' },
+      { quantityChange: 3, reasonCode: 'correction', notes: 'other notes' },
+    ];
+    for (const v of variants) {
+      rpc.mockReset();
+      rpc.mockResolvedValue(conflictAnswer);
+      const r = await post({ ...v, operationId: OP });
+      expect(r.status).toBe(409);
+      expect(r.body.error).toBe('idempotency_conflict');
+      expect(r.body.details).toEqual({ reason: 'idempotency_conflict' });
+      expect(rpc.mock.calls.map((c) => c[0])).toEqual(['stock_operation_replay_check']);
+    }
+    // another item: the path's item is the one asked about
+    rpc.mockReset();
+    rpc.mockResolvedValue(conflictAnswer);
+    const other = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const res = await POST(
+      new NextRequest(`http://localhost/api/v1/items/${other}/adjust`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...BODY, operationId: OP }),
+      }),
+      { params: Promise.resolve({ id: other }) },
+    );
+    expect(res.status).toBe(409);
+    expect(rpc.mock.calls[0]![1]).toMatchObject({ p_item_id: other });
+    expect(byHand).not.toHaveBeenCalled();
+    expect(legacy).not.toHaveBeenCalled();
+    expect(assertPermission).not.toHaveBeenCalled();
+    expect(revalidateInventoryList).not.toHaveBeenCalled();
+  });
+
+  it('a member whose permission was removed after the first send: the same request is replayed and another is a 409, with no permission gate in front of either', async () => {
+    vi.mocked(assertPermission).mockImplementation(() => {
+      throw new Error('stock:adjust was removed');
+    });
+    rpc.mockResolvedValue(applied);
+    const a = await post({ ...BODY, operationId: OP });
+    expect(a.status).toBe(200);
+    expect(a.body.replayed).toBe(true);
+    rpc.mockReset();
+    rpc.mockResolvedValue(conflictAnswer);
+    const b = await post({ ...BODY, quantityChange: 9, operationId: OP });
+    expect(b.status).toBe(409);
+    expect(assertPermission).not.toHaveBeenCalled();
+  });
+
+  it('a request the by-hand check refuses is not compared: no lookup, the write path refuses it', async () => {
+    const byHand = vi.spyOn(InventoryService.prototype, 'adjustStockByHand').mockRejectedValue(
+      new (await import('@/server/services/context')).ServiceError('validation_error', 'no'),
+    );
+    const r = await post({ quantityChange: 3, reasonCode: 'not_a_reason', operationId: OP });
+    expect(r.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(byHand).toHaveBeenCalledTimes(1);
   });
 });
