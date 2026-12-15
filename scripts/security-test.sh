@@ -2387,6 +2387,12 @@ PGTAP_TESTS=(
   # recorded statements and kills its mutation controls. The lock footprint is
   # scripts/db-concurrency/0625_migration_lock_footprint.sh.
   supabase/tests/0625_two_upload_rules_ask_the_feature_permission.test.sql
+
+  # The rows of po_attachments and order_request_attachments are written by the
+  # service-role client (no trigger of their own, the service role may insert,
+  # defaults, the checks still run, and the two functions the service asks
+  # again right before the write answer for the caller).
+  supabase/tests/attachment_rows_written_by_the_server.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -4337,6 +4343,14 @@ WEB_TESTS=(
   # changed or removed.
   src/server/services/order-attachments.write-rules.test.ts
   src/server/services/schedule.write-refusals.test.ts
+
+  # A row of po_attachments or order_request_attachments is written only by the
+  # server, with the service-role client, after its own checks of the caller
+  # (every term of the database's insert rule and of the authenticator rule,
+  # asked again of the database right before the write) and of the stored file.
+  # Both files carry the "Security invariant" marker.
+  src/server/services/po-attachments.row-writer.test.ts
+  src/server/services/order-attachments.row-writer.test.ts
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -29,10 +29,10 @@ export const dynamic = 'force-dynamic';
  * `{org}/{orderId}/{file}` positive path shape (HI-8) and the byte
  * verification. This is Bearer auth, input shape and error mapping.
  *
- * DELIBERATELY NOT DONE HERE: the `authenticated` INSERT policy on
- * `order_request_attachments` stays, because binaries already in the field
- * still insert directly. Revoking it is a later migration, once that OTA
- * audience has moved.
+ * The row is written by the service with the service-role client, after its
+ * checks of the caller and of the stored file; this route never writes it.
+ * The member insert rule of `order_request_attachments` is removed by a later
+ * release.
  */
 const bodySchema = z.object({
   // Edge guard only (traversal / encoded traversal / absolute paths / bucket

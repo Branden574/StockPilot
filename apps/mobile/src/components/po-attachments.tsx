@@ -277,11 +277,11 @@ export function PoAttachments({ poId }: { poId: string }) {
       // this org) would otherwise strand the bytes in the bucket. A double
       // remove is harmless; a missing one is a leak.
       //
-      // NOT changed here: the `authenticated` INSERT policy on po_attachments
-      // (0211) stays until the old-binary OTA audience has moved — those
-      // builds still insert directly, and revoking it now would break them.
-      // Same shape in apps/mobile/app/order/[id].tsx (order_request_attachments);
-      // the mobile item_images inserts are still on the old path.
+      // The row is written by the server with the service-role client, after
+      // its checks of the caller and of the stored file; this screen never
+      // writes it. Same shape in apps/mobile/app/order/[id].tsx
+      // (order_request_attachments); the mobile item_images inserts are still
+      // on the old path.
       try {
         await api(`/api/v1/purchase-orders/${poId}/attachments`, {
           method: 'POST',
