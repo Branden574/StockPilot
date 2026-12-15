@@ -8,15 +8,15 @@ import { RELEASES } from './registry';
  * `long-lists-imports-and-the-public-order-form-2026-12` covers three web changes: the Customers list, the Price
  * lists list and the item family suggestions saying when they stop before the end (pull request #1212), the
  * purchase order import approval reading every line (#1213) and the public order page saying how many items a long
- * link holds (#1214). It is published at the STAND-IN minute 2026-12-15T09:30:00Z until the first whole minute at
- * or after the last of the three went live is known, and the Liquid Glass placeholder takes the same minute.
+ * link holds (#1214). It is published at 2026-12-15T09:49:00Z, the first whole minute at
+ * or after the last of the three went live (09:48:17Z), and the Liquid Glass placeholder takes the same minute.
  */
 const ID = 'long-lists-imports-and-the-public-order-form-2026-12';
 const PREVIOUS = 'exports-photos-accounts-counts-and-background-tabs-2026-12';
 const LISTS = 'lists-say-when-they-stop-before-the-end';
 const IMPORTS = 'purchase-order-import-approval-reads-every-line';
 const PUBLIC = 'public-order-links-with-over-500-items-say-how-many';
-const AT = '2026-12-15T09:30:00Z';
+const AT = '2026-12-15T09:49:00Z';
 const rel = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => rel().entries.find((e) => e.id === id)!;
 const texts = () => [
