@@ -378,7 +378,8 @@ describe('the import review keeps its gates, actions and words', () => {
       '{header.entered_po_number ?? header.po_number ?? header.file_name}',
       "{header.vendor_name ? `${header.vendor_name} · ` : ''}",
       'Uploaded by {uploadedBy}',
-      '<HeaderStat label="LINES" value={String(lineTotal ?? lines.length)} />',
+      // Re-pinned by phone/sitting-1215-b: the LINES figure carries thousands commas like the sentence under the lines (C4).
+      '<HeaderStat label="LINES" value={formatLineCount(lineTotal ?? lines.length)} />',
       '<HeaderStat label="PO DATE" value={header.po_date ?? \'—\'} />',
       'label="TOTAL"',
       '{header.parse_error}',

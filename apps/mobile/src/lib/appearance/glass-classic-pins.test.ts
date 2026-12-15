@@ -28,6 +28,7 @@ const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 
 /** File (from apps/mobile) -> classic-projection SHA-256 of that file at b64bd37cc. */
 export const CLASSIC_PINS: Readonly<Record<string, string>> = {
+  // Re-pinned by phone/sitting-1215-b: po/[id].tsx reads every line of an order and po-import/[id].tsx says when a scan kept only part of the document; Classic code changes, no look changes.
   // Re-pinned by phone/sitting-1215: po-import/[id].tsx (every line of a long import is shown or said not to be, F9) and notifications.tsx (one read per burst of changes) change Classic code; no look changes.
   // Re-pinned for S75 (Classic is meant to change: the Bundles card shows only for a member the
   // side menu offers Bundles to). Before S75 the projection was c7144f5a...0f51, the pin it had.
@@ -298,7 +299,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // stock:adjust, and the notice says who receives). Before this the pin was ae76a1de...6e74.
   // Re-pinned for B56 (Classic is meant to change: a purchase order shows who it is billed to; the
   // owner's decision of 2026-12-08, C1). Before this the pin was 0213c026...3b43.
-  'app/po/[id].tsx': '11cf5bfcccc9623575ec94526c6a75607269d46ec9b7f83959adbd5e89828c2d',
+  'app/po/[id].tsx': 'eb9f60bcd205676e0c90a45179cfffb6b6741506ef891241ad4eeedb3c5882d4',
   // Re-pinned for N67 (Classic is meant to change: a Touch ID iPhone, now labelled "Touch ID", keeps
   // the fingerprint glyph that "Fingerprint" had; owner's delegation 2026-12-08). Before this the pin
   // was 2a1823f2...b30e.
@@ -807,7 +808,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Before B57 the projection was bef95c29...9d7, the pin it had.
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 68c8b229...f562.
-  'app/po-import/[id].tsx': '6b486781a9c3cc9cec29fe96927ce08171c58c7333bdd123e75ed8a9cd8aabbb',
+  'app/po-import/[id].tsx': '6a7dd653475c80ad359bef2995ce2db52bdd20afe47f7cc2fac412ce05f39327',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.
@@ -1093,7 +1094,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 9d359357...439c.
   'app/(drawer)/notifications.tsx':
-    '01da7745528cf766636e5ba61478e2a1c96a636767e8cb4f235b8a39155af9f5',
+    'b694df8a171e32a690589b5baa54d67eba29a1f824e9751bca73cc2ddb2ce7d0',
   // Re-pinned for B124 (Classic is meant to change: its five web links are built by webLink from
   // the configured host; a production build opens the same addresses). Before B124 the projection
   // was ff6897c5...9d57, the pin it had.

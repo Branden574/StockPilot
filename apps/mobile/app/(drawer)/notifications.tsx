@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { BellOff, CheckCheck, X } from 'lucide-react-native';
 import * as React from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -109,6 +109,16 @@ export default function NotificationsScreen() {
     loadRef.current = load;
   }, [load]);
   const burstRef = React.useRef<BurstReader | null>(null);
+  // The inbox stays mounted in the drawer when a person leaves it, so unmount
+  // is not "left": while it is not the focused screen it reads nothing for
+  // events and reads once on return (the unread badge on Home counts for
+  // itself, app/(drawer)/(tabs)/index.tsx refreshUnread).
+  const focused = useIsFocused();
+  const focusedRef = React.useRef(focused);
+  React.useEffect(() => {
+    focusedRef.current = focused;
+    burstRef.current?.setActive(focused);
+  }, [focused]);
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await; the effect synchronizes with the server
@@ -124,6 +134,7 @@ export default function NotificationsScreen() {
     let cancelled = false;
     const burst = createBurstReader(() => loadRef.current());
     burstRef.current = burst;
+    burst.setActive(focusedRef.current);
     void (async () => {
       // Join AFTER the JWT reaches the realtime socket — a channel joined
       // off a restored session (INITIAL_SESSION) registers as `anon` and
