@@ -574,7 +574,7 @@ describe('a session that still owes its authenticator code: no pull, no send, no
     live.stepUpOwed = false;
     await syncNow();
     expect(calls.log).toEqual([
-      'api:/api/v1/mobile/snapshot',
+      'api:/api/v1/mobile/snapshot?itemsLimit=2000',
       'markSending:1',
       'api:/api/v1/po/po1/receive-line',
       'markOk:1',
@@ -821,7 +821,7 @@ describe('drainQueue — one lost answer parks ONE adjustment, never the ones be
       return { ok: true, quantityOnHand: 4 };
     });
     await syncNow();
-    expect(calls.log).toEqual(['api:/api/v1/mobile/snapshot']);
+    expect(calls.log).toEqual(['api:/api/v1/mobile/snapshot?itemsLimit=2000']);
 
     // The pull is answered, even with an error status: the round trip works.
     calls.log = [];
@@ -833,7 +833,7 @@ describe('drainQueue — one lost answer parks ONE adjustment, never the ones be
     });
     await syncNow();
     expect(calls.log).toEqual([
-      'api:/api/v1/mobile/snapshot',
+      'api:/api/v1/mobile/snapshot?itemsLimit=2000',
       'markSending:21',
       'api:/api/v1/items/i1/adjust',
       'markOk:21',
@@ -1217,7 +1217,7 @@ describe('Restart now pauses the drain (B44)', () => {
       settled = true;
     });
     await until(() => calls.log.length > 0);
-    expect(calls.log).toEqual(['api:/api/v1/mobile/snapshot']);
+    expect(calls.log).toEqual(['api:/api/v1/mobile/snapshot?itemsLimit=2000']);
     await new Promise((r) => setTimeout(r, 10));
     expect(settled).toBe(false);
     answerPull();
@@ -1823,7 +1823,7 @@ describe('syncNow while the authenticator set-up hold is up', () => {
     noteServerReadUser({ id: 'u1', factors: [{ status: 'verified' }] });
     await syncNow();
     expect(calls.log).toEqual([
-      'api:/api/v1/mobile/snapshot',
+      'api:/api/v1/mobile/snapshot?itemsLimit=2000',
       'markSending:1',
       'api:/api/v1/po/po1/receive-line',
       'markOk:1',
@@ -1852,7 +1852,7 @@ describe('every sync asks the header badge to count the outbox again', () => {
       await syncNow();
       expect(calls.log).toEqual([
         'recount',
-        'api:/api/v1/mobile/snapshot',
+        'api:/api/v1/mobile/snapshot?itemsLimit=2000',
         'markSending:1',
         'api:/api/v1/po/po1/receive-line',
         'markOk:1',
@@ -1879,12 +1879,12 @@ describe('every sync asks the header badge to count the outbox again', () => {
     });
     const running = syncNow();
     try {
-      await vi.waitFor(() => expect(calls.log).toContain('api:/api/v1/mobile/snapshot'));
+      await vi.waitFor(() => expect(calls.log).toContain('api:/api/v1/mobile/snapshot?itemsLimit=2000'));
       // Four more callers while it runs (a sign-in has several): each joins it.
       const joined = [syncNow(), syncNow(), syncNow(), syncNow()];
       releasePull();
       await Promise.all([running, ...joined]);
-      expect(calls.log).toEqual(['recount', 'api:/api/v1/mobile/snapshot', 'recount']);
+      expect(calls.log).toEqual(['recount', 'api:/api/v1/mobile/snapshot?itemsLimit=2000', 'recount']);
     } finally {
       releasePull();
       await running;

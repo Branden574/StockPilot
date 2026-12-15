@@ -903,7 +903,7 @@ describe("a session that ends while the previous account's pull is still out", S
     expect((await m.reads.listWarehouses()).map((w) => w.id)).toEqual(['wh-org-1']);
     await expectForgotten(PHOTO_A);
     // B's own pull, in full, once A's had settled.
-    expect(device.requests.at(-1)).toBe('/api/v1/mobile/snapshot');
+    expect(device.requests.at(-1)).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
   });
 
   // Mutation caught: the same. B's first sync ended with the cache still
@@ -954,7 +954,7 @@ describe("a session that ends while the previous account's pull is still out", S
     await m.sync.syncNow();
     // A delta from the same cursor, on A's own cache, with A's photos kept.
     expect(device.requests.at(-1)).toBe(
-      `/api/v1/mobile/snapshot?since=${encodeURIComponent(cursor)}`,
+      `/api/v1/mobile/snapshot?since=${encodeURIComponent(cursor)}&itemsLimit=2000`,
     );
     expect(owner()).toBe(A);
     expect(items()).toEqual([`item-${A}-org-1`]);
@@ -1039,7 +1039,7 @@ describe(
  * pull never joins a sync running (sync.ts syncNow).
  */
 describe('a workspace load that clears the cache pulls the snapshot in full once', SLOW, () => {
-  const fullPulls = () => device.requests.filter((p) => p === '/api/v1/mobile/snapshot').length;
+  const fullPulls = () => device.requests.filter((p) => p === '/api/v1/mobile/snapshot?itemsLimit=2000').length;
   /** Waits for the load's pulls, one chained after another too, without
    *  asking for a pull that could be forced itself: syncAfterRunning starts
    *  its pass once the sync running has ended, joining one chained before it.
@@ -1772,7 +1772,7 @@ describe('a pull that finds no owner recorded trusts none of the rows it finds',
     await countOnThePhone('cc-b'); // before B's first pull
     await m.sync.syncNow(); // B's first pull
 
-    expect(device.requests.at(-1)).toBe('/api/v1/mobile/snapshot'); // in full, not from A's cursor
+    expect(device.requests.at(-1)).toBe('/api/v1/mobile/snapshot?itemsLimit=2000'); // in full, not from A's cursor
     expect(items()).toEqual([`item-${B}-org-1`]);
     expect(ids('select id from purchase_orders')).toEqual([]);
     expect(ids('select id from po_lines')).toEqual([]);
@@ -1818,7 +1818,7 @@ describe('a pull that finds no owner recorded trusts none of the rows it finds',
     device.online = true;
     await m.sync.syncNow(); // the next tick
 
-    expect(device.requests.at(-1)).toBe('/api/v1/mobile/snapshot');
+    expect(device.requests.at(-1)).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(items()).toEqual([`item-${B}-org-1`]);
     expect(ids('select id from purchase_orders')).toEqual([]);
     expect(ids('select id from cycle_counts order by id')).toEqual(['cc-b']);

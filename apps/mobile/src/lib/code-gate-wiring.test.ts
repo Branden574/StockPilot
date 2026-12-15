@@ -362,7 +362,16 @@ describe('3. the sync and both outbox drains hold on the same answer', () => {
       /api<SnapshotResponse>\(/.test(codeOnly(read(rel))),
     );
     expect(pulls).toEqual(['src/lib/sync.ts']);
-    expect(code('src/lib/sync.ts').match(/api<SnapshotResponse>\(/g)).toHaveLength(1);
+    // Two sites: page one, here, behind every hold above; and the later pages
+    // of a pull of several (snapshot-paging.ts), which run only inside a pull
+    // that has passed those holds and sent page one, or is continuing the
+    // record such a pull left (read after the same holds, in pullSnapshot).
+    expect(code('src/lib/sync.ts').match(/api<SnapshotResponse>\(/g)).toHaveLength(2);
+    expect(pull.match(/api<SnapshotResponse>\(/g)).toHaveLength(1);
+    expect(functionText('src/lib/sync.ts', 'continuePagedPull')).toContain(
+      'api<SnapshotResponse>(',
+    );
+    expect(pull.indexOf('continuePagedPull(')).toBeGreaterThan(setUp);
   });
 
   it('the count drain settles nothing and sends nothing through the same module', () => {

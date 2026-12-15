@@ -640,7 +640,7 @@ describe('a cache wipe while a snapshot is loading (workspace switch, repair or 
     await Promise.all([timerSync, firstSyncAfterSignIn]);
 
     expect(apiMock.api).toHaveBeenCalledTimes(2);
-    expect(apiMock.api.mock.calls[1]?.[0]).toBe('/api/v1/mobile/snapshot');
+    expect(apiMock.api.mock.calls[1]?.[0]).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(ids('select id from warehouses')).toEqual(['wh-next']);
   });
 
@@ -671,7 +671,7 @@ describe('a cache wipe while a snapshot is loading (workspace switch, repair or 
 
     expect(apiMock.api).toHaveBeenCalledTimes(2);
     expect(apiMock.api.mock.calls[0]?.[0]).toContain('?since=');
-    expect(apiMock.api.mock.calls[1]?.[0]).toBe('/api/v1/mobile/snapshot');
+    expect(apiMock.api.mock.calls[1]?.[0]).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('discarded'));
     expect(ids('select id from warehouses')).toEqual(['wh-b']);
     expect(ids('select id from cycle_counts')).toEqual([]);
@@ -737,7 +737,7 @@ describe('the account changes while a snapshot is loading (a session that ends w
 
     expect(apiMock.api).toHaveBeenCalledTimes(2);
     expect(apiMock.api.mock.calls[0]?.[0]).toContain('?since=');
-    expect(apiMock.api.mock.calls[1]).toEqual(['/api/v1/mobile/snapshot', { asUserId: 'u2' }]);
+    expect(apiMock.api.mock.calls[1]).toEqual(['/api/v1/mobile/snapshot?itemsLimit=2000', { asUserId: 'u2' }]);
     expect(meta.store.get('cache_user_id')).toBe('u2');
     expect(ids('select id from warehouses')).toEqual(['wh-u2']);
     expect(ids('select id from items')).toEqual(['i-u2']);
@@ -823,7 +823,7 @@ describe('whose cache: a pull for another account resets it first (#242 follow-u
     meta.store.set('cache_user_id', 'u0');
     const path = await deltaPull(emptySnap({ items: [item('i-mine')] }));
 
-    expect(path).toBe('/api/v1/mobile/snapshot'); // no ?since: the old cursor was u0's
+    expect(path).toBe('/api/v1/mobile/snapshot?itemsLimit=2000'); // no ?since: the old cursor was u0's
     // The previous account's rows are gone, the new one's are in.
     expect(ids('select id from items order by id')).toEqual(['i-mine']);
     expect(ids('select id from bundles')).toEqual([]);
@@ -879,7 +879,7 @@ describe('whose cache: a pull for another account resets it first (#242 follow-u
     expect(recordedAtRequest).toBe('u1');
     expect(meta.store.get('cache_user_id')).toBe('u1');
     // Pulled in FULL: the cursor it found is not this account's to trust.
-    expect(apiMock.api.mock.calls[0]?.[0]).toBe('/api/v1/mobile/snapshot');
+    expect(apiMock.api.mock.calls[0]?.[0]).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(ids('select id from items order by id')).toEqual(['i-keep']);
   });
 
@@ -1047,7 +1047,7 @@ describe('whose cache: a pull for another account resets it first (#242 follow-u
     apiMock.api.mockClear();
     await pullSnapshot();
     expect(spies.deleteOrgData).toHaveBeenCalledTimes(1);
-    expect(apiMock.api.mock.calls[0]?.[0]).toBe('/api/v1/mobile/snapshot');
+    expect(apiMock.api.mock.calls[0]?.[0]).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(ids('select id from items order by id')).toEqual(['i-mine']);
     expect(meta.store.get('cache_user_id')).toBe('u1');
     expect(meta.store.has('cache_photos_pending')).toBe(false);
@@ -1128,7 +1128,7 @@ describe('whose cache: a pull for another account resets it first (#242 follow-u
     expect(photos.forgetSignedImageUrls).toHaveBeenCalledTimes(1);
     // In full (the adopt forgot the cursor): of the marked rows, what the
     // server returned stays.
-    expect(apiMock.api.mock.calls[0]?.[0]).toBe('/api/v1/mobile/snapshot');
+    expect(apiMock.api.mock.calls[0]?.[0]).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(ids('select id from items order by id')).toEqual(['i-keep']);
   });
 
@@ -1345,7 +1345,7 @@ describe('kits the server lists as active but the phone lacks come back (S75)', 
       await pull(
         emptySnap({ bundles: [bundle('b-live', 'Live kit')], activeBundleIds: ['b-live'] }),
       ),
-    ).toBe('/api/v1/mobile/snapshot');
+    ).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(ids('select id from bundles')).toEqual(['b-live']);
     // And the pulls after it are deltas again.
     expect(await pull(emptySnap({ bundles: [], activeBundleIds: ['b-live'] }))).toContain('since=');
@@ -1356,7 +1356,7 @@ describe('kits the server lists as active but the phone lacks come back (S75)', 
     meta.store.set('last_synced_at', CURSOR);
     const ghost = emptySnap({ bundles: [], activeBundleIds: ['b-live', 'b-archived', 'b-ghost'] });
     expect(await pull(ghost)).toContain('since=');
-    expect(await pull(ghost)).toBe('/api/v1/mobile/snapshot');
+    expect(await pull(ghost)).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(warn).toHaveBeenCalledWith(
       '[sync] a full pull did not send 1 active kit the server lists; it is not asked for again until the list changes',
     );
@@ -1386,7 +1386,7 @@ describe('kits the server lists as active but the phone lacks come back (S75)', 
     // b-new is not on the phone. The full pull is answered with no active-kit list at all (an older
     // server, or a failed read of the list): nothing more is owed.
     const noList = emptySnap({ bundles: [] });
-    expect(await pull(noList)).toBe('/api/v1/mobile/snapshot');
+    expect(await pull(noList)).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(await pull(noList)).toContain('since=');
     expect(await pull(noList)).toContain('since=');
   });
@@ -1396,7 +1396,7 @@ describe('kits the server lists as active but the phone lacks come back (S75)', 
     const names = emptySnap({ bundles: [], activeBundleIds: ['b-new'] });
     expect(await pull(names)).toContain('since=');
     // The full pull brings no list and not the kit.
-    expect(await pull(emptySnap({ bundles: [] }))).toBe('/api/v1/mobile/snapshot');
+    expect(await pull(emptySnap({ bundles: [] }))).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     // The deltas after it name the same kit, still not on the phone.
     expect(await pull(names)).toContain('since=');
     expect(await pull(names)).toContain('since=');
@@ -1410,7 +1410,7 @@ describe('kits the server lists as active but the phone lacks come back (S75)', 
     expect(await pull(notAllowed)).toContain('since=');
     // A full pull owed from before access was taken away.
     expect(await pull(emptySnap({ bundles: [], activeBundleIds: ['b-live'] }))).toContain('since=');
-    expect(await pull(notAllowed)).toBe('/api/v1/mobile/snapshot');
+    expect(await pull(notAllowed)).toBe('/api/v1/mobile/snapshot?itemsLimit=2000');
     expect(await pull(notAllowed)).toContain('since=');
     expect(await pull(notAllowed)).toContain('since=');
   });
