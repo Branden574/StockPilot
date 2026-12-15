@@ -1,0 +1,178 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-authenticator-set-up-list (2026-12-15): the release
+ * `authenticator-set-up-list-on-team-page-and-phone-2026-12` covers the Authenticator set-up section of the Team
+ * page and the Team screen (pull request #1195, 60b514506, with migration 0628). It is published at 2026-12-15T02:30:00Z,
+ * the first whole minute at or after the phone update was published, and the Liquid Glass placeholder takes the same minute.
+ * Every quoted word is read from the code that holds it.
+ */
+const ID = 'authenticator-set-up-list-on-team-page-and-phone-2026-12';
+const ENTRY = 'authenticator-set-up-section-on-the-team-page-and-screen';
+const PREVIOUS = 'pending-invitations-shown-to-people-who-hold-invite-members-2026-12';
+const rel = () => RELEASES.find((r) => r.id === ID)!;
+const entry = () => rel().entries.find((e) => e.id === ENTRY)!;
+const repo = (path: string) => readFileSync(resolve(__dirname, `../../../../../${path}`), 'utf8');
+const web = (path: string) => repo(`apps/web/src/${path}`);
+const core = (path: string) => repo(`packages/core/src/${path}`);
+const mobile = (path: string) => repo(`apps/mobile/${path}`);
+const texts = () => [
+  rel().title,
+  rel().summary,
+  ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
+];
+
+describe('the authenticator set-up list release: where it sits', () => {
+  it('is held once, at revision 1, published directly below the Liquid Glass draft and above the pending invitations release, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]!.id).toBe(ID);
+    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(rel().status).toBe('published');
+    expect(rel().revision).toBe(1);
+    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+  });
+
+  it('is offered to an owner or admin who holds Invite members and to no admin without it, no manager, staff member or viewer, and is first in the key /api/version serves', () => {
+    for (const role of ['owner', 'admin'] as const) {
+      const viewer: ReleaseViewer = { role, permissions: ['members:invite'], enabledModules: [] };
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id), role).toContain(ID);
+      const list = buildReleaseList(RELEASES, viewer, [], null);
+      expect(list.releases[0]!.id).toBe(ID);
+      expect(list.latestUnread?.id).toBe(ID);
+    }
+    const without: ReleaseViewer = { role: 'admin', permissions: [], enabledModules: [] };
+    expect(visibleReleases(RELEASES, without).map((r) => r.id), 'admin without').not.toContain(ID);
+    expect(buildReleaseList(RELEASES, without, [], null).latestUnread?.id).not.toBe(ID);
+    for (const role of ['manager', 'staff', 'viewer'] as const) {
+      const viewer: ReleaseViewer = { role, permissions: ['members:invite'], enabledModules: [] };
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id), role).not.toContain(ID);
+      expect(buildReleaseList(RELEASES, viewer, [], null).latestUnread?.id).not.toBe(ID);
+    }
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
+  });
+
+  it('has the one entry, with no link, told to the owner and admin roles who hold Invite members', () => {
+    expect(rel().entries.map((e) => e.id)).toEqual([ENTRY]);
+    expect(entry().link).toBeUndefined();
+    expect(entry().audience).toEqual({ roles: ['owner', 'admin'], anyPermission: ['members:invite'] });
+    expect(entry().category).toBe('new');
+    expect(entry().area).toBe('Team');
+  });
+});
+
+describe('the authenticator set-up list release: the words, read from the code', () => {
+  it('quotes the heading, the lead line, the two statuses, the empty sentence and the two failed sentences as the core file has them', () => {
+    const src = core('people/authenticator-set-up.ts');
+    expect(src).toContain("export const AUTHENTICATOR_SET_UP_HEADING = 'Authenticator set-up';");
+    expect(src).toContain("export const AUTHENTICATOR_SET_UP_LEAD = 'These members have not set up an authenticator.';");
+    expect(src).toContain("export const AUTHENTICATOR_SET_UP_ASKED = 'Needed by your setting';");
+    expect(src).toContain("export const AUTHENTICATOR_SET_UP_NOT_ASKED = 'Not needed by your setting';");
+    expect(src).toContain("export const AUTHENTICATOR_SET_UP_EMPTY = 'Every member has set up an authenticator.';");
+    expect(src).toContain("'Could not load this list. Reload the page to try again.'");
+    expect(src).toContain("'Could not load this list. Pull down to try again.'");
+    const e = entry();
+    expect(e.whatChanged).toContain('Authenticator set-up');
+    expect(e.whatChanged).toContain('"These members have not set up an authenticator."');
+    expect(e.whatChanged).toContain('"Needed by your setting" or "Not needed by your setting"');
+    expect(e.whatChanged).toContain('"Every member has set up an authenticator."');
+    expect(e.howItAffectsYou).toContain('"Could not load this list. Reload the page to try again." on the web');
+    expect(e.howItAffectsYou).toContain('"Could not load this list. Pull down to try again." on the phone');
+  });
+
+  it('is offered to an owner or admin who holds Invite members, on the web page after Pending invites and on the phone screen after the member list', () => {
+    const src = core('people/authenticator-set-up.ts');
+    expect(src).toContain("if (role !== 'owner' && role !== 'admin') return false;");
+    expect(src).toContain("permissions.has('members:invite')");
+    expect(web('server/services/team.ts')).toContain('if (!canSeeAuthenticatorSetUp(this.ctx.role, this.ctx.permissions)) return undefined;');
+    const manager = web('components/team/team-manager.tsx');
+    expect(manager.indexOf('`Pending invites (${pendingInvites.length})`')).toBeGreaterThan(-1);
+    expect(manager.indexOf('<AuthenticatorSetUpSection')).toBeGreaterThan(manager.indexOf('`Pending invites (${pendingInvites.length})`'));
+    expect(mobile('app/(drawer)/team.tsx')).toContain('footer={setUpView ? <AuthenticatorSetUpCard view={setUpView} /> : undefined}');
+    expect(mobile('src/lib/use-authenticator-set-up.ts')).toContain('canSeeAuthenticatorSetUp(role, permissions)');
+    expect(entry().whyItMatters).toContain('holds Invite members');
+    expect(rel().summary).toContain('holds Invite members');
+    expect(entry().whatChanged).toContain('below the member list and Pending invites');
+    expect(web('components/team/team-manager.tsx')).toContain('{pendingInvites.length > 0 && (');
+    expect(entry().howItAffectsYou).toContain('the Team screen shows the same section after the member list');
+  });
+
+  it('names each row as the code draws it: the person, the role and the status', () => {
+    const section = web('components/team/authenticator-set-up-section.tsx');
+    expect(section).toContain('<TableHead>Person</TableHead>');
+    expect(section).toContain('<TableHead>Role</TableHead>');
+    expect(section).toContain('{row.asked ? AUTHENTICATOR_SET_UP_ASKED : AUTHENTICATOR_SET_UP_NOT_ASKED}');
+    expect(section).toContain('{person.email}');
+    expect(entry().whatChanged).toContain('their name, email and role');
+  });
+
+  it('says who is listed as the database function reads it', () => {
+    const sql = repo('supabase/migrations/0628_members_without_authenticator_list.sql');
+    expect(sql).toContain('and m.accepted_at is not null');
+    expect(sql).toContain('and m.impersonation_expires_at is null');
+    expect(sql).toContain('and p.disabled_at is null');
+    expect(sql).toContain("and f.status = 'verified'");
+    expect(entry().howItAffectsYou).toContain('Members who have not joined yet and members whose accounts are disabled are not listed.');
+  });
+
+  it('names the setting and its three choices as the Security page and the database function read them', () => {
+    const page = web('app/(dashboard)/dashboard/settings/security/page.tsx');
+    expect(page).toContain('title="Security"');
+    expect(page).toContain('title="Organization MFA policy"');
+    const editor = web('components/settings/mfa-policy-editor.tsx');
+    expect(editor).toContain("label: 'Optional',");
+    expect(editor).toContain("label: 'Required for admins',");
+    expect(editor).toContain("label: 'Required for everyone',");
+    const sql = repo('supabase/migrations/0628_members_without_authenticator_list.sql');
+    expect(sql).toContain("(v_policy = 'all_required' or (v_policy = 'admins_required' and m.role in ('owner', 'admin')))");
+    const t = entry().whatChanged;
+    expect(t).toContain('Organization MFA policy in Settings, Security');
+    expect(t).toContain('Required for everyone needs an authenticator from every member');
+    expect(t).toContain('Required for admins from owners and admins');
+    expect(t).toContain('Optional from no one');
+  });
+
+  it('says it is read only, and points to the places where a member sets up an authenticator, as the web and the phone name them', () => {
+    expect(web('components/team/authenticator-set-up-section.tsx')).toContain('read-only');
+    expect(web('app/(dashboard)/dashboard/settings/security/page.tsx')).toContain('title="Authenticator app"');
+    const settings = mobile('app/(drawer)/settings.tsx');
+    expect(settings).toContain('title="Two-factor"');
+    expect(settings).toContain('detail="Authenticator"');
+    expect(entry().howItAffectsYou).toContain('The section is for reading only: it does not ask, remind or change anyone.');
+    expect(entry().whatToDo).toContain('Authenticator app in Settings, Security on the web, or Two-factor in Settings on the phone');
+  });
+
+  it('says the phone has it with the phone update of 2026-12-15, as earlier entries name the iPhone app', () => {
+    expect(entry().howItAffectsYou).toContain('In the iPhone app, from the phone update of 2026-12-15 (version 1.5.0 and later; people on an older version get it after updating from the App Store)');
+    expect(mobile('app.config.ts')).toContain("export const STORE_VERSION = '1.5.0';");
+  });
+});
+
+describe('the authenticator set-up list release: wording', () => {
+  it('says only what the app shows now: no word of what was possible before, no book, no emoji', () => {
+    const all = texts().join('\n').replace(/Settings, Security/g, 'Settings, Page');
+    expect(all).not.toMatch(/\bbook\b/i);
+    expect(all).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+    expect(all).not.toMatch(
+      /\b(previously|used to|before this|no longer|finally|bypass|vulnerab|gap|fix|fixed|leak|leaked|security|misuse|abuse|hole|attacker|anyone could|wrong)\b/i,
+    );
+  });
+
+  it('stays inside the schema limits', () => {
+    const e = entry();
+    expect(rel().title.length).toBeLessThanOrEqual(120);
+    expect(rel().summary.length).toBeLessThanOrEqual(500);
+    expect(e.title.length).toBeLessThanOrEqual(120);
+    for (const s of [e.whatChanged, e.whyItMatters, e.howItAffectsYou]) expect(s.length).toBeLessThanOrEqual(600);
+    expect(e.whatToDo.length).toBeLessThanOrEqual(400);
+  });
+});

@@ -58,6 +58,12 @@ import 'server-only';
 //   • INSTANT dataset  (org, warehouseKey, view)  'inventory-dataset-v3'
 //     (full ≤INSTANT_MODE_MAX_ROWS row set for client-side instant mode;
 //      over-cap views THROW a sentinel → wrapper returns null, uncached)
+//     A view whose dataset is past SPLIT_ENTRY_BUDGET_BYTES (about 900 rows
+//     of typical size; Next stores nothing over 2 MB) answers a marker from
+//     this entry instead, and is stored in pieces under 'inventory-dataset-
+//     piece-v1' (org, warehouseKey, view, count, index): the same tag and TTL,
+//     each piece the rows whose id is in one slice of the uuid space, joined
+//     in id order (services/lib/split-cache.ts).
 // The default view (loadInventoryList) consumes all four. FILTERED
 // views can't reuse rows/placement (they vary with searchParams) but —
 // behind the SAME manager+ && items:read gate, see
@@ -116,7 +122,22 @@ import {
   inventoryListTag,
   revalidateInventoryList,
 } from '@/server/services/lib/inventory-list-cache';
-import { cacheEntryBytes, tripCacheEntrySize } from '@/server/services/lib/cache-entry-size';
+import {
+  cacheEntryBytes,
+  claimHourlyLogSlot,
+  tripCacheEntrySize,
+} from '@/server/services/lib/cache-entry-size';
+import {
+  isPieceOverBudget,
+  isSplitMarker,
+  SPLIT_ENTRY_BUDGET_BYTES,
+  SPLIT_PIECE_OVER_BUDGET,
+  splitCountFor,
+  uuidSlice,
+  type SplitCount,
+  type SplitMarker,
+  type UuidSlice,
+} from '@/server/services/lib/split-cache';
 import { displayGroupFields, readDisplayGroupsForOrg } from '@/server/services/lib/display-groups';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from '@/server/services/lib/lookup-ceiling';
@@ -1243,22 +1264,120 @@ export async function loadInventoryDataset(
   // can't serve for a TTL post-deploy.
   // v3 (Group selected, 0400): rows carry display_group_id/name/version; a
   // stale v2 entry would page and render without explicit groups.
-  const cached = unstable_cache(loadInventoryDatasetUncached, ['inventory-dataset-v3'], {
-    revalidate: LIST_TTL_SEC,
-    tags: [inventoryListTag(organizationId)],
-  });
+  // F11-3: the entry may now hold a SplitMarker instead of the payload (the
+  // view is past the entry budget and is stored in pieces, below). A payload
+  // is unchanged, so the key part stays v3; the wrapped function's text moved,
+  // which rotates the key once on deploy.
+  const options = { revalidate: LIST_TTL_SEC, tags: [inventoryListTag(organizationId)] };
+  const cached = unstable_cache(loadInventoryDatasetUncached, ['inventory-dataset-v3'], options);
+  let entry: InventoryDatasetPayload | SplitMarker;
   try {
-    return await cached(organizationId, warehouseKey, view);
+    entry = await cached(organizationId, warehouseKey, view);
   } catch (err) {
     if (isDatasetTooLarge(err)) return null;
     throw err;
   }
+  if (!isSplitMarker(entry)) return entry;
+
+  // The view is stored in pieces: each piece is its own entry with the same
+  // tag and time to live (one invalidation clears them all), read in parallel
+  // and joined in id order. Any piece that fails fails the whole read, so the
+  // page never gets a short list; a piece that is missing is read again alone.
+  const count = entry.cacheSplit;
+  const pieceCached = unstable_cache(loadInventoryDatasetPieceUncached, ['inventory-dataset-piece-v1'], options);
+  try {
+    const pieces = await Promise.all(
+      Array.from({ length: count }, (_, index) =>
+        pieceCached(organizationId, warehouseKey, view, count, index),
+      ),
+    );
+    const items = pieces.flatMap((p) => p.items);
+    // A piece checks the cap for itself only, and the marker may be older than
+    // the view's growth: the view over the cap answers null, as the whole read
+    // does (callers fall back to server mode).
+    if (items.length > INSTANT_MODE_MAX_ROWS) return null;
+    return {
+      items,
+      placement: Object.assign({}, ...pieces.map((p) => p.placement)),
+    };
+  } catch (err) {
+    if (isDatasetTooLarge(err)) return null;
+    if (!isPieceOverBudget(err)) throw err;
+    // A slice holds far more than its share (ids that are not random). Read
+    // the whole view for this visit, uncached: the state this entry was in
+    // before pieces. Said once an hour per organization and warehouse.
+    if (claimHourlyLogSlot(`log:items_list_dataset_piece:${organizationId}:${warehouseKey}`)) {
+      console.warn(
+        `[inventory-list] items_list_dataset for ${organizationId} (${warehouseKey}): a piece is over the entry budget, reading the view whole for this visit; Next does not cache an entry over 2 MB`,
+      );
+    }
+    try {
+      const whole = await readInventoryDataset(organizationId, warehouseKey, view, null);
+      void tripCacheEntrySize({
+        entry: 'items_list_dataset_piece',
+        tag: 'cache_entry_split.items_list_dataset_piece',
+        bytes: cacheEntryBytes(whole),
+        organizationId,
+        warehouseId: warehouseKey,
+        count: whole.items.length,
+      });
+      return whole;
+    } catch (readErr) {
+      if (isDatasetTooLarge(readErr)) return null;
+      throw readErr;
+    }
+  }
 }
 
+/**
+ * The whole-view entry: the payload, or a marker naming how many pieces the
+ * view is stored in when the payload is past the entry budget (see
+ * lib/split-cache.ts). Measured on this recompute only; a hit never runs it.
+ */
 async function loadInventoryDatasetUncached(
   organizationId: string,
   warehouseKey: string,
   view: InventoryListView,
+): Promise<InventoryDatasetPayload | SplitMarker> {
+  const dataset = await readInventoryDataset(organizationId, warehouseKey, view, null);
+  // No size warning for this entry (#1051 had one): past the budget it is
+  // stored in pieces, so there is no 2 MB cliff to warn about. The piece
+  // over-budget report (loadInventoryDataset) is the signal that remains.
+  const bytes = cacheEntryBytes(dataset);
+  if (bytes <= SPLIT_ENTRY_BUDGET_BYTES) return dataset;
+  return { cacheSplit: splitCountFor(bytes) };
+}
+
+/** One piece of a split view: the rows whose id is in one slice of the uuid space. */
+async function loadInventoryDatasetPieceUncached(
+  organizationId: string,
+  warehouseKey: string,
+  view: InventoryListView,
+  count: SplitCount,
+  index: number,
+): Promise<InventoryDatasetPayload> {
+  const dataset = await readInventoryDataset(
+    organizationId,
+    warehouseKey,
+    view,
+    uuidSlice(count, index),
+  );
+  const bytes = cacheEntryBytes(dataset);
+  if (bytes > SPLIT_ENTRY_BUDGET_BYTES) throw new Error(SPLIT_PIECE_OVER_BUDGET);
+  return dataset;
+}
+
+/**
+ * The view's rows with their holdings and photo paths, assembled. `slice` null
+ * reads the whole view (and checks the instant-mode cap first); a slice reads
+ * only the rows whose id is in it, which is the same read narrowed by id.
+ */
+/** Exported for the equality test (inventory-list.dataset-split.test.ts); callers use loadInventoryDataset. */
+export async function readInventoryDataset(
+  organizationId: string,
+  warehouseKey: string,
+  view: InventoryListView,
+  slice: UuidSlice | null,
 ): Promise<InventoryDatasetPayload> {
   const admin = createAdminClient();
   // The SAME definition mobile's tabs use (@stockpilot/core): products or
@@ -1276,20 +1395,24 @@ async function loadInventoryDatasetUncached(
   // "Expected" chip view + count derive from this same dataset.
   //
   // CAP FIRST, with a HEAD count — over-cap orgs pay one count query per
-  // request (nothing cacheable exists for them), never the full fetch.
-  let countQuery = admin
-    .from('inventory_items')
-    .select('id', { count: 'exact', head: true })
-    .eq('organization_id', organizationId)
-    .is('deleted_at', null)
-    .eq('item_type', itemType)
-    .eq('is_rental', isRental);
-  if (warehouseId) countQuery = countQuery.eq('warehouse_id', warehouseId);
-  const countRes = await countQuery;
-  if (countRes.error) {
-    throw new Error(`inventory-dataset count query failed: ${countRes.error.message}`);
+  // request (nothing cacheable exists for them), never the full fetch. (A
+  // piece of a split view skips it: the whole entry that named the pieces
+  // passed it, and a piece's own fetch below still stops at the cap.)
+  if (slice === null) {
+    let countQuery = admin
+      .from('inventory_items')
+      .select('id', { count: 'exact', head: true })
+      .eq('organization_id', organizationId)
+      .is('deleted_at', null)
+      .eq('item_type', itemType)
+      .eq('is_rental', isRental);
+    if (warehouseId) countQuery = countQuery.eq('warehouse_id', warehouseId);
+    const countRes = await countQuery;
+    if (countRes.error) {
+      throw new Error(`inventory-dataset count query failed: ${countRes.error.message}`);
+    }
+    if ((countRes.count ?? 0) > INSTANT_MODE_MAX_ROWS) throw new Error(DATASET_TOO_LARGE);
   }
-  if ((countRes.count ?? 0) > INSTANT_MODE_MAX_ROWS) throw new Error(DATASET_TOO_LARGE);
 
   // Full row fetch, paginated past PostgREST's 1000-row cap. cap+1 so a
   // count-vs-fetch race (rows inserted in between) is still detectable
@@ -1304,6 +1427,9 @@ async function loadInventoryDatasetUncached(
         .eq('item_type', itemType)
         .eq('is_rental', isRental);
       if (warehouseId) q = q.eq('warehouse_id', warehouseId);
+      // A piece of a split view: only the ids in its slice of the uuid space.
+      if (slice?.gte) q = q.gte('id', slice.gte);
+      if (slice?.lt) q = q.lt('id', slice.lt);
       return q.order('id', { ascending: true }).range(from, to) as unknown as PromiseLike<{
         data: RawItemRow[] | null;
         error: { message: string } | null;
@@ -1386,7 +1512,7 @@ async function loadInventoryDatasetUncached(
     imagesAll.filter((img) => ids.has(img.item_id)),
     displayGroups,
   );
-  return watchEntrySize('items_list_dataset', dataset, organizationId, warehouseKey, dataset.items.length);
+  return dataset;
 }
 
 /**

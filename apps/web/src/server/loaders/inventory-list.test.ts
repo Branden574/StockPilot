@@ -1650,6 +1650,7 @@ describe('loadInventoryDataset (instant-mode full-view rows)', () => {
  * of the four Items list entries measures itself on a recompute and reports a
  * warning past 75 % of the limit: entry name, bytes, organization, warehouse.
  */
+// Re-pinned by perf/large-cached-lists-stay-cacheable (F11-3): the dataset entry no longer reports its size (it is stored in pieces past the budget), so its test asserts no report; the row padding is 1,000 characters so the entry stays whole (under the split budget) and this stub, which answers every read with all rows, is not asked for pieces.
 describe('Items list cache entries: the 2 MB tripwire', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1669,12 +1670,12 @@ describe('Items list cache entries: the 2 MB tripwire', () => {
       extra: Record<string, unknown>;
     };
 
-  it('the dataset: reports its entry with the organization and the warehouse', async () => {
+  it('the dataset: a view of 1.5 to 1.8 MB reports nothing (it is stored whole, and past that in pieces)', async () => {
     const rows = Array.from({ length: 1000 }, (_, i) => ({
       ...baseItem,
       id: `i${i}`,
       sku: `SKU-${i}`,
-      name: `${'n'.repeat(1250)}${i}`,
+      name: `${'n'.repeat(1000)}${i}`,
     }));
     const admin = {
       from: vi.fn((table: string) =>
@@ -1690,18 +1691,9 @@ describe('Items list cache entries: the 2 MB tripwire', () => {
     const payload = await loadInventoryDataset('org-1', 'wh-7', 'items');
 
     expect(payload!.items).toHaveLength(1000);
-    expect(sizeReports()).toHaveLength(1);
-    expect(reportOf()).toMatchObject({
-      tag: 'cache_entry_size.items_list_dataset',
-      level: 'warning',
-      organizationId: 'org-1',
-      extra: { entry: 'items_list_dataset', warehouseId: 'wh-7', count: 1000 },
-    });
-    expect(reportOf().extra.bytes).toBe(JSON.stringify(JSON.stringify(payload)).length);
-    expect(reportOf().extra.bytes as number).toBeGreaterThan(1.5 * 1024 * 1024);
-    expect(reportOf().extra.bytes as number).toBeLessThan(CACHE_ENTRY_LIMIT_BYTES);
-    // ids and numbers only: no row text reaches the reporter
-    expect(JSON.stringify(reportError.mock.calls)).not.toContain('nnnnnnnn');
+    expect(JSON.stringify(JSON.stringify(payload)).length).toBeGreaterThan(1.5 * 1024 * 1024);
+    expect(JSON.stringify(JSON.stringify(payload)).length).toBeLessThan(CACHE_ENTRY_LIMIT_BYTES);
+    expect(sizeReports()).toEqual([]);
   });
 
   it('the dataset: a small view reports nothing', async () => {
