@@ -23,6 +23,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { isControlFlow } from '@/lib/control-flow';
+import { entriesCutCopy } from '@/lib/list-limit-copy';
 import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import {
@@ -96,6 +97,11 @@ const LIST_ROW = 'flex min-h-10 items-center gap-2 px-3 py-1.5 text-[13.5px]';
  *  browser's picker stays. */
 const NATIVE_SELECT =
   'border-line-strong bg-card text-foreground focus-visible:ring-ring block h-8 w-full max-w-sm rounded-md border px-2.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-11 max-sm:text-base';
+
+/** The one-sentence note under a list that shows the first rows of more. */
+function cutNote(copy: string | null) {
+  return copy ? <p className="text-muted-foreground text-[12.5px]">{copy}</p> : null;
+}
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -544,7 +550,8 @@ function CustomerCard({
 
           {/* Catalog allowlist */}
           <div className="space-y-2">
-            <Label>Catalog ({catalog.length})</Label>
+            <Label>Catalog ({customer.catalog_count})</Label>
+            {cutNote(entriesCutCopy(catalog.length, customer.catalog_count))}
             {catalog.length > 0 && (
               <ul className={cn(LIST, 'max-w-xl')}>
                 {catalog.map((r) => (
@@ -790,7 +797,7 @@ function PriceListCard({
         <div className="min-w-0 flex-1">
           <span className="text-foreground text-[13.5px] font-medium">{list.name}</span>
           <span className="text-muted-foreground ml-2 text-[12.5px]">
-            {prices.length} priced items
+            {list.item_count} priced items
           </span>
         </div>
       </button>
@@ -800,6 +807,7 @@ function PriceListCard({
           id={`price-list-${list.id}-detail`}
           className="border-border space-y-3 border-t px-[18px] pb-5 pt-4"
         >
+          {cutNote(entriesCutCopy(prices.length, list.item_count))}
           {prices.length > 0 && (
             <ul className={cn(LIST, 'max-w-xl')}>
               {prices.map((p) => (
