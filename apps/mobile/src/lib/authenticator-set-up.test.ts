@@ -103,6 +103,7 @@ describe('authenticatorSetUpView', () => {
     expect(view).toMatchObject({ rows: [{ name: 'sam@example.test', email: 'sam@example.test' }] });
   });
 
+  // Re-pinned by feat/admins-list-members-without-authenticator (the failed sentence says to pull down, the way this screen retries)
   it('empty and failed say the web words', () => {
     expect(authenticatorSetUpView({ kind: 'ok', rows: [] }, people)).toEqual({
       kind: 'empty',
@@ -112,7 +113,7 @@ describe('authenticatorSetUpView', () => {
     expect(authenticatorSetUpView({ kind: 'failed' }, people)).toEqual({
       kind: 'failed',
       heading: 'Authenticator set-up',
-      text: 'Could not load this list. Try again.',
+      text: 'Could not load this list. Pull down to try again.',
     });
   });
 });

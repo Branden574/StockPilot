@@ -122,7 +122,7 @@ describe('the section', () => {
   it('failed: says the list could not be loaded, with no table and no list', () => {
     render(<AuthenticatorSetUpSection people={PEOPLE} state={{ kind: 'failed' }} />);
     expect(screen.getByRole('heading', { name: 'Authenticator set-up' })).toBeInTheDocument();
-    expect(screen.getByText('Could not load this list. Try again.')).toBeInTheDocument();
+    expect(screen.getByText('Could not load this list. Reload the page to try again.')).toBeInTheDocument();
     expect(screen.queryByText('Every member has set up an authenticator.')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });

@@ -4,7 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import {
   AUTHENTICATOR_SET_UP_ASKED,
   AUTHENTICATOR_SET_UP_EMPTY,
-  AUTHENTICATOR_SET_UP_FAILED,
+  AUTHENTICATOR_SET_UP_FAILED_WEB,
   AUTHENTICATOR_SET_UP_HEADING,
   AUTHENTICATOR_SET_UP_LEAD,
   AUTHENTICATOR_SET_UP_NOT_ASKED,
@@ -40,7 +40,7 @@ export function AuthenticatorSetUpSection({
     return (
       <DetailSection headingId="team-authenticator-heading" title={AUTHENTICATOR_SET_UP_HEADING}>
         <p role="status" className="text-muted-foreground text-[12.5px]">
-          {AUTHENTICATOR_SET_UP_FAILED}
+          {AUTHENTICATOR_SET_UP_FAILED_WEB}
         </p>
       </DetailSection>
     );
