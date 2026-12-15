@@ -265,7 +265,7 @@ curl -fsS -H "Authorization: Bearer $BACKFILL_ADMIN_SECRET" \
 ```
 
 The JSON response reports `totalMs`, `prewarmed`, `inventoryPrewarmed` and
-`orgSweep.{activeOrgTotal, recentlyActiveTotal, swept, leftForNextRun, skippedForBudget}`. Add
+`orgSweep.{activeOrgTotal, recentlyActiveTotal, activityReadCapped, swept, leftForNextRun, skippedForBudget}`. Add
 `?scope=hot` for the hot tier only. This is the only timing instrument in the
 system that requires no setup.
 

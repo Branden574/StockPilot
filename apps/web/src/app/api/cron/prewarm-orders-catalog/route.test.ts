@@ -178,6 +178,7 @@ describe('GET /api/cron/prewarm-orders-catalog', () => {
     expect(body.orgSweep).toMatchObject({
       activeOrgTotal: null, // no enumeration ran
       swept: 2,
+      activityReadCapped: null,
       leftForNextRun: 0,
       skippedForBudget: 0,
     });
@@ -558,5 +559,45 @@ describe('GET /api/cron/prewarm-orders-catalog', () => {
     await GET(buildRequest('Bearer test-cron-secret'));
     expect(JSON.stringify(info.mock.calls)).not.toContain('Made Up Name');
     expect(JSON.stringify(info.mock.calls)).toContain('activeOrgTotal=1');
+  });
+
+  it('says so when the activity read reaches its row cap, and not otherwise (no silent cap)', async () => {
+    const rowsOf = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        organization_id: 'org-a',
+        user_id: `u-${String(i).padStart(6, '0')}`,
+        last_seen_at: new Date(Date.now() - 60_000).toISOString(),
+      }));
+    const run = async (n: number) => {
+      adminClientHolder.client = makeSupabaseStub({
+        'organizations.select': { data: [{ id: 'org-a' }, { id: 'org-b' }], error: null },
+        'warehouses.select': { data: [], error: null },
+        'member_activity.select': servedLikePostgrest(rowsOf(n)),
+      }).client;
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      warn.mockClear();
+      vi.spyOn(console, 'info').mockImplementation(() => {});
+      const body = await (await GET(buildRequest('Bearer test-cron-secret'))).json();
+      return { body, lines: warn.mock.calls.map((c) => String(c[0])) };
+    };
+    const capped = await run(20_000);
+    expect(capped.body.orgSweep.activityReadCapped).toBe(true);
+    expect(capped.lines.filter((l) => l.includes('activity read reached its cap'))).toEqual([
+      expect.stringContaining('rows=20000'),
+    ]);
+    const below = await run(19_999);
+    expect(below.body.orgSweep.activityReadCapped).toBe(false);
+    expect(below.lines.some((l) => l.includes('activity read reached its cap'))).toBe(false);
+  });
+
+  it('reports the activity cap as null when the read failed', async () => {
+    adminClientHolder.client = makeSupabaseStub({
+      'organizations.select': { data: [{ id: 'org-a' }], error: null },
+      'warehouses.select': { data: [], error: null },
+      'member_activity.select': { data: null, error: { message: 'activity read failed' } },
+    }).client;
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const body = await (await GET(buildRequest('Bearer test-cron-secret'))).json();
+    expect(body.orgSweep.activityReadCapped).toBeNull();
   });
 });

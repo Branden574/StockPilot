@@ -24,7 +24,7 @@ import {
   type PhoneThumbMapPrewarmResult,
 } from '@/server/loaders/orders-phone-catalog';
 
-import { KNOWN_HOT_ORG_IDS, ORG_SWEEP_CONCURRENCY, planOrgSweep } from './org-sweep';
+import { ACTIVITY_READ_CAP, KNOWN_HOT_ORG_IDS, ORG_SWEEP_CONCURRENCY, planOrgSweep } from './org-sweep';
 import { readRecentlyActiveOrgIds } from './recent-activity';
 
 export const runtime = 'nodejs';
@@ -139,6 +139,7 @@ export async function GET(req: Request) {
     let sweepOrgIds: string[] = [...KNOWN_HOT_ORG_IDS];
     let activeOrgTotal: number | null = null;
     let recentlyActiveTotal: number | null = null;
+    let activityReadCapped: boolean | null = null;
     let restOrgIds = new Set<string>();
     if (!hotOnly) {
       const activeOrgIds: string[] = [];
@@ -170,7 +171,17 @@ export async function GET(req: Request) {
       // as recently active and the order is least recently warmed alone.
       let recentOrgIds: Set<string> | null = null;
       try {
-        recentOrgIds = await readRecentlyActiveOrgIds(admin, Date.now());
+        const activity = await readRecentlyActiveOrgIds(admin, Date.now());
+        recentOrgIds = activity.orgIds;
+        activityReadCapped = activity.capped;
+        if (activity.capped) {
+          // NO SILENT CAPS: the read stops in organization id order, so the
+          // organizations past it count as idle (still reached, one slot in four).
+          console.warn(
+            `[prewarm] activity read reached its cap: rows=${ACTIVITY_READ_CAP} ` +
+              `recentlyActiveOrgs=${activity.orgIds.size}`,
+          );
+        }
       } catch (err) {
         void reportError(err, { tag: 'cron.prewarm-orders-catalog.activity', level: 'warning' });
       }
@@ -340,6 +351,9 @@ export async function GET(req: Request) {
         activeOrgTotal,
         // null when the activity could not be read (everyone counted recent).
         recentlyActiveTotal,
+        // true when the activity read stopped at its row cap (organizations past
+        // it count as idle); null when it failed or on the hot tier.
+        activityReadCapped,
         // Organizations started this run (known-hot ones included).
         swept: orgsStarted,
         // Organizations the time budget did not reach; they go first in the

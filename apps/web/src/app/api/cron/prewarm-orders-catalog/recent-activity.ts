@@ -10,13 +10,14 @@ import { ACTIVITY_READ_CAP, RECENT_ACTIVITY_MS } from './org-sweep';
  * RECENT_ACTIVITY_MS (public.member_activity, 0352: one row per member, kept
  * current by touch_member_last_seen). Ids only, a page at a time, at most
  * ACTIVITY_READ_CAP rows: an organization left out by that cap just counts
- * as idle, which the sweep still reaches (one slot in four). Throws on a
- * failed read; the caller then treats every organization as recent.
+ * as idle, which the sweep still reaches (one slot in four); `capped` says the
+ * cap was reached, so the route can say so. Throws on a failed read; the
+ * caller then treats every organization as recent.
  */
 export async function readRecentlyActiveOrgIds(
   admin: ReturnType<typeof createAdminClient>,
   now: number,
-): Promise<Set<string>> {
+): Promise<{ orgIds: Set<string>; capped: boolean }> {
   const since = new Date(now - RECENT_ACTIVITY_MS).toISOString();
   const rows = await fetchAllRows<{ organization_id: string }>(
     (from, to) =>
@@ -29,5 +30,8 @@ export async function readRecentlyActiveOrgIds(
         .range(from, to),
     { cap: ACTIVITY_READ_CAP },
   );
-  return new Set(rows.map((r) => r.organization_id));
+  return {
+    orgIds: new Set(rows.map((r) => r.organization_id)),
+    capped: rows.length >= ACTIVITY_READ_CAP,
+  };
 }
