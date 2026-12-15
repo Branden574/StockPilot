@@ -39,7 +39,9 @@ const PINS: Record<string, string> = {
   // parts + arguments) is too and no warm entry goes cold on deploy; tags are
   // checked at read time from the call site's list.
   loadCatalogItemsCached: '44e54eeed6837b7fca2492c2bfa3ced644137e2d05630a37fb4d84295a3ce142',
-  loadCatalogThumbMapCached: 'fc692d600b0e4978293bd1888e5249620d2843cb363af67699dd1e72179b9aeb',
+  // Re-pinned by perf/order-catalog-signs-the-shown-photos (F11-2): the thumb map is a whole entry or a marker and a piece entry; the key part is thumbmap-v4.
+  loadCatalogThumbMapEntryCached: 'b6ede2280ae301c455665c5acbe7d5a8557432d64a56edf6dc292bd45e6d95b1',
+  loadCatalogThumbMapPieceCached: '5a3c43912429a5be6e31f4ddd27d148e6335a4da6c6ce514c5420c50f6537bb9',
   // Re-pinned 2026-11-01 (B47 part B): the warehouse's links are read page by
   // page, ordered by charter, and a failed page names its PostgREST cause, so
   // a warehouse past 1000 links lists every delivery site (here and in the
