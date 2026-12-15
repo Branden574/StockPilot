@@ -76,6 +76,7 @@ import {
 import { settleIdBatchRead, type PageResult } from '@/lib/id-batches';
 import { readAllLookupPages } from '@/lib/lookup-pages';
 import { readItemRefs } from '@/lib/id-reads';
+import { scanDroppedNotice } from '@/lib/po-import-scan-dropped';
 import {
   PO_IMPORT_LINES_PAGE,
   appendLinePage,
@@ -130,6 +131,8 @@ interface ImportHeader {
   po_number_rejected: boolean;
   po_date: string | null;
   total_amount: number | null;
+  /** The sentence for a scan that kept only part of the document; null for every other import. */
+  dropped_notice: string | null;
 }
 
 interface ImportLine {
@@ -479,6 +482,7 @@ export default function PoImportDetailScreen() {
       po_number_rejected: parsed.poNumberRejected,
       po_date: parsed.poDate,
       total_amount: parsed.totalAmount,
+      dropped_notice: scanDroppedNotice(r.source_type as string, r.parsed_json),
     });
 
     // Who uploaded it (web parity), read beside the lineage rather than after
@@ -931,6 +935,12 @@ export default function PoImportDetailScreen() {
               >
                 View created PO
               </Button>
+            ) : null}
+
+            {header.dropped_notice ? (
+              <Body size={12.5} color={c.warnText} accessibilityRole="alert">
+                {header.dropped_notice}
+              </Body>
             ) : null}
 
             <View style={{ marginTop: 8 }}>
