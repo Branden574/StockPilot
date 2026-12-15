@@ -317,7 +317,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-15T10:15:00Z, directly below this one, above the long lists release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-purchase-order-lines-and-import-re-parse (2026-12-15; was: '2026-12-15T10:15:00Z'): the purchase order lines and import re-parse release is
     // published at the minute below, directly below this one, above the phone photos release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T10:56:00Z',
+    // Moved again by docs/whats-new-phone-receive-lines-and-scan-notice (2026-12-15; was: '2026-12-15T10:56:00Z'): the phone receive lines and scan notice release is
+    // published at the minute below, directly below this one, above the purchase order lines and import re-parse release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T11:17:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -405,7 +407,59 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-15T10:56:00Z: A STAND-IN minute. Two of the changes (the import re-parse, pull request #1219, and the phone count lines, #1218) are not live yet; scripts/set_minute.sh sets the first whole minute at or after the last of the three goes live, here, in the Liquid Glass placeholder above and in every test that pins it. The third, #1216 (the order page, PDF, recurring seed and the scan notice), is live on main (8ac78f205a).
+  // PUBLISHED 2026-12-15T11:17:00Z: the real minute, the first whole minute after the phone update of sitting 1215-b went out (runtime 1.5.0, update group 39b6baf2-567e-4b5b-8a89-c91d6585efc3, created 2026-12-15T11:16:26Z, from #1222, branch phone/sitting-1215-b). The Liquid Glass placeholder above takes the same minute. The update is JS only: app.config.ts is not in the sitting's diff, so the runtime stays 1.5.0.
+  // Where each sentence comes from (apps/mobile on origin/phone/sitting-1215-b b067edff7b; DK/f11/phone1215b/WHATS-NEW-FACTS.md and the second simulator walk in DK/TRACKS.md):
+  // - the receive screen reads every line: app/po/[id].tsx load() calls readPoLines (src/lib/po-lines-read.ts), which reads purchase_order_items page by page, in id order, to the end through fetchAllPages (src/lib/id-batches.ts: 1,000 rows a page, MAX_PAGES_PER_BATCH = 20); before, one select that the data API cut at 1,000 rows. The footer button reads 'Fully received' when `receivable` is false, and receivable is computed over lines (app/po/[id].tsx line 511 and 1091), so with a cut list it could read it while later lines were outstanding; a scan that matches no line in the list shows 'Not on this PO' (line 552).
+  // - a part that cannot be read: readPoLines returns { ok: false, message } and load() sets loadError, shown under the title 'Could not load this PO' with a Try again button that reads again (lines 770-785). An order past the pager's ceiling fails the same way (fetchAllPages never returns a short set), so the entry says 'longer than the phone can read' and gives no number. The load error's own sentence ends with 'pull to retry', which that screen has no pull for (the walk's finding 1); the entry quotes nothing of it and names Try again.
+  // - 'a very long order takes longer to open': the pages are read one after another, one extra request for every 1,000 lines (facts file); the walk saw about 8 seconds to DRAW a 1,203-line order on a development build, which was drawing, not reading, so no timing is written.
+  // - 'only matters for very long orders': orders of 1,000 lines or fewer look as before (facts file); no production figure is given.
+  // - audience of entry 1: purchase_orders:read and the purchase_orders module, as batch 3's order entry has it (the receive screen is reached from an order).
+  // - the scan notice: src/lib/po-import-scan-dropped.ts droppedScanLinesSentence, word for word the web's (apps/web/src/lib/po-imports/scan-dropped.ts droppedScanLinesSentence: compared line by line, the two functions are the same text, including 'N more line was / lines were'); scanDroppedNotice shows it only for source_type 'scan' with a positive droppedLineCount, as app/po-import/[id].tsx header.dropped_notice, in a warning-coloured alert above 'Parsed lines' (lines 938-944). A scan made before the web recorded the count, any other import type and a scan that kept everything show nothing.
+  // - the exact count: app/po-import/[id].tsx HeaderStat 'LINES' value formatLineCount(lineTotal ?? lines.length) (src/lib/po-import-lines.ts, 1,203 style, a comma every three digits); one clause in entry 2, not its own entry.
+  // - entry 2 audience: purchase_orders:read or purchase_orders:manage with the po_imports module, as the earlier import review entry has it (the warning is on the review, which anyone who may open imports sees).
+  // - supersedes, does not edit: the batch 3 entry 'purchase-order-scan-says-when-it-kept-only-part' says 'The phone does not show the warning.' It was true when published and stays true for a phone without this update; entry 2 says that phones with this update show it, and no older entry is edited.
+  // - deliberately NOT announced: the Notifications screen reading nothing while it is not the screen in front and reading once on return (app/(drawer)/notifications.tsx, src/lib/burst-reader.ts). A person sees nothing different, so there is nothing to tell or to do.
+  // - the facts file's 'do not say that receiving was wrong before' is followed: the entry says the list was cut, not that receiving or the order's status was wrong; the footer sentence is said as what the screen could read.
+  // - audience of the release: none; each entry carries its own.
+  {
+    id: 'phone-receive-every-line-and-scan-notice-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: the receive screen shows every line of an order, and the import review warns when a scan kept part',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the receive screen of a purchase order reads every line of the order before it shows it, and the purchase order import review says when a scan kept only part of the document.',
+    publishedAt: '2026-12-15T11:17:00Z',
+    entries: [
+      {
+        id: 'phone-receive-screen-reads-every-line-of-the-order',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'On the phone, the receive screen shows every line of a purchase order',
+        whatChanged:
+          'In the phone app, the receive screen of a purchase order now reads every line of the order before it shows it. Before, it showed the first 1,000 lines. So "Fully received" on the footer now appears only when no line is left to receive, over every line, and scanning an item finds a line past the 1,000th. If a part of the order cannot be read, the screen shows "Could not load this PO" with Try again, instead of a shorter order.',
+        whyItMatters:
+          'This only matters for very long orders; an order of 1,000 lines or fewer looks as before.',
+        howItAffectsYou:
+          'A very long order takes longer to open, because its lines are read in groups of 1,000. If it cannot be read in full, tap Try again.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'phone-import-review-warns-when-a-scan-kept-only-part',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'On the phone, the import review says when a scan kept only part of a document',
+        whatChanged:
+          'In the phone app, the purchase order import review now shows the same warning as the web, above the parsed lines, when a scan kept only part of the document: "Only the first 500 lines of this scan were kept. N more lines were read and left out, so this import is not the whole document. Add the rest another way, for example by scanning the remaining pages as a separate import." N is the number of lines left out. The LINES figure also shows the exact number with a comma, for example 1,203.',
+        whyItMatters: 'It only matters for scans of more than 500 lines; a shorter scan shows no warning.',
+        howItAffectsYou:
+          'This takes the place of the earlier note that the phone does not show the warning, for phones with this update. Scans made before the web began counting the lines left out, and imports that are not scans, show no warning.',
+        whatToDo: 'If you see the warning, add the lines that were left out another way, as the warning says.',
+        audience: { anyPermission: ['purchase_orders:read', 'purchase_orders:manage'], modules: ['po_imports'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T10:56:00Z: the real minute, the first whole minute after the last of its changes, #1219, went live at 10:55:54Z (#1218 went live at 10:26Z). The Liquid Glass placeholder above took the same minute then. The third, #1216 (the order page, PDF, recurring seed and the scan notice), is live on main (8ac78f205a).
   // Where each sentence comes from (web, at main 8ac78f205a plus origin/fix/import-parse-claims-only-an-open-import f9082c1847 and origin/fix/phone-sync-carries-every-count-line 63b990eb66; DK/f11/polines, importparse and cclines WHATS-NEW-FACTS.md):
   // - an order carries every line: apps/web/src/server/services/purchase-orders.ts get() reads lines with readAllLines (keyset on the line id, 1,000 a page; a failed read throws, never a short list), used by the order page, the edit page (the draft is saved back from what it loaded) and the PDF (purchase-order-pdf.tsx takes the loaded order); the PDF reads every charge with fetchAllRowsKeyset and a failed read fails the PDF; recurring-pos.ts seeds the template from every line (the Make recurring button is the label in the order page).
   // - the audience of that entry: purchase_orders:read and the purchase_orders module, as the other purchase order entries have it.
