@@ -20,7 +20,7 @@ import {
 
 localTarget(__ENV);
 
-export const options = buildCadenceOptions();
+export const options = { ...buildCadenceOptions(), maxRedirects: 0 };
 
 export function setup() {
   return setupCadence();
