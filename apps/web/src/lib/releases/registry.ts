@@ -319,7 +319,9 @@ export const RELEASES: Release[] = [
     // published at the minute below, directly below this one, above the phone photos release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-receive-lines-and-scan-notice (2026-12-15; was: '2026-12-15T10:56:00Z'): the phone receive lines and scan notice release is
     // published at the minute below, directly below this one, above the purchase order lines and import re-parse release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T11:17:00Z',
+    // Moved again by docs/whats-new-phone-order-load-error (2026-12-15; was: '2026-12-15T11:17:00Z'): the phone order load error release is
+    // published at the minute below, directly below this one, above the phone receive lines release, so the placeholder is that same minute.
+    publishedAt: '2026-12-15T13:26:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -404,6 +406,35 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T13:26:00Z: the real minute, the first whole minute after the phone update of sitting 1215-c was created (runtime 1.5.0, update group ebed777a-ed04-4789-9e89-f9fba1506bf0, created 2026-12-15T13:25:41Z, from the merge commit 2b15b35d3d of pull request #1226). The Liquid Glass placeholder above takes the same minute. The update is JS only: the runtime stays 1.5.0.
+  // Where the sentence comes from (apps/mobile on main at 2b15b35d3d, app/po/[id].tsx, the load() that sets loadError): the text under the title 'Could not load this PO' was `<reason>. If the app was just updated, the server may still be catching up — pull to retry.` and is now `<reason>. If the app was just updated, the server may still be catching up — tap Try again.`; the screen shows a Try again button under it (lines 770-785 of the screen on main, unchanged) and has no pull gesture.
+  // - audience: purchase_orders:read and the purchase_orders module, as the receive screen entry of the phone receive lines release has it.
+  // - deliberately NOT mentioned: the paged sync on that pull request: nobody sees a difference.
+  // - no older entry is edited: the phone receive lines entry names 'Could not load this PO' with Try again and does not quote the old sentence.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'phone-order-load-error-try-again-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: the purchase order load message names the Try again button',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the message shown when a purchase order cannot be loaded now ends with "tap Try again".',
+    publishedAt: '2026-12-15T13:26:00Z',
+    entries: [
+      {
+        id: 'phone-order-load-error-says-tap-try-again',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'On the phone, the purchase order load message says to tap Try again',
+        whatChanged:
+          'In the phone app, when a purchase order cannot be loaded, the message under "Could not load this PO" used to end with "pull to retry". That screen has no pull to refresh, so it now ends with "tap Try again", which is the button on the screen.',
+        whyItMatters: 'The message now names what you can do on that screen.',
+        howItAffectsYou: 'If a purchase order does not load, tap Try again.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
       },
     ],
   },
