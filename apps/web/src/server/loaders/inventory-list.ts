@@ -122,7 +122,11 @@ import {
   inventoryListTag,
   revalidateInventoryList,
 } from '@/server/services/lib/inventory-list-cache';
-import { cacheEntryBytes, tripCacheEntrySize } from '@/server/services/lib/cache-entry-size';
+import {
+  cacheEntryBytes,
+  claimHourlyLogSlot,
+  tripCacheEntrySize,
+} from '@/server/services/lib/cache-entry-size';
 import {
   isPieceOverBudget,
   isSplitMarker,
@@ -1287,8 +1291,13 @@ export async function loadInventoryDataset(
         pieceCached(organizationId, warehouseKey, view, count, index),
       ),
     );
+    const items = pieces.flatMap((p) => p.items);
+    // A piece checks the cap for itself only, and the marker may be older than
+    // the view's growth: the view over the cap answers null, as the whole read
+    // does (callers fall back to server mode).
+    if (items.length > INSTANT_MODE_MAX_ROWS) return null;
     return {
-      items: pieces.flatMap((p) => p.items),
+      items,
       placement: Object.assign({}, ...pieces.map((p) => p.placement)),
     };
   } catch (err) {
@@ -1297,9 +1306,11 @@ export async function loadInventoryDataset(
     // A slice holds far more than its share (ids that are not random). Read
     // the whole view for this visit, uncached: the state this entry was in
     // before pieces. Said once an hour per organization and warehouse.
-    console.warn(
-      `[inventory-list] items_list_dataset for ${organizationId} (${warehouseKey}): a piece is over the entry budget, reading the view whole for this visit; Next does not cache an entry over 2 MB`,
-    );
+    if (claimHourlyLogSlot(`log:items_list_dataset_piece:${organizationId}:${warehouseKey}`)) {
+      console.warn(
+        `[inventory-list] items_list_dataset for ${organizationId} (${warehouseKey}): a piece is over the entry budget, reading the view whole for this visit; Next does not cache an entry over 2 MB`,
+      );
+    }
     try {
       const whole = await readInventoryDataset(organizationId, warehouseKey, view, null);
       void tripCacheEntrySize({
@@ -1329,14 +1340,10 @@ async function loadInventoryDatasetUncached(
   view: InventoryListView,
 ): Promise<InventoryDatasetPayload | SplitMarker> {
   const dataset = await readInventoryDataset(organizationId, warehouseKey, view, null);
+  // No size warning for this entry (#1051 had one): past the budget it is
+  // stored in pieces, so there is no 2 MB cliff to warn about. The piece
+  // over-budget report (loadInventoryDataset) is the signal that remains.
   const bytes = cacheEntryBytes(dataset);
-  void tripCacheEntrySize({
-    entry: 'items_list_dataset',
-    bytes,
-    organizationId,
-    warehouseId: warehouseKey,
-    count: dataset.items.length,
-  });
   if (bytes <= SPLIT_ENTRY_BUDGET_BYTES) return dataset;
   return { cacheSplit: splitCountFor(bytes) };
 }
@@ -1365,7 +1372,8 @@ async function loadInventoryDatasetPieceUncached(
  * reads the whole view (and checks the instant-mode cap first); a slice reads
  * only the rows whose id is in it, which is the same read narrowed by id.
  */
-async function readInventoryDataset(
+/** Exported for the equality test (inventory-list.dataset-split.test.ts); callers use loadInventoryDataset. */
+export async function readInventoryDataset(
   organizationId: string,
   warehouseKey: string,
   view: InventoryListView,

@@ -30,6 +30,7 @@ import { ServiceError } from '@/server/services/context';
 import {
   CACHE_ENTRY_WARN_BYTES,
   cacheEntryBytes,
+  claimHourlyLogSlot,
   tripCacheEntrySize,
 } from '@/server/services/lib/cache-entry-size';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from '@/server/services/lib/lookup-ceiling';
@@ -405,30 +406,14 @@ export const loadCatalogThumbMapCached = unstable_cache(
  */
 const loadChartersForWarehouseCached = unstable_cache(
   async (warehouseId: string): Promise<StorefrontCharter[] | SplitMarker> => {
-    const supabase = createAdminClient();
     const { sites, lastLinkId, hitCeiling } = await readWarehouseSites(warehouseId, null);
     if (hitCeiling) {
       reportLookupCeiling('orders_new.delivery_sites', { warehouseId });
     }
-    // F11-3 tripwire (a miss only: this body runs on a recompute). The key is
-    // the warehouse alone, so the organization is read only if a report is due.
+    // No size warning for this entry (#1051 had one): past the budget it is
+    // stored in pieces, so there is no 2 MB cliff to warn about. The piece
+    // over-budget report (loadChartersForWarehouse) is the signal that remains.
     const siteBytes = cacheEntryBytes(sites);
-    if (siteBytes > CACHE_ENTRY_WARN_BYTES) {
-      void tripCacheEntrySize({
-        entry: 'orders_new_delivery_sites',
-        bytes: siteBytes,
-        organizationId: async () => {
-          const { data } = await supabase
-            .from('warehouses')
-            .select('organization_id')
-            .eq('id', warehouseId)
-            .maybeSingle();
-          return (data?.organization_id as string | undefined) ?? null;
-        },
-        warehouseId,
-        count: sites.length,
-      });
-    }
     // Past the entry budget Next would not store this value (2 MB), and every
     // visit would read every link again. Answer a marker instead and keep the
     // sites in pieces (loadChartersForWarehouse). `upTo` carries the ceiling's
@@ -468,7 +453,8 @@ const bySiteNameThenId = (a: StorefrontCharter, b: StorefrontCharter) =>
  * charter id is in its slice, and none past `upTo` (the last link the whole
  * read reached, so a piece never reads a link the whole read would not).
  */
-async function readWarehouseSites(
+/** Exported for the equality test (orders-new-catalog.delivery-sites-split.test.ts); callers use loadChartersForWarehouse. */
+export async function readWarehouseSites(
   warehouseId: string,
   piece: { slice: UuidSlice; upTo: string | null } | null,
 ): Promise<{ sites: StorefrontCharter[]; lastLinkId: string | null; hitCeiling: boolean }> {
@@ -572,9 +558,11 @@ export async function loadChartersForWarehouse(
     // A slice holds far more than its share: read every link for this visit,
     // uncached (the state before pieces), and say so once an hour.
     const { sites } = await readWarehouseSites(warehouseId, null);
-    console.warn(
-      `[orders-new] delivery sites for warehouse ${warehouseId}: a piece is over the entry budget, reading the sites whole for this visit; Next does not cache an entry over 2 MB`,
-    );
+    if (claimHourlyLogSlot(`log:orders_new_delivery_sites_piece:${warehouseId}`)) {
+      console.warn(
+        `[orders-new] delivery sites for warehouse ${warehouseId}: a piece is over the entry budget, reading the sites whole for this visit; Next does not cache an entry over 2 MB`,
+      );
+    }
     void tripCacheEntrySize({
       entry: 'orders_new_delivery_sites_piece',
       tag: 'cache_entry_split.orders_new_delivery_sites_piece',

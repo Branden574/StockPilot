@@ -59,7 +59,7 @@ const PINS: Record<string, string> = {
   // unchanged.
   // Re-pinned by perf/large-cached-lists-stay-cacheable (F11-3): the read moved into readWarehouseSites and a sites list past the entry budget answers a marker, its pieces stored under the same tag and time to live; value, key parts and tag are unchanged for a list under the budget.
   loadChartersForWarehouseCached:
-    '7a5bfce14385d6a5ce629a852936a6a4d10a76236cc5c74a332424bb4d1adb6a',
+    '1cdec46f158d398590bab914f4f477eeea32152025c6a599082e48dc5dc662d2',
 };
 
 function initializerHashes(): Record<string, string> {

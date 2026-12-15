@@ -30,12 +30,16 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: vi.fn() }));
 import * as nextCache from 'next/cache';
 
 import { LOOKUP_ROW_CEILING } from '@/server/services/lib/lookup-ceiling';
-import { CACHE_ENTRY_LIMIT_BYTES, cacheEntryBytes } from '@/server/services/lib/cache-entry-size';
+import {
+  CACHE_ENTRY_LIMIT_BYTES,
+  cacheEntryBytes,
+  resetCacheEntryReportsForTest,
+} from '@/server/services/lib/cache-entry-size';
 import type { FakeDataCache } from '@/test/fake-data-cache';
 import { madeUpSiteLinks, type MadeUpSiteLink } from '@/test/cache-bounds-fixtures';
 import { createFakePostgrest } from '@/test/fake-postgrest';
 
-import { loadChartersForWarehouse } from './orders-new-catalog';
+import { loadChartersForWarehouse, readWarehouseSites } from './orders-new-catalog';
 
 const cache = (nextCache as unknown as { __cache: FakeDataCache }).__cache;
 const WH = '00000000-0000-4000-8000-0000000000b1';
@@ -200,6 +204,72 @@ describe('delivery sites entry past the 2 MB limit', () => {
     ).toHaveLength(1);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(cache.stats.refusedOversize).toBe(0);
+    warn.mockRestore();
+  });
+
+  it('the joined pieces equal the whole read: names that tie, archived charters, ids on slice edges', async () => {
+    const edgeIds = [
+      '00000000-0000-0000-0000-000000000000',
+      '3fffffff-ffff-4fff-bfff-ffffffffffff',
+      '40000000-0000-0000-0000-000000000000',
+      '80000000-0000-0000-0000-000000000000',
+      '80000000-0000-0000-0000-000000000001',
+      'c0000000-0000-0000-0000-000000000000',
+      'ffffffff-ffff-ffff-ffff-ffffffffffff',
+    ];
+    const links = madeUpSiteLinks(9000, WH, 17, 6).map((l, i) => {
+      const id = edgeIds[i] ?? l.charter_id;
+      // Every fifth site takes one of three shared names, so ties are broken by id.
+      const name = i % 5 === 0 ? `Shared Name ${i % 3}` : l.charter.name;
+      return { ...l, charter_id: id, charter: { ...l.charter, id, name } };
+    });
+    seedDatabase(links);
+
+    const whole = await readWarehouseSites(WH, null);
+    const joined = await loadChartersForWarehouse(WH);
+
+    expect([...cache.store.keys()].some((k) => k.includes('charters-piece'))).toBe(true);
+    expect(joined).toEqual(whole.sites);
+    expect(joined).toEqual(expectedSites(links));
+    // The fixture exercises what the proof claims.
+    const tied = joined.filter((s) => s.name.startsWith('Shared Name'));
+    expect(tied.length).toBeGreaterThan(1000);
+    expect(links.some((l) => l.charter.status === 'archived')).toBe(true);
+    expect(joined.length).toBeLessThan(links.length);
+    const ids = new Set(joined.map((s) => s.id));
+    for (const id of edgeIds.filter((_, i) => links[i]!.charter.status === 'active')) expect(ids.has(id)).toBe(true);
+  });
+
+  it('no size warning for the whole entry, split or not (the #1051 warning is for entries Next cannot split)', async () => {
+    seedDatabase(madeUpSiteLinks(9000, WH));
+    await loadChartersForWarehouse(WH);
+    cache.reset();
+    seedDatabase(madeUpSiteLinks(6500, WH));
+    await loadChartersForWarehouse(WH);
+    expect(cache.store.size).toBe(1);
+    expect(
+      reportError.mock.calls.filter((c) => String((c[1] as { tag?: string })?.tag).startsWith('cache_entry_size.')),
+    ).toEqual([]);
+  });
+
+  it('the over-budget line is logged once an hour, not on every visit', async () => {
+    const links = madeUpSiteLinks(9000, WH).map((l) => {
+      const id = `5${l.charter_id.slice(1)}`;
+      return { ...l, charter_id: id, charter: { ...l.charter, id } };
+    });
+    seedDatabase(links);
+    resetCacheEntryReportsForTest();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const realNow = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(realNow);
+    await loadChartersForWarehouse(WH);
+    await loadChartersForWarehouse(WH);
+    await loadChartersForWarehouse(WH);
+    expect(warn).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(realNow + 61 * 60 * 1000);
+    await loadChartersForWarehouse(WH);
+    expect(warn).toHaveBeenCalledTimes(2);
+    now.mockRestore();
     warn.mockRestore();
   });
 

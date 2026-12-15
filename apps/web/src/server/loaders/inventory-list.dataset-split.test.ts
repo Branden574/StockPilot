@@ -49,21 +49,25 @@ import {
   resetCacheEntryReportsForTest,
 } from '@/server/services/lib/cache-entry-size';
 import type { FakeDataCache } from '@/test/fake-data-cache';
-import { madeUpCatalog, type MadeUpCatalog } from '@/test/cache-bounds-fixtures';
+import { madeUpCatalog, madeUpDisplayGroups, type MadeUpCatalog } from '@/test/cache-bounds-fixtures';
 import { createFakePostgrest } from '@/test/fake-postgrest';
 
-import { inventoryListTag, loadInventoryDataset } from './inventory-list';
+import { inventoryListTag, loadInventoryDataset, readInventoryDataset } from './inventory-list';
 
 const cache = (nextCache as unknown as { __cache: FakeDataCache }).__cache;
 
-function tablesOf(cat: MadeUpCatalog, ids?: ReadonlySet<string>) {
+function tablesOf(
+  cat: MadeUpCatalog,
+  ids?: ReadonlySet<string>,
+  groups?: ReturnType<typeof madeUpDisplayGroups>,
+) {
   const keep = (itemId: unknown) => (ids ? ids.has(itemId as string) : true);
   return {
     inventory_items: cat.items.filter((r) => keep(r.id)),
     item_stock_levels: cat.levels.filter((r) => keep(r.item_id)),
     item_images: cat.images.filter((r) => keep(r.item_id)),
-    item_display_group_members: [],
-    item_display_groups: [],
+    item_display_group_members: groups?.members ?? [],
+    item_display_groups: groups?.groups ?? [],
   };
 }
 
@@ -264,6 +268,92 @@ describe('Items list whole-view entry past the 2 MB limit', () => {
     // Nothing over the limit was written.
     expect(cache.stats.refusedOversize).toBe(0);
     expect(fake.reads.length).toBeGreaterThan(0);
+    warn.mockRestore();
+  });
+
+  it('a marker still cached while the view has grown past the cap: answers null, as the whole read does', async () => {
+    const cat = madeUpCatalog(1500);
+    seedDatabase(tablesOf(cat));
+    expect(await loadInventoryDataset(cat.organizationId, 'all', 'items')).not.toBeNull();
+    // Keep the marker (the whole entry) and drop the pieces; the view grows to 2,100 rows.
+    for (const key of [...cache.store.keys()]) {
+      if (key.includes('inventory-dataset-piece-v1')) cache.store.delete(key);
+    }
+    expect(cache.store.size).toBe(1);
+    const grown = madeUpCatalog(INSTANT_MODE_MAX_ROWS + 100, 7);
+    seedDatabase(tablesOf(grown));
+
+    expect(await loadInventoryDataset(cat.organizationId, 'all', 'items')).toBeNull();
+  });
+
+  it('the joined pieces equal the whole read, row for row: ids on slice edges, groups across slices, several holdings and photos', async () => {
+    const edgeIds = [
+      '00000000-0000-0000-0000-000000000000',
+      '0fffffff-ffff-4fff-bfff-ffffffffffff',
+      '10000000-0000-0000-0000-000000000000',
+      '40000000-0000-0000-0000-000000000000',
+      '7fffffff-ffff-4fff-bfff-ffffffffffff',
+      '80000000-0000-0000-0000-000000000000',
+      '80000000-0000-0000-0000-000000000001',
+      'c0000000-0000-0000-0000-000000000000',
+      'f0000000-0000-0000-0000-000000000000',
+      'ffffffff-ffff-ffff-ffff-ffffffffffff',
+    ];
+    const cat = madeUpCatalog(1500, 7, { fixedIds: edgeIds, extraImages: true });
+    const groups = madeUpDisplayGroups(cat, 6);
+    seedDatabase(tablesOf(cat, undefined, groups));
+
+    // The whole read, directly (no cache, no pieces).
+    const whole = await readInventoryDataset(cat.organizationId, 'all', 'items', null);
+    // The same rows through the loader: marker, then the joined pieces.
+    const joined = await loadInventoryDataset(cat.organizationId, 'all', 'items');
+
+    expect([...cache.store.keys()].some((k) => k.includes('inventory-dataset-piece-v1'))).toBe(true);
+    expect(joined!.items).toEqual(whole.items);
+    expect(joined!.placement).toEqual(whole.placement);
+    expect(new Set(Object.keys(joined!.placement))).toEqual(new Set(Object.keys(whole.placement)));
+
+    // The fixture really exercises what the proof claims.
+    const ids = whole.items.map((r) => r.id);
+    for (const id of edgeIds) expect(ids).toContain(id);
+    expect(ids).toEqual([...ids].sort());
+    expect(whole.items.filter((r) => r.placed_holdings.length >= 2).length).toBeGreaterThan(100);
+    const photoCount = new Map<string, number>();
+    for (const im of cat.images) photoCount.set(im.item_id as string, (photoCount.get(im.item_id as string) ?? 0) + 1);
+    expect([...photoCount.values()].some((n) => n >= 2)).toBe(true);
+    const grouped = whole.items.filter((r) => r.display_group_id !== null);
+    expect(grouped.length).toBeGreaterThan(20);
+    expect(new Set(grouped.map((r) => r.id.slice(0, 1))).size).toBeGreaterThanOrEqual(8);
+  });
+
+  it('no size warning for the whole entry, split or not', async () => {
+    const cat = madeUpCatalog(1500);
+    seedDatabase(tablesOf(cat));
+    await loadInventoryDataset(cat.organizationId, 'all', 'items');
+    cache.reset();
+    const mid = madeUpCatalog(880);
+    seedDatabase(tablesOf(mid));
+    await loadInventoryDataset(mid.organizationId, 'all', 'items');
+    expect(cache.store.size).toBe(1);
+    expect(
+      reportError.mock.calls.filter((c) => String((c[1] as { tag?: string })?.tag).startsWith('cache_entry_size.')),
+    ).toEqual([]);
+  });
+
+  it('the over-budget line is logged once an hour, not on every visit', async () => {
+    const cat = madeUpCatalog(1500, 7, { firstHexDigit: '3' });
+    seedDatabase(tablesOf(cat));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const realNow = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(realNow);
+    await loadInventoryDataset(cat.organizationId, 'all', 'items');
+    await loadInventoryDataset(cat.organizationId, 'all', 'items');
+    await loadInventoryDataset(cat.organizationId, 'all', 'items');
+    expect(warn).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(realNow + 61 * 60 * 1000);
+    await loadInventoryDataset(cat.organizationId, 'all', 'items');
+    expect(warn).toHaveBeenCalledTimes(2);
+    now.mockRestore();
     warn.mockRestore();
   });
 

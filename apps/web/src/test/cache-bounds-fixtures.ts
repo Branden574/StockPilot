@@ -47,7 +47,14 @@ export interface MadeUpCatalog {
 export function madeUpCatalog(
   count: number,
   seed = 7,
-  opts: { firstHexDigit?: string; organizationId?: string } = {},
+  opts: {
+    firstHexDigit?: string;
+    organizationId?: string;
+    /** The first items take these ids (ids on the edges of a slice), in order. */
+    fixedIds?: readonly string[];
+    /** Every third item also has a second, non-primary photo. */
+    extraImages?: boolean;
+  } = {},
 ): MadeUpCatalog {
   const rand = seeded(seed);
   const organizationId = opts.organizationId ?? uuidFrom(rand);
@@ -58,7 +65,7 @@ export function madeUpCatalog(
   const images: Record<string, unknown>[] = [];
   for (let i = 0; i < count; i += 1) {
     const rawId = uuidFrom(rand);
-    const id = opts.firstHexDigit ? `${opts.firstHexDigit}${rawId.slice(1)}` : rawId;
+    const id = opts.fixedIds?.[i] ?? (opts.firstHexDigit ? `${opts.firstHexDigit}${rawId.slice(1)}` : rawId);
     const name = `${pick(rand, WORDS)} ${pick(rand, THINGS)} ${pick(rand, ['Small', 'Large', 'Pack of 12', 'Classroom Set'])}`;
     items.push({
       id,
@@ -120,8 +127,42 @@ export function madeUpCatalog(
         sort_order: 0,
       });
     }
+    if (opts.extraImages && i % 3 === 0) {
+      const file2 = uuidFrom(rand).slice(0, 12);
+      images.push({
+        id: uuidFrom(rand),
+        organization_id: organizationId,
+        item_id: id,
+        storage_path: `${organizationId}/items/${id}/${file2}.jpg`,
+        thumb_path: `${organizationId}/items/${id}/${file2}-thumb.webp`,
+        lqip: null,
+        is_primary: false,
+        sort_order: 1,
+      });
+    }
   }
   return { organizationId, warehouseId, items, levels, images };
+}
+
+/** Display groups whose members are picked across the whole id range. */
+export function madeUpDisplayGroups(cat: MadeUpCatalog, groupCount: number, seed = 21) {
+  const rand = seeded(seed);
+  const groups = Array.from({ length: groupCount }, (_, g) => ({
+    id: uuidFrom(rand),
+    organization_id: cat.organizationId,
+    name: `${pick(rand, WORDS)} Group ${g}`,
+    version: 1 + g,
+    closed_at: null,
+  }));
+  const members = cat.items
+    .filter((_, i) => i % 41 === 0)
+    .map((it, k) => ({
+      id: uuidFrom(rand),
+      organization_id: cat.organizationId,
+      item_id: it.id as string,
+      group_id: groups[k % groupCount]!.id,
+    }));
+  return { groups, members };
 }
 
 export interface MadeUpSiteLink {
