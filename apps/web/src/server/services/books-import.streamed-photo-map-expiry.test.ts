@@ -4,13 +4,25 @@ import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
 /**
  * F11 photo writes: a book cover that is kept (rehostCover inserts the item's
- * main photo row) expires the organization's order photo maps and no other's;
- * a cover that is not kept (refused, not fetched, row not written) expires
- * nothing. Both entry points: Backfill covers and the import's own covers use
- * the same rehost. Made-up ids and one tiny picture.
+ * main photo row) expires the organization's order photo maps and no other's.
+ * The assistant's bulk book import runs inside the chat route's streamed body,
+ * where a tag recorded after the handler returned is never sent (the guard in
+ * inventory-list-invalidation.guard.test.ts), so the service records it through
+ * the streamed-writes helper: queued while the stream runs, recorded once from
+ * after() when the stream's writes are flushed. Outside a stream it is recorded
+ * at once. A cover that is not kept expires nothing. Made-up ids, one tiny picture.
  */
 
-const { revalidateTag } = vi.hoisted(() => ({ revalidateTag: vi.fn() }));
+const { revalidateTag, afterCallbacks } = vi.hoisted(() => ({
+  revalidateTag: vi.fn(),
+  afterCallbacks: [] as Array<() => Promise<void> | void>,
+}));
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (fn: () => Promise<void> | void) => {
+    afterCallbacks.push(fn);
+  },
+}));
 vi.mock('next/cache', () => ({ revalidateTag, revalidatePath: vi.fn(), unstable_cache: (fn: unknown) => fn }));
 
 // Deterministic network. safeFetch dispatches through undici; every hop it
@@ -59,6 +71,7 @@ vi.mock('@/lib/auth/session', () => ({
 vi.mock('@/server/security/upload-scan', () => ({ scanStoredUploadLater: vi.fn() }));
 
 
+import { runStreamedStockWrites } from './lib/inventory-list-cache';
 import { BooksImportService } from './books-import';
 
 const ITEM_ID = 'item-1';
@@ -103,22 +116,39 @@ function backfillStub(insertError: { message: string; code?: string } | null = n
 }
 
 beforeEach(() => {
+  afterCallbacks.length = 0;
   vi.clearAllMocks();
   undiciFetch.mockReset();
 });
 
-describe('STATED EXCEPTION: the book service records no photo map tag itself', () => {
-  // BooksImportService.execute is run by the assistant's bulk import tool inside the chat route's streamed
-  // body, where a tag recorded after the handler returned is never sent (next 16.4.5
-  // route-modules/app-route/module.js resolvePendingRevalidations runs once, when the handler returns its
-  // Response; guard: inventory-list-invalidation.guard.test.ts "nothing a streamed body can reach records a
-  // cache tag outside the helper"). So the service must not call the expiry; its callers outside a stream do
-  // (the Backfill covers action: books-backfill-covers.photo-map-expiry.test.ts). A cover attached by the
-  // assistant's import stays out of the order photo maps until their entries age out (4 hours at most).
-  it('a kept cover (Backfill covers path of the service) records no orders-photo-map tag', async () => {
+const photoMapTags = () =>
+  revalidateTag.mock.calls.filter(([tag]) => String(tag).startsWith('orders-photo-map:'));
+const svcFor = (client: ReturnType<typeof backfillStub>['client']) =>
+  new BooksImportService(makeServiceContext(client, { organizationId: 'org-test' }));
+
+describe('a kept book cover expires the organization\u2019s order photo maps', () => {
+  it('inside a streamed body (the assistant\u2019s import): nothing is recorded while the stream runs, then exactly this organization once, when the writes are flushed', async () => {
     undiciFetch.mockResolvedValueOnce(okImage());
-    const svc = new BooksImportService(makeServiceContext(backfillStub().client, { organizationId: 'org-test' }));
-    expect(await svc.backfillCovers()).toMatchObject({ rehosted: 1, failed: 0 });
-    expect(revalidateTag.mock.calls.filter(([tag]) => String(tag).startsWith('orders-photo-map:'))).toEqual([]);
+    const svc = svcFor(backfillStub().client);
+    const res = await runStreamedStockWrites('test.stream', () => svc.backfillCovers());
+    expect(res).toMatchObject({ rehosted: 1, failed: 0 });
+    expect(photoMapTags()).toEqual([]);
+    expect(afterCallbacks).toHaveLength(1);
+    await afterCallbacks[0]!();
+    expect(photoMapTags()).toEqual([['orders-photo-map:org-test', { expire: 0 }]]);
+  });
+
+  it('outside a stream: recorded at once', async () => {
+    undiciFetch.mockResolvedValueOnce(okImage());
+    expect(await svcFor(backfillStub().client).backfillCovers()).toMatchObject({ rehosted: 1 });
+    expect(photoMapTags()).toEqual([['orders-photo-map:org-test', { expire: 0 }]]);
+  });
+
+  it('a cover whose row could not be written expires nothing, in or out of a stream', async () => {
+    undiciFetch.mockResolvedValue(okImage());
+    const svc = svcFor(backfillStub({ message: 'down' }).client);
+    await runStreamedStockWrites('test.stream', () => svc.backfillCovers());
+    for (const cb of afterCallbacks) await cb();
+    expect(photoMapTags()).toEqual([]);
   });
 });
