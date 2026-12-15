@@ -234,7 +234,7 @@ function AuthenticatorSetUpCard({
             {view.lead}
           </Body>
           {/* Liquid Glass: the rows are one joined glass panel, as the member list above is. */}
-          <View style={lg ? undefined : { gap: 10 }}>
+          <View style={{ gap: 10 }}>
             {view.rows.map((row, i) => {
               const pill = ROLE_PILL[row.role] ?? {
                 label: row.role.toUpperCase(),

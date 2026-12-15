@@ -149,6 +149,14 @@ describe('the Team screen', () => {
     expect(card).toContain('c.ink2');
   });
 
+  it('Liquid Glass: the rows sit in the 10pt gap the list frame has, so the joined rows (marginTop -10) meet instead of overlapping', () => {
+    const card = team.slice(team.indexOf('function AuthenticatorSetUpCard'), team.indexOf('function MemberCard'));
+    // The member list's rows are in GLASS_LIST.list (gap 10) and every joined row after the first takes it back.
+    expect(card).toContain('<GlassJoinedRow');
+    expect(card).toMatch(/<View style=\{\{ gap: 10 \}\}>\s*\{view\.rows\.map/);
+    expect(card).not.toContain('lg ? undefined : { gap: 10 }');
+  });
+
   it('Classic keeps the bordered cards and the monospace email', () => {
     const card = team.slice(team.indexOf('function AuthenticatorSetUpCard'), team.indexOf('function MemberCard'));
     expect(card).toMatch(/lg\s*\?\s*\(/);
