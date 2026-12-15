@@ -136,7 +136,7 @@ import {
   type OrderExchangeChip,
   type OrderReplacementInfo,
 } from './order-replacement';
-import { orderRentalHint, orderRentalRefusal } from './order-rental-refusal';
+import { cleanItemName, orderRentalHint, orderRentalItemId, orderRentalRefusal } from './order-rental-refusal';
 
 import { sendOrderRequestEmail } from '@/lib/email/order-requests';
 
@@ -2367,10 +2367,13 @@ export class OrderRequestsService {
 
   /**
    * A rental line's refusal (order_line_rental, order_hold_rental) in its own
-   * sentence, or null for any other error. The order is read only when the
-   * hint matched: a replacement order's lines come from its return, so its
-   * sentence says where to change them; an unreadable order is worded as an
-   * ordinary one.
+   * sentence, or null for any other error. Reads only when the hint matched,
+   * as the caller (their own client, so their own visibility), and never
+   * changes the refusal: a read that fails or finds nothing leaves the
+   * sentence unnamed. The item is named only when its id is a line of THIS
+   * order, with the name the order screen shows for that line; a replacement
+   * order's lines come from its return, so its sentence says where to change
+   * them.
    */
   private async rentalLineRefusal(
     orderId: string,
@@ -2378,6 +2381,7 @@ export class OrderRequestsService {
   ): Promise<ServiceError | null> {
     if (!orderRentalHint(error)) return null;
     let replacement = false;
+    let name: string | null = null;
     try {
       const { data } = await this.ctx.supabase
         .from('order_requests')
@@ -2389,7 +2393,23 @@ export class OrderRequestsService {
     } catch {
       replacement = false;
     }
-    return orderRentalRefusal(error, replacement ? 'replacement' : 'order');
+    const itemId = orderRentalItemId(error);
+    if (itemId) {
+      try {
+        const { data } = await this.ctx.supabase
+          .from('order_request_lines')
+          .select('item:inventory_items!item_id (name)')
+          .eq('order_request_id', orderId)
+          .eq('item_id', itemId)
+          .limit(1)
+          .maybeSingle();
+        const item = (data as { item?: { name?: unknown } | { name?: unknown }[] | null } | null)?.item;
+        name = cleanItemName((Array.isArray(item) ? item[0] : item)?.name);
+      } catch {
+        name = null;
+      }
+    }
+    return orderRentalRefusal(error, replacement ? 'replacement' : 'order', name);
   }
 
   /**

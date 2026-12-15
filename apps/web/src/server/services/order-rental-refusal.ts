@@ -41,17 +41,28 @@ export function orderRentalHint(error: RentalDbError): string | null {
   return hint && ORDER_RENTAL_HINTS.includes(hint) ? hint : null;
 }
 
-/** The item name in the detail ({"item_id", "name"}), or null when it does not parse to a non-empty string. */
-export function orderRentalItemName(error: RentalDbError): string | null {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The item id the detail carries ({"item_id"}), or null when it is absent or
+ * not a well-formed uuid. The detail carries nothing else that is read: the
+ * name comes from a read the caller makes as themselves.
+ */
+export function orderRentalItemId(error: RentalDbError): string | null {
   const raw = error?.details ?? error?.detail;
   if (typeof raw !== 'string') return null;
   try {
-    const parsed = JSON.parse(raw) as { name?: unknown } | null;
-    const name = parsed && typeof parsed === 'object' ? parsed.name : null;
-    return typeof name === 'string' && name.trim() !== '' ? name.trim() : null;
+    const parsed = JSON.parse(raw) as { item_id?: unknown } | null;
+    const id = parsed && typeof parsed === 'object' ? parsed.item_id : null;
+    return typeof id === 'string' && UUID.test(id) ? id.toLowerCase() : null;
   } catch {
     return null;
   }
+}
+
+/** A name read by the caller: a non-empty string, trimmed, else null. */
+export function cleanItemName(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
 /** The one sentence for a rental line, for the named screen. */
@@ -64,10 +75,14 @@ export function orderRentalSentence(name: string | null, screen: OrderRentalScre
  * rental-item refusal uses: 400 with `details.reason` the hint), or null for
  * any other error, which the caller maps as before.
  */
-export function orderRentalRefusal(error: RentalDbError, screen: OrderRentalScreen): ServiceError | null {
+export function orderRentalRefusal(
+  error: RentalDbError,
+  screen: OrderRentalScreen,
+  name: string | null = null,
+): ServiceError | null {
   const hint = orderRentalHint(error);
   if (!hint) return null;
-  return new ServiceError('validation_error', orderRentalSentence(orderRentalItemName(error), screen), {
+  return new ServiceError('validation_error', orderRentalSentence(cleanItemName(name), screen), {
     reason: hint,
   });
 }
