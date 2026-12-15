@@ -133,6 +133,7 @@ import {
   resolveReturnToken,
   signatureLinkToken,
 } from '@/server/lib/order-secrets';
+import { fetchOrderDrivers } from '@/server/lib/order-drivers';
 import { notFoundUnlessUuid } from '@/server/lib/path-id';
 import {
   ATTACHABLE_ORDER_STATUSES,
@@ -617,40 +618,12 @@ export default async function OrderDetailPage({
     driversGate
       ? (async () => {
           const supabase = await createClient();
-          const { data: members } = await supabase
-            .from('organization_members')
-            .select(
-              'user_id, is_delivery_driver, user:user_profiles!user_id (id, full_name, email)',
-            )
-            .eq('organization_id', ctx.organizationId)
-            .not('accepted_at', 'is', null);
-          type MemberRow = {
-            user_id: string;
-            is_delivery_driver: boolean | null;
-            user:
-              | { id: string; full_name: string | null; email: string }
-              | { id: string; full_name: string | null; email: string }[]
-              | null;
-          };
-          const allStaff = ((members ?? []) as MemberRow[]).flatMap((m) => {
-            const u = Array.isArray(m.user) ? m.user[0] : m.user;
-            if (!u || typeof u.email !== 'string') return [];
-            return [
-              {
-                userId: u.id,
-                fullName: u.full_name ?? null,
-                email: u.email,
-                isDriver: Boolean(m.is_delivery_driver),
-              },
-            ];
-          });
-          // Only members MARKED as delivery drivers (Team page toggle). Fallback to
-          // all staff while an org has nobody marked yet, so the dialog never
-          // renders an empty picker on day one.
-          const marked = allStaff.filter((m) => m.isDriver);
-          return (marked.length > 0 ? marked : allStaff)
-            .map(({ userId, fullName, email }) => ({ userId, fullName, email }))
-            .sort((a, b) => (a.fullName ?? a.email).localeCompare(b.fullName ?? b.email));
+          // The members assign_order_delivery accepts: the ones marked as
+          // drivers, or every such member when none is marked
+          // (server/lib/order-drivers.ts, shared with the phone's roster),
+          // sorted by name here.
+          const { drivers: offered } = await fetchOrderDrivers(supabase, ctx.organizationId);
+          return offered.sort((a, b) => (a.fullName ?? a.email).localeCompare(b.fullName ?? b.email));
         })()
       : Promise.resolve<DriverOption[]>([]),
 
