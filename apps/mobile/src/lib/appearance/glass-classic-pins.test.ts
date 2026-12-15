@@ -1153,7 +1153,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 last round (Classic is meant to change: the rows are kept with the
   // account as well as the workspace they were read for, drawn only for both, and read again when
   // the account changes). Before this the pin was 5914a8f7...3063.
-  'app/(drawer)/team.tsx': '27bd7b1beeb4df04154ece79ae8b6c8ea7f4393b5b63fa3e8253188a95d8cb6f',
+  'app/(drawer)/team.tsx': '1111c87aab4ff743112e6d4b706af57837415808351ab437bd43f270bff90618',
   'app/(drawer)/zendesk.tsx': '53a784e1a2119769e0669f9da86b2c22a782f4455b20aa04a347950dbb6464be',
   // Re-pinned for B83 (Classic is meant to change: the AI chat holds Send during an upload and shows
   // the approved sentences; owner's yes 2026-12-05, OWNER-DECISIONS Group 2 row "AI chat | B83").

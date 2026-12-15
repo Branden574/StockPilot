@@ -138,4 +138,25 @@ describe('the Team screen', () => {
     expect(team).toContain('authenticatorSetUpView(');
     expect(team).toContain('footer={setUpView ?');
   });
+  it('Liquid Glass: the rows are one joined glass panel like the member list, with the member rows email style', () => {
+    const card = team.slice(team.indexOf('function AuthenticatorSetUpCard'), team.indexOf('function MemberCard'));
+    expect(card).toContain('GlassJoinedRow');
+    expect(card).toMatch(/<GlassJoinedRow[^>]*count=\{view\.rows\.length\}/);
+    expect(card).toContain('GLASS_BARE_CARD');
+    expect(card).toContain('glassRowSub(lg)');
+    // The sub-line colour the screen's own subtitle uses (GlassSubline: ink-2).
+    expect(card).toContain('c.ink2');
+  });
+
+  it('Classic keeps the bordered cards and the monospace email', () => {
+    const card = team.slice(team.indexOf('function AuthenticatorSetUpCard'), team.indexOf('function MemberCard'));
+    expect(card).toMatch(/lg\s*\?\s*\(/);
+    expect(card).toMatch(/<Mono\s+size=\{11\.5\}/);
+    expect(card).toMatch(/<Card key=\{row\.key\} padding=\{14\}/);
+  });
+
+  it('a pull to refresh reads the list again, after a failed read too', () => {
+    expect(hook).toMatch(/if \(pulling\) void reload\(\)/);
+    expect(hook).not.toMatch(/held[^;\n]*kind === 'failed'[^;\n]*return/);
+  });
 });

@@ -220,6 +220,9 @@ function AuthenticatorSetUpCard({
 }) {
   const { c } = useTheme();
   const lg = useGlass();
+  // Under Liquid Glass the words that sit on the gradient take the colour the
+  // screen's own subtitle takes (GlassSubline: ink-2).
+  const onGradient = lg ? c.ink2 : undefined;
   return (
     <View style={{ gap: 10 }}>
       <Body size={15} color={c.ink} style={{ fontFamily: FONT.display }} accessibilityRole="header">
@@ -227,42 +230,62 @@ function AuthenticatorSetUpCard({
       </Body>
       {view.kind === 'rows' ? (
         <>
-          <Body size={13} muted>
+          <Body size={13} muted color={onGradient}>
             {view.lead}
           </Body>
-          {view.rows.map((row) => {
-            const pill = ROLE_PILL[row.role] ?? {
-              label: row.role.toUpperCase(),
-              status: 'default' as const,
-            };
-            return (
-              <Card key={row.key} padding={14} style={lg ? GLASS_BARE_CARD : undefined}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Body size={15} color={c.ink} style={{ fontFamily: FONT.display }}>
-                      {row.name}
-                    </Body>
-                    {row.email && row.email !== row.name ? (
-                      <Mono size={11.5} tracking={0.04} color={c.ink3}>
-                        {row.email}
-                      </Mono>
-                    ) : null}
-                    <Body size={12.5} muted style={{ marginTop: 4 }}>
-                      {row.status}
-                    </Body>
+          {/* Liquid Glass: the rows are one joined glass panel, as the member list above is. */}
+          <View style={lg ? undefined : { gap: 10 }}>
+            {view.rows.map((row, i) => {
+              const pill = ROLE_PILL[row.role] ?? {
+                label: row.role.toUpperCase(),
+                status: 'default' as const,
+              };
+              const card = (
+                <Card key={row.key} padding={14} style={lg ? GLASS_BARE_CARD : undefined}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Body size={15} color={c.ink} style={{ fontFamily: FONT.display }}>
+                        {row.name}
+                      </Body>
+                      {row.email && row.email !== row.name ? (
+                        <Mono
+                          size={11.5}
+                          tracking={0.04}
+                          color={c.ink3}
+                          style={lg ? glassRowSub(lg) : undefined}
+                        >
+                          {row.email}
+                        </Mono>
+                      ) : null}
+                      <Body size={12.5} muted style={{ marginTop: 4 }}>
+                        {row.status}
+                      </Body>
+                    </View>
+                    {pill.status === 'default' ? (
+                      <Pill>{pill.label}</Pill>
+                    ) : (
+                      <Pill status={pill.status}>{pill.label}</Pill>
+                    )}
                   </View>
-                  {pill.status === 'default' ? (
-                    <Pill>{pill.label}</Pill>
-                  ) : (
-                    <Pill status={pill.status}>{pill.label}</Pill>
-                  )}
-                </View>
-              </Card>
-            );
-          })}
+                </Card>
+              );
+              return lg ? (
+                <GlassJoinedRow key={row.key} lg={lg} index={i} count={view.rows.length}>
+                  {card}
+                </GlassJoinedRow>
+              ) : (
+                card
+              );
+            })}
+          </View>
         </>
       ) : (
-        <Body size={13} muted accessibilityRole={view.kind === 'failed' ? 'alert' : undefined}>
+        <Body
+          size={13}
+          muted
+          color={onGradient}
+          accessibilityRole={view.kind === 'failed' ? 'alert' : undefined}
+        >
           {view.text}
         </Body>
       )}
