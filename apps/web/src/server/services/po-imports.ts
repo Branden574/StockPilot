@@ -13,7 +13,9 @@ import {
 } from './lib/fetch-by-ids';
 import { assertCanWorkInCharters, charterRuleApplies } from './lib/charter-scope';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
-import { fetchAllRows } from './lib/paginate';
+import { fetchAllRows, PAGE_SIZE } from './lib/paginate';
+import { listRows } from './lib/list-rows';
+import { postgrestErrorText } from './lib/postgrest-error';
 import { VendorItemMappingsService } from './vendor-item-mappings';
 import { matchByVendorNumber, type MappingRow } from './vendor-item-mappings-match';
 import {
@@ -584,20 +586,52 @@ export class PoImportsService {
       .maybeSingle();
     if (hErr) throw new ServiceError('internal_error', hErr.message);
     if (!header) throw new ServiceError('not_found', 'PO import not found');
-    const { data: lines, error: lErr } = await this.ctx.supabase
-      .from('po_import_lines')
-      .select('*')
-      .eq('po_import_id', id)
-      .order('line_number', { ascending: true });
-    if (lErr) throw new ServiceError('internal_error', lErr.message);
+    // EVERY line, page by page. The data API answers at most 1,000 rows to one
+    // read (max_rows, supabase/config.toml), so a single select cut an import
+    // of 1,001 lines or more without a word: the review page, the export and
+    // approve() all worked from the cut list, and approve wrote a purchase
+    // order of only the lines it had seen. Keyset on line_number (unique per
+    // import, so no line lands on two pages or none); a page that fails, or
+    // answers no list, fails the whole read, never a partial list.
+    const lines = await this.readAllLines(id);
     const row = header as unknown as PoImportRow;
     return {
       header: row,
-      lines: (lines ?? []) as unknown as PoImportLineRow[],
+      lines,
       // Always present so callers never branch on undefined — the COST is
       // gated inside resolveLineage, not here.
       lineage: await this.resolveLineage(row),
     };
+  }
+
+  /** Every line of one import in line_number order (see get()). */
+  private async readAllLines(importId: string): Promise<PoImportLineRow[]> {
+    const lines: PoImportLineRow[] = [];
+    let after = 0;
+    for (;;) {
+      let query = this.ctx.supabase
+        .from('po_import_lines')
+        .select('*')
+        .eq('po_import_id', importId);
+      if (lines.length > 0) query = query.gt('line_number', after);
+      const res = await query.order('line_number', { ascending: true }).limit(PAGE_SIZE);
+      if (res.error) throw new ServiceError('internal_error', postgrestErrorText(res.error, res));
+      let page: PoImportLineRow[];
+      try {
+        page = listRows<PoImportLineRow>('po_import_lines', res);
+      } catch (err) {
+        throw new ServiceError('internal_error', err instanceof Error ? err.message : String(err));
+      }
+      for (const l of page) lines.push(l);
+      if (page.length < PAGE_SIZE) return lines;
+      const last = page[page.length - 1]!.line_number;
+      // line_number is unique per import and each page starts after the last,
+      // so it must grow; a page that does not move would read forever.
+      if (typeof last !== 'number' || last <= after) {
+        throw new ServiceError('internal_error', 'po_import_lines paging did not advance');
+      }
+      after = last;
+    }
   }
 
   /** PostgREST .or() takes a raw filter string, so only a value proven to be a
