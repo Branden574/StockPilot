@@ -2832,6 +2832,42 @@ actually fire.
   and the lock footprint in
   `scripts/db-concurrency/0629_migration_lock_footprint.sh`.
 
+### INV-C43 — a factor becomes verified only with a permission the server wrote
+
+- **Invariant**: the status of a row of `auth.mfa_factors` changes to
+  `verified` only when a row of `public.factor_confirm_permissions` names that
+  factor and its account and has not ended (at most 5 minutes after it was
+  made). The permission is used once: the change deletes it in the same
+  statement that checks it. Without it the change is refused (`42501`, hint
+  `factor_confirm_permission`) and nothing about the factor changes. The rule
+  holds for every writer: the auth server, the table's owner, an
+  administrator, the service role. Enrolment, any other column, a change to
+  unverified and a removal are not held to it. The gate function is
+  `SECURITY DEFINER` with an empty search path, no role can execute it, and it
+  catches nothing. One enabled BEFORE UPDATE OF status trigger on
+  `auth.mfa_factors` calls it. The permission table has row level security on
+  with no policy, `anon`, `authenticated` and `PUBLIC` hold nothing on it, and
+  `service_role` holds SELECT, INSERT and DELETE only (SELECT because a
+  DELETE with a condition reads the columns of its condition).
+- **Why it matters**: a sign-in method is confirmed only after the app's own checks. The database holds that by requiring a row that only the app's server can write.
+- **Enforced by**: migration 0637 (the table, row level security, explicit
+  grants, post-check) and migration 0638 (the function and the trigger),
+  behind a preflight, a lock prelude and a post-check. A later change must not
+  add a policy or a grant to the permission table, must not add a way to
+  confirm a factor without a row, and must not change the trigger's name,
+  timing or condition. The prepared revert makes the trigger inert (its
+  condition replaced by `false`) and never drops it; a census of the two auth
+  tables' triggers in the release kit sees any such change.
+- **Tested at**:
+  [`0637_factor_confirm_permissions_table.test.sql`](../../supabase/tests/0637_factor_confirm_permissions_table.test.sql),
+  [`0638_factor_confirm_follows_permission.test.sql`](../../supabase/tests/0638_factor_confirm_follows_permission.test.sql)
+  (the gate for each condition, one use, what is not gated, posture, the
+  preflight, lock prelude and post-check replayed from the recorded
+  statements, the revert statement and its re-arm, mutation controls),
+  `security_invariants.test.sql` INV-65 and INV-65b (with planted controls)
+  and the lock footprint in
+  `scripts/db-concurrency/0638_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
