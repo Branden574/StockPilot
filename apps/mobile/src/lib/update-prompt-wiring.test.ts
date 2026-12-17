@@ -295,12 +295,82 @@ describe('the host hands the controller the real screen, and covers a restart', 
     );
     expect(tight(host)).toContain(
       tight(
-        '{RESTART_SHOWS_ICON ? ( <Image source={LAUNCH_ICON} resizeMode="contain" style={styles.icon} accessibilityIgnoresInvertColors /> ) : null}',
+        '<Image source={LAUNCH_ICON} resizeMode="contain" style={RESTART_SHOWS_ICON ? styles.icon : styles.mountReport} accessibilityIgnoresInvertColors onLoadStart={updatePrompt.onCoverMounted} />',
       ),
     );
     expect(tight(host)).toContain(tight("icon: { width: '100%', height: '100%' }"));
+    // Where the launch screen is plain, the Image is there only to report the
+    // cover's mount (B69): one point, drawn at no opacity.
+    expect(tight(host)).toContain(
+      tight("mountReport: { position: 'absolute', width: 1, height: 1, opacity: 0 }"),
+    );
     // The only Image the cover draws is that one.
     expect(host.match(/<Image\b/g)).toHaveLength(1);
+  });
+
+  it('the cover reports its mount from its Image’s onLoadStart, in both looks, never from onLayout (B69)', () => {
+    expect(host).toMatch(/<Image[^>]*onLoadStart=\{updatePrompt\.onCoverMounted\}/);
+    // The Image is not behind a condition: a plain-ground binary reports too.
+    expect(tight(host)).not.toContain(tight('RESTART_SHOWS_ICON ? ( <Image'));
+    expect(tight(host)).not.toContain(tight('RESTART_SHOWS_ICON && ( <Image'));
+    // onLayout is sent from the JavaScript side at commit, before the main
+    // thread has mounted anything: it cannot say the cover is on screen.
+    expect(host).not.toContain('onLayout');
+  });
+
+  it('a frame is one requestAnimationFrame', () => {
+    expect(squeeze(flatCode('src/lib/use-ota-updates.ts'))).toContain(
+      squeeze(
+        'nextFrame: () => new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()); }),',
+      ),
+    );
+  });
+});
+
+// B69's wait rests on how React Native mounts an Image and how expo-updates
+// restarts. An upgrade that changes either fails here, so the wait is looked
+// at again. What iOS does between two main-queue turns cannot be pinned in a
+// test; a simulator run measures it.
+describe('what the cover wait relies on in React Native and expo-updates (B69)', () => {
+  const lib = (file: string) =>
+    readFileSync(path.resolve(MOBILE_ROOT, 'node_modules', file), 'utf8');
+
+  it('an Image sends onLoadStart from the main thread while it is mounted, whenever it had no image before', () => {
+    const view = lib(
+      'react-native/React/Fabric/Mounting/ComponentViews/Image/RCTImageComponentView.mm',
+    );
+    const updateState = view.slice(
+      view.indexOf('- (void)updateState:'),
+      view.indexOf('- (void)_setStateAndResubscribeImageResponseObserver:'),
+    );
+    expect(updateState).toContain(
+      'bool havePreviousData = oldImageState && oldImageState->getData().getImageSource() != ImageSource{};',
+    );
+    expect(updateState).toMatch(/if \(!havePreviousData \|\|[\s\S]*?\.onLoadStart\(\);/);
+
+    const mounting = lib('react-native/React/Fabric/Mounting/RCTMountingManager.mm');
+    const insert = mounting.slice(
+      mounting.indexOf('case ShadowViewMutation::Insert:'),
+      mounting.indexOf('case ShadowViewMutation::Remove:'),
+    );
+    const emitter = insert.indexOf('updateEventEmitter:');
+    const state = insert.indexOf('updateState:');
+    expect(emitter).toBeGreaterThan(-1);
+    expect(state).toBeGreaterThan(emitter);
+  });
+
+  it('expo-updates takes the app down in one main-queue turn, queued after reloadAsync is called', () => {
+    const relaunch = lib('expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift');
+    const run = relaunch.slice(relaunch.indexOf('func run(procedureContext'));
+    const launch = run.indexOf('launcherWithDatabase.launchUpdate(');
+    const main = run.indexOf('DispatchQueue.main.async');
+    const reload = run.indexOf('RCTTriggerReloadCommandListeners(');
+    const screen = run.indexOf('reloadScreenManager?.show()');
+    expect(launch).toBeGreaterThan(-1);
+    expect(main).toBeGreaterThan(launch);
+    expect(reload).toBeGreaterThan(main);
+    // Its own restart screen comes only after the app's screen is gone.
+    expect(screen).toBeGreaterThan(reload);
   });
 });
 

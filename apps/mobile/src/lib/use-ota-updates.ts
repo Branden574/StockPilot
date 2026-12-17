@@ -162,6 +162,10 @@ export const updatePrompt = createUpdatePromptController({
   settle: async () => {
     await Promise.all([whenSyncSettled(), cycleCountSync.whenIdle(), whenWritesSettled()]);
   },
+  nextFrame: () =>
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    }),
   restart: restartIntoUpdate,
   setSlot: (open) => setTourVisible(UPDATE_PROMPT_LOCK_ID, open),
   announce: (text) => AccessibilityInfo.announceForAccessibility(text),

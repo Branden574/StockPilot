@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   codeOf,
   createUpdatePromptController,
+  COVER_DRAWN_MAX_MS,
+  COVER_FRAMES,
   EMPTY_MEMORY,
   FOCUS_RECHECK_MS,
   isWorkRoute,
@@ -102,10 +104,18 @@ interface Harness {
   order: string[];
 }
 
-type HarnessOver = Partial<UpdatePromptDeps> & { stored?: string | null };
+type HarnessOver = Partial<UpdatePromptDeps> & {
+  stored?: string | null;
+  /**
+   * 'auto' (the default): a stand-in for UpdatePromptHost reports the cover's
+   * mount right after the phase becomes 'restarting'. 'none': the test reports
+   * it itself, with onCoverMounted.
+   */
+  host?: 'auto' | 'none';
+};
 
 function harness(over: HarnessOver = {}): Harness {
-  const { stored: storedText = null, ...depOver } = over;
+  const { stored: storedText = null, host = 'auto', ...depOver } = over;
   const prompts: Prompt[] = [];
   const held = { value: false };
   const focused = { value: false };
@@ -170,6 +180,7 @@ function harness(over: HarnessOver = {}): Harness {
     showPrompt: spies.showPrompt,
     showRestartFailed: spies.showRestartFailed,
     pauseWork: spies.pauseWork,
+    nextFrame: () => Promise.resolve(),
     setSlot: spies.setSlot,
     announce: spies.announce,
     reportOnce: spies.reportOnce,
@@ -179,8 +190,18 @@ function harness(over: HarnessOver = {}): Harness {
     settle: spies.settle,
     checkForUpdate: spies.checkForUpdate,
   };
+  const c = createUpdatePromptController(deps);
+  if (host === 'auto') {
+    let reported = false;
+    c.subscribe(() => {
+      if (reported || c.getPhase() !== 'restarting') return;
+      reported = true;
+      // As the phone does it: after the tap's own turn, never inside it.
+      queueMicrotask(() => c.onCoverMounted());
+    });
+  }
   return {
-    c: createUpdatePromptController(deps),
+    c,
     deps,
     spies,
     prompts,
@@ -274,6 +295,8 @@ describe('the words', () => {
     expect(RESTART_SETTLE_MAX_MS).toBe(25_000);
     expect(RELOAD_SLOW_MS).toBe(15_000);
     expect(RESTART_WATCHDOG_MS).toBe(15_000);
+    expect(COVER_DRAWN_MAX_MS).toBe(2_000);
+    expect(COVER_FRAMES).toBe(2);
   });
 });
 
@@ -932,6 +955,126 @@ describe('Restart now', () => {
     h.prompts[0]!.onRestartNow();
     await flush();
     expect(h.spies.restart).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * B69: the phase change only schedules the cover. Restart now waits until the
+ * host reports that the cover is mounted, then two frames, before it lets work
+ * settle and restarts, so the app is never taken down under an uncovered page.
+ */
+describe('Restart now waits for the cover', () => {
+  const frames16 = () => new Promise<void>((resolve) => setTimeout(resolve, 16));
+
+  it('does not restart until the cover reports it is mounted, then two frames', async () => {
+    const h = await shown({ host: 'none', nextFrame: frames16 });
+    h.prompts[0]!.onRestartNow();
+    await advance(1_000);
+    expect(h.c.getPhase()).toBe('restarting');
+    expect(h.spies.restart).not.toHaveBeenCalled();
+    h.c.onCoverMounted();
+    await advance(31);
+    expect(h.spies.restart).not.toHaveBeenCalled();
+    await advance(1);
+    expect(h.spies.restart).toHaveBeenCalledTimes(1);
+    expect(h.spies.reportOnce).not.toHaveBeenCalled();
+  });
+
+  it('keeps the order: cover mounted, work settled, record saved, restart', async () => {
+    const h = await shown({ host: 'none', nextFrame: frames16 });
+    h.order.length = 0;
+    h.c.subscribe(() => h.order.push(`phase:${h.c.getPhase()}`));
+    h.prompts[0]!.onRestartNow();
+    await advance(500);
+    expect(h.order).toEqual(['phase:restarting', 'pause']);
+    h.order.push('cover');
+    h.c.onCoverMounted();
+    await advance(32);
+    expect(h.order).toEqual([
+      'phase:restarting',
+      'pause',
+      'cover',
+      'settle',
+      'save-restart',
+      'restart',
+    ]);
+    // The cover's phase is still the one on screen when the restart is called.
+    expect(h.c.getPhase()).toBe('restarting');
+  });
+
+  it('lets work settle only after the cover is on screen', async () => {
+    const h = await shown({ host: 'none', nextFrame: frames16 });
+    h.prompts[0]!.onRestartNow();
+    await advance(1_000);
+    expect(h.spies.pauseWork).toHaveBeenCalledTimes(1);
+    expect(h.spies.settle).not.toHaveBeenCalled();
+    h.c.onCoverMounted();
+    await advance(31);
+    expect(h.spies.settle).not.toHaveBeenCalled();
+    await advance(1);
+    expect(h.spies.settle).toHaveBeenCalledTimes(1);
+  });
+
+  it('restarts after COVER_DRAWN_MAX_MS when the cover never reports, and reports cover-late once', async () => {
+    const h = await shown({ host: 'none' });
+    h.order.length = 0;
+    h.prompts[0]!.onRestartNow();
+    await advance(COVER_DRAWN_MAX_MS - 1);
+    expect(h.spies.restart).not.toHaveBeenCalled();
+    expect(h.spies.settle).not.toHaveBeenCalled();
+    await advance(1);
+    expect(h.spies.restart).toHaveBeenCalledTimes(1);
+    expect(h.order).toEqual(['pause', 'settle', 'save-restart', 'restart']);
+    expect(h.spies.reportOnce.mock.calls).toEqual([['cover-late', null]]);
+    // The restart never comes in a test, so the watchdog's own report follows
+    // later; the cover's is not repeated.
+    await advance(RESTART_WATCHDOG_MS - 1);
+    expect(h.spies.reportOnce.mock.calls).toEqual([['cover-late', null]]);
+  });
+
+  it('stops waiting when the host unmounts mid-wait, without a report', async () => {
+    const h = await shown({ host: 'none' });
+    h.prompts[0]!.onRestartNow();
+    await advance(500);
+    expect(h.spies.restart).not.toHaveBeenCalled();
+    h.c.setScreen({ mounted: false });
+    await flush();
+    expect(h.spies.restart).toHaveBeenCalledTimes(1);
+    expect(h.spies.reportOnce).not.toHaveBeenCalled();
+  });
+
+  it('makes no cover-late report when the app left the foreground during the wait', async () => {
+    const h = await shown({ host: 'none' });
+    h.prompts[0]!.onRestartNow();
+    h.c.onAppState('background');
+    await advance(COVER_DRAWN_MAX_MS);
+    expect(h.spies.reportOnce).not.toHaveBeenCalled();
+    // Never in the background, as before.
+    expect(h.spies.restart).not.toHaveBeenCalled();
+    h.c.onAppState('active');
+    await flush();
+    expect(h.spies.restart).toHaveBeenCalledTimes(1);
+    expect(h.spies.reportOnce).not.toHaveBeenCalled();
+  });
+
+  it('ignores a mount report outside a restart', async () => {
+    const h = await shown({ host: 'none', nextFrame: frames16 });
+    h.c.onCoverMounted();
+    h.prompts[0]!.onRestartNow();
+    await advance(1_000);
+    expect(h.spies.restart).not.toHaveBeenCalled();
+    h.c.onCoverMounted();
+    h.c.onCoverMounted();
+    await advance(32);
+    expect(h.spies.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a frame wait that fails, and the restart goes on', async () => {
+    const h = await shown({ nextFrame: () => Promise.reject(new Error('no frame')) });
+    h.prompts[0]!.onRestartNow();
+    await flush();
+    expect(h.spies.restart).toHaveBeenCalledTimes(1);
+    expect(h.spies.reportOnce.mock.calls).toEqual([['cover-late', null]]);
   });
 });
 

@@ -37,7 +37,9 @@ function useKeyboardVisible(): boolean {
  *
  * While Restart now restarts the app it draws the installed binary's launch
  * screen over everything (restart-screen.ts: the icon on its ground, or the
- * plain ground alone), so the person never works on into a restart;
+ * plain ground alone), so the person never works on into a restart. Restart
+ * now waits until this cover reports that it is mounted before it lets work
+ * settle and restarts (B69);
  * expo-updates' reload screen then shows the same picture, and the new
  * version's own launch animation follows, once.
  */
@@ -76,14 +78,20 @@ export function UpdatePromptHost({ segments }: { segments: string[] }) {
       accessibilityViewIsModal
       accessibilityLabel={RESTARTING_LABEL}
     >
-      {RESTART_SHOWS_ICON ? (
-        <Image
-          source={LAUNCH_ICON}
-          resizeMode="contain"
-          style={styles.icon}
-          accessibilityIgnoresInvertColors
-        />
-      ) : null}
+      {/*
+        Always mounted, in both looks: its onLoadStart is sent by the main
+        thread as it mounts the cover, and Restart now waits for it, then two
+        frames, before it lets work settle and restarts (B69). Where the launch
+        screen is plain it is one point at no opacity, so nothing is drawn.
+        A layout callback would not do: it can arrive before the mount.
+      */}
+      <Image
+        source={LAUNCH_ICON}
+        resizeMode="contain"
+        style={RESTART_SHOWS_ICON ? styles.icon : styles.mountReport}
+        accessibilityIgnoresInvertColors
+        onLoadStart={updatePrompt.onCoverMounted}
+      />
     </View>
   );
 }
@@ -95,4 +103,5 @@ const styles = StyleSheet.create({
     elevation: 1000,
   },
   icon: { width: '100%', height: '100%' },
+  mountReport: { position: 'absolute', width: 1, height: 1, opacity: 0 },
 });

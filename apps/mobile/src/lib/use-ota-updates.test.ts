@@ -144,6 +144,7 @@ interface OtaModule {
   updatePrompt?: {
     setScreen(screen: Partial<typeof CLEAR_SCREEN>): void;
     getPhase(): string;
+    onCoverMounted?(): void;
     restartRecordAtStart(): Promise<{ from: string | null; at: number } | null>;
   };
 }
@@ -291,11 +292,16 @@ let current: Loaded | null = null;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-31T09:00:00Z'));
+  // Node has no animation frames: one every 16 ms, on the faked clock.
+  vi.stubGlobal('requestAnimationFrame', (cb: (time: number) => void) =>
+    setTimeout(() => cb(Date.now()), 16),
+  );
 });
 
 afterEach(() => {
   current?.host.unmount();
   current = null;
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.resetModules();
   for (const name of [
@@ -362,10 +368,52 @@ describe('no restart without a tap (B44)', () => {
     ]);
 
     buttons[1]!.onPress!();
+    // The cover reports its mount, as UpdatePromptHost's Image does (B69).
+    l.mod.updatePrompt!.onCoverMounted?.();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(l.updates.reloadAsync).toHaveBeenCalledTimes(1);
     expect(l.updates.reloadAsync.mock.calls[0]![0]).toEqual(
       expect.objectContaining({ reloadScreenOptions: expect.any(Object) }),
+    );
+  });
+
+  it('Restart now calls reloadAsync only after the cover reports it is mounted, two frames later (B69)', async () => {
+    const l = await mount({
+      context: nativeContext({ isUpdatePending: true, downloadedManifest: { id: 'U1' } }),
+    });
+    l.mod.updatePrompt!.setScreen(CLEAR_SCREEN);
+    await vi.advanceTimersByTimeAsync(600);
+    promptButtons(l)[1]!.onPress!();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(l.mod.updatePrompt!.getPhase()).toBe('restarting');
+    expect(l.updates.reloadAsync).not.toHaveBeenCalled();
+    l.mod.updatePrompt!.onCoverMounted!();
+    await vi.advanceTimersByTimeAsync(31);
+    expect(l.updates.reloadAsync).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(9);
+    expect(l.updates.reloadAsync).toHaveBeenCalledTimes(1);
+    expect(l.updates.reloadAsync.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({ reloadScreenOptions: expect.any(Object) }),
+    );
+    expect(l.sentry.captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('Restart now still restarts when the cover never reports, 2 s later, and says so once (B69)', async () => {
+    const l = await mount({
+      context: nativeContext({ isUpdatePending: true, downloadedManifest: { id: 'U1' } }),
+    });
+    l.mod.updatePrompt!.setScreen(CLEAR_SCREEN);
+    await vi.advanceTimersByTimeAsync(600);
+    promptButtons(l)[1]!.onPress!();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(l.updates.reloadAsync).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(l.updates.reloadAsync).toHaveBeenCalledTimes(1);
+    expect(l.sentry.captureMessage).toHaveBeenCalledTimes(1);
+    expect(l.sentry.captureMessage.mock.calls[0]![1]).toEqual(
+      expect.objectContaining({
+        tags: expect.objectContaining({ feature: 'ota-update-prompt', stage: 'cover-late' }),
+      }),
     );
   });
 
@@ -377,6 +425,7 @@ describe('no restart without a tap (B44)', () => {
     first.mod.updatePrompt!.setScreen(CLEAR_SCREEN);
     await vi.advanceTimersByTimeAsync(600);
     promptButtons(first)[1]!.onPress!();
+    first.mod.updatePrompt!.onCoverMounted?.();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(first.updates.reloadAsync).toHaveBeenCalledTimes(1);
     const saved = first.storage.get(MEMORY_KEY)!;
