@@ -5,8 +5,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 
-import { offeredTool, toolDeclarations } from './tools';
+import { type AiWriteToolResult, offeredTool, toolDeclarations } from './tools';
 import {
+  createChangeClaimGate,
   executeToolCall,
   MAX_HISTORY_TURNS,
   MAX_TOOL_CALLS_PER_ROUND,
@@ -17,6 +18,7 @@ import {
   scrubDataTags,
   SYSTEM_PROMPT,
   toolFailureForModel,
+  writeReasonForReply,
   type ChatStreamEvent,
   type ChatTurn,
   type ToolCallRecord,
@@ -105,7 +107,10 @@ export async function* streamChatClaude(
   ]);
 
   const toolCallsUsed: ToolCallRecord[] = [];
-  let assembledReply = '';
+  // Same gate as the Gemini loop: every piece of text and every settled tool
+  // call goes through it, so a reply never says a change was made in a turn
+  // where no write tool wrote (change-claim-guard.ts).
+  const gate = createChangeClaimGate();
   // ONE registry for the whole turn — same rails as the Gemini loop.
   const origins = newTurnOriginRegistry();
 
@@ -137,7 +142,8 @@ export async function* streamChatClaude(
           const clean = scrubDataTags(ev.delta.text);
           if (clean.length > 0) {
             roundText += clean;
-            yield { type: 'text', delta: clean };
+            const show = gate.text(clean);
+            if (show.length > 0) yield { type: 'text', delta: show };
           }
         } else if (ev.delta.type === 'input_json_delta') {
           const acc = toolAccumByIndex.get(ev.index);
@@ -147,8 +153,6 @@ export async function* streamChatClaude(
         if (ev.delta.stop_reason) stopReason = ev.delta.stop_reason;
       }
     }
-
-    assembledReply += roundText;
 
     // Parse the tool calls this round emitted, in index order.
     const roundToolCalls = [...toolAccumByIndex.entries()]
@@ -166,7 +170,7 @@ export async function* streamChatClaude(
     if (stopReason !== 'tool_use' || roundToolCalls.length === 0) {
       // Final hop. Same empty-reply recovery as the Gemini loop: if tools ran
       // but the model produced no text, do ONE forced-text retry (tools off).
-      if (!assembledReply) {
+      if (!gate.hasText) {
         if (toolCallsUsed.length > 0) {
           try {
             const forced = client.messages.stream(
@@ -182,24 +186,25 @@ export async function* streamChatClaude(
               if (signal?.aborted) throw new Error('aborted');
               if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
                 const clean = scrubDataTags(ev.delta.text);
-                if (clean.length > 0) {
-                  assembledReply += clean;
-                  yield { type: 'text', delta: clean };
-                }
+                const show = gate.text(clean);
+                if (show.length > 0) yield { type: 'text', delta: show };
               }
             }
           } catch (err) {
             void reportError(err, { tag: 'ai.empty-fallback-retry.claude' });
           }
         }
-        if (!assembledReply) {
+        if (!gate.hasText) {
           const empty =
             "I ran the lookups but couldn't form a clean answer. Try asking again with a bit more detail.";
-          assembledReply = empty;
-          yield { type: 'text', delta: empty };
+          gate.text(empty);
         }
       }
-      return { reply: assembledReply, toolCallsUsed };
+      // The end of the turn: the text still held is shown, or replaced when
+      // it says a change was made and no write tool wrote.
+      const last = gate.finish();
+      if (last.length > 0) yield { type: 'text', delta: last };
+      return { reply: gate.shown, toolCallsUsed };
     }
 
     const acceptedCalls = roundToolCalls.slice(0, MAX_TOOL_CALLS_PER_ROUND);
@@ -218,8 +223,11 @@ export async function* streamChatClaude(
     // Before any call starts: which round this is (adjustStock's go-ahead is
     // accepted in round 0 only, untrusted.ts userGoAheadAllowedThisRound).
     markToolRound(origins, hop);
+    // For each accepted call that reached a write tool: what was written, and
+    // the sentence it gave when it was not (for the gate).
+    const writes: Array<{ result: AiWriteToolResult; reason?: string } | undefined> = [];
     const settled = await Promise.all(
-      acceptedCalls.map(async (call): Promise<Anthropic.ToolResultBlockParam> => {
+      acceptedCalls.map(async (call, i): Promise<Anthropic.ToolResultBlockParam> => {
         if (signal?.aborted) {
           return { type: 'tool_result', tool_use_id: call.id, content: 'aborted', is_error: true };
         }
@@ -236,16 +244,21 @@ export async function* streamChatClaude(
           // Shared boundary with the Gemini loop: arg de-fencing, write
           // refusal on untrusted-quoted args, result fencing, write audit.
           const out = await runWithUntrustedOrigins(origins, () =>
-            executeToolCall(tool, call.name, call.args ?? {}, ctx),
+            executeToolCall(tool, call.name, call.args ?? {}, ctx, (result) => {
+              writes[i] = { result };
+            }),
           );
           return { type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(out ?? null) };
         } catch (err) {
           // One report, and one sentence of the app's own for the model
           // (shared with the Gemini loop).
+          const sentence = toolFailureForModel(err, ctx, call.name, 'ai.tool.claude');
+          const write = writes[i];
+          if (write) write.reason = writeReasonForReply(sentence);
           return {
             type: 'tool_result',
             tool_use_id: call.id,
-            content: toolFailureForModel(err, ctx, call.name, 'ai.tool.claude'),
+            content: sentence,
             is_error: true,
           };
         }
@@ -258,6 +271,9 @@ export async function* streamChatClaude(
       const ok = settled[i]!.is_error !== true;
       toolCallsUsed.push({ name: call.name, args: call.args, ok });
       yield { type: 'tool', name: call.name, ok };
+      // A write that wrote releases any text the gate was holding.
+      const released = gate.toolSettled({ ok, write: writes[i] });
+      if (released.length > 0) yield { type: 'text', delta: released };
     }
 
     // Dropped calls STILL need a tool_result (Anthropic requires one per
@@ -271,15 +287,21 @@ export async function* streamChatClaude(
     for (const dc of droppedCalls) {
       toolCallsUsed.push({ name: dc.name, args: dc.args, ok: false });
       yield { type: 'tool', name: dc.name, ok: false };
+      gate.toolSettled({
+        ok: false,
+        write: offeredTool(dc.name, ctx)?.write ? { result: 'failed' } : undefined,
+      });
     }
 
     messages.push({ role: 'user', content: [...settled, ...droppedResults] });
   }
 
-  if (!assembledReply) {
-    assembledReply =
-      "I tried a few different lookups but couldn't pin down a clean answer. Try asking again with more specifics (e.g. an item name, SKU, or warehouse).";
-    yield { type: 'text', delta: assembledReply };
+  if (!gate.hasText) {
+    gate.text(
+      "I tried a few different lookups but couldn't pin down a clean answer. Try asking again with more specifics (e.g. an item name, SKU, or warehouse).",
+    );
   }
-  return { reply: assembledReply, toolCallsUsed };
+  const last = gate.finish();
+  if (last.length > 0) yield { type: 'text', delta: last };
+  return { reply: gate.shown, toolCallsUsed };
 }
