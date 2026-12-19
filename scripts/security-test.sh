@@ -2783,6 +2783,10 @@ WEB_TESTS=(
   'src/app/(dashboard)/layout.authenticator-set-up.test.tsx'
   src/components/dashboard/access-unchecked-banner.test.tsx
   src/app/api/v1/mobile/snapshot/route.step-up.test.ts
+  # A later page of the phone's items (?itemsAfter) gets every refusal page one gets,
+  # the caller's warehouse scope and the since filter, and its own bucket keyed on
+  # the verified user.
+  src/app/api/v1/mobile/snapshot/route.items-paging.test.ts
   src/app/api/client-error/route.test.ts
   # A session that still owes its authenticator code gets no organization
   # context (docket S43c): requireOrgContext() sends it to /signin/mfa, so

@@ -381,6 +381,8 @@ const ONE_LEVEL_DEEP: Record<string, string[]> = {
   'lib/supabase/admin.ts': [
     '@supabase/supabase-js',
     '@/lib/env',
+    // Re-pinned by chore/signing-and-refresh-failures-say-their-cause
+    '@/lib/fetch-failure-cause',
     '@/lib/supabase/url-length-guard.server',
     '@stockpilot/core',
   ],

@@ -146,9 +146,10 @@ re-measuring will hit the same three walls.
 | Post-deploy cold loader wave paid by the first human | ~1.5-2.5s                                                       | `.github/workflows/prewarm-on-deploy.yml`                       |
 | Per-org prewarm cost                                 | ~150-400ms warm, ~1-3s fully cold                               | `apps/web/src/app/api/cron/prewarm-orders-catalog/org-sweep.ts` |
 
-Note the disclosed cap in that last file: `ORG_SWEEP_CAP = 50`, sized against the
-route's `maxDuration = 60` because 50 orgs × ~1s ≈ 50s worst case. This repo's rule
-is that caps are disclosed rather than silent, and this is the worked example.
+Note the time budget in that last file: the sweep has no count cap; the route stops
+starting organizations at a 50s soft deadline (`maxDuration = 60`), recently active
+organizations first, and reports how many it left for the next run. This repo's rule
+is that limits are disclosed rather than silent, and this is the worked example.
 
 ## 2. The warm-cache machinery
 
@@ -264,7 +265,7 @@ curl -fsS -H "Authorization: Bearer $BACKFILL_ADMIN_SECRET" \
 ```
 
 The JSON response reports `totalMs`, `prewarmed`, `inventoryPrewarmed` and
-`orgSweep.{cap, activeOrgTotal, swept, truncatedByCap, skippedForBudget}`. Add
+`orgSweep.{activeOrgTotal, recentlyActiveTotal, activityReadCapped, swept, leftForNextRun, skippedForBudget}`. Add
 `?scope=hot` for the hot tier only. This is the only timing instrument in the
 system that requires no setup.
 
@@ -303,7 +304,7 @@ Named explicitly, because these are the trades most likely to come up.
 | Path-shape validation before signing       | Microseconds per call                    | Not a performance factor. Never a candidate for removal.                                                                                                               |
 | Magic-byte upload verification             | Reads the first bytes of the upload      | Not a performance factor at this volume.                                                                                                                               |
 | MFA AAL check in `assertPermission`        | Reads session state                      | Cache the session read, never the authorization decision.                                                                                                              |
-| Prewarm crons                              | Real Supabase query volume on a schedule | Tune the cap (`ORG_SWEEP_CAP`) with the budget math written down, as that file already does.                                                                           |
+| Prewarm crons                              | Real Supabase query volume on a schedule | Tune the time budget (`SWEEP_DEADLINE_MS`) with the budget math written down, as that file already does.                                                                     |
 
 **The rule**: a control is optimized by making the same decision faster, never by
 making a weaker decision. If a proposed change alters what the check would answer,

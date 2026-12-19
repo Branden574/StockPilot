@@ -271,6 +271,60 @@ statements per request and the 15 costliest statements (pg_stat_statements
 before and after, by database role, top-level statements only), connection
 counts before, after and the sampled peak, and the correctness result.
 
+## The cadence workload (`k6/scenarios/11-cadence-workload.js`, `12-burst-workload.js`)
+
+**Read this first: November's "actors" are not "people doing one action every 30
+seconds".** An actor in scenario 10 thinks 3-8 s (web) or 1-3 s (phone) between
+actions, so one actor makes about 0.26 requests a second, roughly one action
+every 4 s. "100 actors" is therefore about 25 actions a second, which is the
+load of far more than 100 people who each act every 30 s (500 of those make
+about 17 actions a second). Scenarios 11 and 12 model the second thing: `A`
+accounts, each doing exactly one action every `cadence` seconds, so the offered
+rate is `A x 60 / cadence` actions a minute. The numbers of the two modes must
+not be compared.
+
+How it works:
+
+- One constant-arrival-rate scenario. The account of each iteration comes from a
+  seeded shuffled round robin (`lib/cadence.js`): in every round of `A` iterations
+  each account acts once, in a seeded random order, so the report can show how
+  many actions each account made (a per-account histogram).
+- Stock writes are a share of the **actions** (default 10%, `LOADTEST_STOCK_WRITE_SHARE`):
+  adjust (`adjust_one`), receive (`receive_line`) and pick completion (`pick_line`, which
+  records the line and then completes the order, where the stock moves). Orders placed and
+  cycle counts are counted apart. Writes spread over the warehouses (`LOADTEST_HOT_WAREHOUSE_SHARE`
+  skews them to one hot warehouse; `LOADTEST_HOT_ITEM_SHARE` sends a share to one hot item).
+- Seven personas: the six of November plus a viewer limited to one warehouse. The default
+  head-count for 500 accounts is 5 owners, 25 admins, 60 managers, 120 staff, 160 one-warehouse
+  staff, 80 viewers and 50 one-warehouse viewers over 4 warehouses (`--headcount` overrides).
+- New actions: `pick_line`, `cycle_count_line` (records a count line; managers and above also post
+  the count). Two background scenarios, not actions: `mobile_sync` (a first full snapshot, then
+  "since" pulls) and `version_poll`.
+- Scenario 12 is the burst: the same workload at a 10 s cadence with a 40% stock-write share and
+  one hot warehouse. Run it as the step named `burst`, after the steady step and followed by a
+  recovery step at the steady cadence to compare.
+- Every stock-writing action has an exact check in `tools/check-correctness.mjs` per warehouse
+  (adjust net, receipts by key, pick draw by order, count variance by count), and the stock
+  on record of every item must equal the sum of its movements.
+
+Run it with `--steps` instead of `--ladder`, and seed the cadence layout with `--accounts`:
+
+```
+node load-tests/k6/run-scale.mjs --accounts 50 --items 1000 --warehouses 4 \
+  --steps "steady=30s:5m,fast=10s:2m" --warmup 30s
+```
+
+Seeder options for this layout: `--accounts N`, `--headcount 5,25,60,120,160,80,50`, `--pick-orders-per-account S`,
+`--count-slots S` (both set by the runner from the steps), `--movements-per-item N` (history rows per
+item, default 1) and `--photos N` (item image metadata rows only, no files). `tools/explain.mjs --manifest`
+runs EXPLAIN (ANALYZE) of the screens' reads as one account of each persona (rolled back; nothing is
+written). November's defaults, scenarios and seeder output are unchanged when none of these options is set.
+
+What a laptop run can and cannot say: it measures this machine's database, app server and k6 sharing
+one set of cores and memory. It judges the brief's goals (reads p95 under 500 ms, stock commands p95
+under 1 s, screens under 2 s, failures under 0.1%) for this machine only. The server actions the web
+screens call are not driven by k6 and stay unmeasured.
+
 ---
 
 ## Single-purpose scenarios
