@@ -36,6 +36,7 @@ import {
   parseStoredOrderDraft,
   serializeCatalog,
   serializeOrderDraft,
+  serializePhotos,
 } from './store';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -1574,5 +1575,104 @@ describe('a cart for someone else waits for the answer being read before Submit 
     expect(snap().checkingAnswer).toBe(false);
     await session.submit(false);
     expect(api.place).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the photo map is read again on a visit when this phone has not read it in the last minute', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const photoAnswer = (photos: Record<string, string>) => ({
+    organizationId: ORG,
+    warehouseId: WH,
+    photos,
+    signedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + 30 * 864e5).toISOString(),
+  });
+
+  it('opening reads it once, and the focus that follows reads nothing more', async () => {
+    await session.open(scope);
+    expect(api.photos).toHaveBeenCalledTimes(1);
+    await session.focus();
+    await tick();
+    expect(api.photos).toHaveBeenCalledTimes(1);
+  });
+
+  it('a copy on the device (read at an unknown time) is read once when the warehouse opens', async () => {
+    store.data.set(orderPhotosKey({ userId: USER, orgId: ORG, warehouseId: WH }), serializePhotos(photoAnswer({ [A]: 'https://example.test/old' })));
+    await session.open(scope);
+    expect(api.photos).toHaveBeenCalledTimes(1);
+  });
+
+  it('a focus inside the minute reads nothing; at the minute, one read; then nothing again inside the next minute', async () => {
+    await session.open(scope);
+    now += 59_000;
+    await session.focus();
+    await tick();
+    expect(api.photos).toHaveBeenCalledTimes(1);
+    now += 1_000;
+    await session.focus();
+    await tick();
+    expect(api.photos).toHaveBeenCalledTimes(2);
+    now += 30_000;
+    await session.focus();
+    await tick();
+    expect(api.photos).toHaveBeenCalledTimes(2);
+  });
+
+  it('a photo that changed shows on the next visit, with no pull', async () => {
+    api.photos.mockResolvedValueOnce(photoAnswer({ [A]: 'https://example.test/one' }));
+    await session.open(scope);
+    expect(snap().photos[A]).toBe('https://example.test/one');
+    now += 120_000;
+    api.photos.mockResolvedValueOnce(photoAnswer({ [A]: 'https://example.test/two' }));
+    await session.focus();
+    await vi.waitFor(() => expect(snap().photos[A]).toBe('https://example.test/two'));
+  });
+
+  it('a focus while that read is out joins it: never two reads at once', async () => {
+    await session.open(scope);
+    now += 120_000;
+    let land!: (a: ReturnType<typeof photoAnswer>) => void;
+    api.photos.mockImplementationOnce(() => new Promise((r) => (land = r)));
+    await session.focus();
+    await vi.waitFor(() => expect(api.photos).toHaveBeenCalledTimes(2));
+    await session.focus();
+    session.photoFailed();
+    await tick();
+    expect(api.photos).toHaveBeenCalledTimes(2);
+    land(photoAnswer({}));
+    await tick();
+  });
+
+  it('the pictures it already has stay while the read runs, and when the read fails', async () => {
+    api.photos.mockResolvedValueOnce(photoAnswer({ [A]: 'https://example.test/one' }));
+    await session.open(scope);
+    const before = snap().photos;
+    now += 120_000;
+    let land!: (a: ReturnType<typeof photoAnswer>) => void;
+    api.photos.mockImplementationOnce(() => new Promise((r) => (land = r)));
+    await session.focus();
+    await vi.waitFor(() => expect(api.photos).toHaveBeenCalledTimes(2));
+    expect(snap().photos).toBe(before);
+    land(photoAnswer({ [A]: 'https://example.test/one' }));
+    await tick();
+    // Nothing changed: the very same object, so nothing is drawn again.
+    expect(snap().photos).toBe(before);
+    now += 120_000;
+    api.photos.mockRejectedValueOnce(new Error('offline'));
+    await session.focus();
+    await tick();
+    expect(snap().photos[A]).toBe('https://example.test/one');
+    // The failed read left the clock where it was: the next visit tries again.
+    api.photos.mockResolvedValueOnce(photoAnswer({ [A]: 'https://example.test/three' }));
+    await session.focus();
+    await vi.waitFor(() => expect(snap().photos[A]).toBe('https://example.test/three'));
+  });
+
+  it('another warehouse has its own clock', async () => {
+    await session.open(scope);
+    await session.selectWarehouse(WH2);
+    expect(api.photos).toHaveBeenCalledTimes(2);
+    await session.selectWarehouse(WH);
+    expect(api.photos).toHaveBeenCalledTimes(3);
   });
 });
