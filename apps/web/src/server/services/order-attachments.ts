@@ -20,6 +20,7 @@ import {
   withContext,
   type ServiceContext,
 } from './context';
+import { withPhotoAddressReadSlot } from './lib/photo-address-read-gate';
 import { withStorageSignSlot } from './lib/storage-sign-limiter';
 import { verifyStoredDocumentOrDelete } from './upload-verification';
 
@@ -40,7 +41,25 @@ const BUCKET = 'order-attachments';
 const SIGNED_URL_TTL_SEC = 30 * 24 * 60 * 60;
 const SIGNED_URL_CACHE_SEC = 25 * 24 * 60 * 60;
 
+/**
+ * Key of the full-size signer's entries.
+ *
+ * Stated key: unstable_cache keys an entry on the callback's COMPILED text plus
+ * the key parts, and the bundler renames module-level names per chunk, so any
+ * edit to this file (or to a module it imports that lands in the same chunk)
+ * could silently move every stored entry. The callback states its own text:
+ * its toString answers the constant, so the key is that constant in every chunk
+ * and every build. It moves ONLY when the constant is bumped: change it only to
+ * mean "drop every stored entry". The source pin in the test file asks the
+ * question in the same commit as any edit to the callback.
+ */
+export const ORDER_ATTACHMENT_FULL_SIGNED_KEY = 'order-attachment-full-signed-v2';
+
+/** Key of the thumbnail signer's entries; same rule as the full-size one. */
+export const ORDER_ATTACHMENT_THUMB_SIGNED_KEY = 'order-attachment-thumb-signed-v3';
+
 const signAttachmentFull = unstable_cache(
+  Object.defineProperty(
   async (storagePath: string): Promise<string> => {
     const admin = createAdminClient();
     // Waits for a storage signing slot (storage-sign-limiter.ts).
@@ -52,7 +71,10 @@ const signAttachmentFull = unstable_cache(
     }
     return data.signedUrl;
   },
-  ['order-attachment-signed-url-v1'],
+  'toString',
+  { value: () => ORDER_ATTACHMENT_FULL_SIGNED_KEY },
+  ),
+  [ORDER_ATTACHMENT_FULL_SIGNED_KEY],
   { revalidate: SIGNED_URL_CACHE_SEC, tags: ['order-attachment-signed-url'] },
 );
 
@@ -63,6 +85,7 @@ const signAttachmentFull = unstable_cache(
  *  default.) Cached separately — transform params are part of the URL
  *  signature. */
 const signAttachmentThumb = unstable_cache(
+  Object.defineProperty(
   async (storagePath: string, width: number): Promise<string> => {
     const admin = createAdminClient();
     const { data, error } = await withStorageSignSlot(() =>
@@ -75,14 +98,19 @@ const signAttachmentThumb = unstable_cache(
     }
     return data.signedUrl;
   },
-  // v2: v1 briefly cached width-only (implicit-crop) variants.
-  ['order-attachment-signed-url-thumb-v2'],
+  'toString',
+  { value: () => ORDER_ATTACHMENT_THUMB_SIGNED_KEY },
+  ),
+  // v3: the stated key. (v2 was the old explicit key part; v1 briefly cached
+  // width-only implicit-crop variants.)
+  [ORDER_ATTACHMENT_THUMB_SIGNED_KEY],
   { revalidate: SIGNED_URL_CACHE_SEC, tags: ['order-attachment-signed-url'] },
 );
 
 async function cachedFullUrl(storagePath: string): Promise<string | null> {
   try {
-    return await signAttachmentFull(storagePath);
+    // Reads of this kind run at most 64 at a time in one server process, shared with photo addresses (lib/photo-address-read-gate.ts).
+    return await withPhotoAddressReadSlot(() => signAttachmentFull(storagePath));
   } catch (err) {
     console.warn(
       `[order-attachments] sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
@@ -93,7 +121,8 @@ async function cachedFullUrl(storagePath: string): Promise<string | null> {
 
 async function cachedThumbUrl(storagePath: string, width: number): Promise<string | null> {
   try {
-    return await signAttachmentThumb(storagePath, width);
+    // Reads of this kind run at most 64 at a time in one server process, shared with photo addresses (lib/photo-address-read-gate.ts).
+    return await withPhotoAddressReadSlot(() => signAttachmentThumb(storagePath, width));
   } catch (err) {
     console.warn(
       `[order-attachments] thumb sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,

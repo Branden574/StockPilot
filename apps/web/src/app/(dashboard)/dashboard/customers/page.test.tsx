@@ -210,3 +210,55 @@ describe('Accounts page detail reads', () => {
     expect(props.catalogByCustomer[CUSTOMERS[0]!]).toEqual([]);
   });
 });
+
+describe('Accounts page says when its lists are cut', () => {
+  it('500 customers and 200 price lists: neither flag is set', async () => {
+    h.client = stub().client;
+    const props = panelProps(await CustomersPage()) as unknown as {
+      customersCut: boolean;
+      priceListsCut: boolean;
+    };
+    expect(props.customersCut).toBe(false);
+    expect(props.priceListsCut).toBe(false);
+  });
+
+  it('501 customers and 201 price lists: both flags are set and the rows stay the first 500 and 200', async () => {
+    const s = stub();
+    const base = s.client.from;
+    s.client.from = (table: string) => {
+      if (table === 'customers') {
+        return makeSupabaseStub({
+          'customers.select': {
+            data: [...CUSTOMERS, uuid(900, 'c')].map((id) => ({
+              id,
+              name: id,
+              status: 'active',
+              created_at: '2026-09-01',
+            })),
+            error: null,
+          },
+        }).client.from(table);
+      }
+      if (table === 'price_lists') {
+        return makeSupabaseStub({
+          'price_lists.select': {
+            data: [...LISTS, uuid(900, 'b')].map((id) => ({ id, name: id })),
+            error: null,
+          },
+        }).client.from(table);
+      }
+      return base(table);
+    };
+    h.client = s.client;
+    const props = panelProps(await CustomersPage()) as unknown as {
+      customersCut: boolean;
+      priceListsCut: boolean;
+      customers: Array<{ id: string }>;
+      priceLists: Array<{ id: string }>;
+    };
+    expect(props.customersCut).toBe(true);
+    expect(props.priceListsCut).toBe(true);
+    expect(props.customers).toHaveLength(500);
+    expect(props.priceLists).toHaveLength(200);
+  });
+});

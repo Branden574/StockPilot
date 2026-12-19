@@ -308,3 +308,25 @@ describe('PoImportDetail approve guards (explicit warehouse + required location)
     expect(screen.queryByText(/approve this import\?/i)).not.toBeInTheDocument();
   });
 });
+
+describe('PoImportDetail: a scan that kept only part of the document', () => {
+  const scan = (parsed: unknown, source: PoImportRow['source_type'] = 'scan') =>
+    ({ ...HEADER, source_type: source, parsed_json: parsed }) as PoImportRow;
+
+  it('says plainly that only the first 500 lines were kept and the rest must be added another way', () => {
+    renderDetail({ header: scan({ droppedLineCount: 203 }) });
+    const notice = screen.getByText(/only the first 500 lines of this scan were kept/i);
+    expect(notice.textContent).toMatch(/203 more lines were/);
+    expect(notice.textContent).toMatch(/another way/);
+  });
+
+  it('says nothing when the scan kept every line', () => {
+    renderDetail({ header: scan({ poNumber: 'PO-1' }) });
+    expect(screen.queryByText(/first 500 lines/i)).toBeNull();
+  });
+
+  it('says nothing on an import that is not a scan', () => {
+    renderDetail({ header: scan({ droppedLineCount: 5 }, 'csv') });
+    expect(screen.queryByText(/first 500 lines/i)).toBeNull();
+  });
+});

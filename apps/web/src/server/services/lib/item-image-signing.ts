@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { storageFailureCause } from '@/lib/fetch-failure-cause';
 import { reportError } from '@/lib/error-reporter';
 import { isValidStoragePath, itemImageAnyPathShape } from '@/lib/storage-path';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -7,6 +8,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { ServiceContext } from '../context';
 
 import { fetchAllRowsByIds } from './fetch-by-ids';
+import { tallyAdd } from './sign-tally';
 import { SIGN_PATHS_PER_CALL, withStorageSignSlot } from './storage-sign-limiter';
 
 /**
@@ -94,6 +96,18 @@ export function isSignableItemImagePath(storagePath: string): boolean {
   return isValidStoragePath(storagePath, itemImageAnyPathShape());
 }
 
+/** One line for a failed batch call: how many paths it asked for, how many
+ *  came back, and the cause names. Never a path, an address or a message. */
+function logBatchSignFailure(asked: number, answered: number, error: unknown): void {
+  try {
+    console.warn(
+      `[item-image] batch sign failed: asked=${asked} answered=${answered} ${storageFailureCause(error)}`,
+    );
+  } catch {
+    // a log line must never change the answer
+  }
+}
+
 /** createSignedUrls covering `paths`, in calls of at most
  *  SIGN_PATHS_PER_CALL (storage-api answers 400 for the whole call past 1000
  *  paths, L17), run together inside one sign slot. Never throws — per-path
@@ -115,8 +129,24 @@ export async function batchSignPaths(paths: string[]): Promise<Map<string, strin
     const bucket = admin.storage.from('item-images');
     const answers = await withStorageSignSlot(() =>
       Promise.all(
-        chunks.map((chunk) => bucket.createSignedUrls(chunk, SIGNED_URL_TTL_SEC).catch(() => null)),
+        chunks.map((chunk) => {
+          tallyAdd('batchCalls');
+          tallyAdd('batchAsked', chunk.length);
+          return bucket.createSignedUrls(chunk, SIGNED_URL_TTL_SEC).then(
+            (answer) => {
+              if (!answer || answer.error || !answer.data) {
+                logBatchSignFailure(chunk.length, 0, answer?.error);
+              }
+              return answer;
+            },
+            (err: unknown) => {
+              logBatchSignFailure(chunk.length, 0, err);
+              return null;
+            },
+          );
+        }),
       ),
+      { batch: true },
     );
     for (const answer of answers) {
       // A failed call leaves its own paths to the single signer.
@@ -124,11 +154,13 @@ export async function batchSignPaths(paths: string[]): Promise<Map<string, strin
       for (const entry of answer.data) {
         if (entry.signedUrl && !entry.error && entry.path) {
           out.set(entry.path, entry.signedUrl);
+          tallyAdd('batchAnswered');
         }
       }
     }
-  } catch {
+  } catch (err) {
     // fall through — misses single-sign individually
+    logBatchSignFailure(safePaths.length, 0, err);
   }
   return out;
 }

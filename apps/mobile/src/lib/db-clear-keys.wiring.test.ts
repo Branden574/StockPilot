@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BUNDLE_REFILL_META_KEY } from './bundle-refill';
 import { CACHE_USER_META_KEY, PHOTOS_PENDING_META_KEY } from './cache-owner';
 import { ENABLED_MODULES_META_KEY } from './enabled-modules';
+import { FULL_PULL_OWED_META_KEY, PULL_PROGRESS_META_KEY } from './snapshot-paging';
 import { EFFECTIVE_PERMISSIONS_META_KEY } from './use-effective-permissions';
 import { WAREHOUSE_SCOPE_META_KEY } from './warehouse-scope';
 
@@ -60,6 +61,7 @@ vi.mock('./api', () => ({ api: vi.fn() }));
  * (db.ts markCacheUnconfirmed), but not the record, which it then sets: the
  * same list, pinned against sync.ts's writers the same way, in (4).
  */
+// Re-pinned by phone/sitting-1215-c: the paged pull adds pull_progress and full_pull_owed to the keys a wipe clears.
 
 const read = (rel: string) => readFileSync(path.resolve(__dirname, rel), 'utf8');
 
@@ -99,6 +101,8 @@ const KEY_BY_CONSTANT: Record<string, string> = {
   CACHE_USER_META_KEY,
   ENABLED_MODULES_META_KEY,
   EFFECTIVE_PERMISSIONS_META_KEY,
+  FULL_PULL_OWED_META_KEY,
+  PULL_PROGRESS_META_KEY,
   WAREHOUSE_SCOPE_META_KEY,
 };
 
@@ -125,20 +129,30 @@ describe('clearOrgScopedTables clears every org-scoped meta key sync.ts persists
   const persisted = persistedMetaKeys(syncSrc);
 
   // S75 added bundles_refill: the kits a pull found missing (bundle-refill.ts).
-  it('sync.ts persists the six keys we know about (guard on the guard)', () => {
+  it('sync.ts persists the eight keys we know about (guard on the guard)', () => {
     expect(persisted.sort()).toEqual(
       [
         'bundles_refill',
         'cache_user_id',
         'effective_permissions',
         'enabled_modules',
+        'full_pull_owed',
         'last_synced_at',
+        'pull_progress',
         'warehouse_scope',
       ].sort(),
     );
   });
 
-  it.each(['last_synced_at', 'enabled_modules', 'effective_permissions', 'warehouse_scope', 'bundles_refill'])(
+  it.each([
+    'last_synced_at',
+    'enabled_modules',
+    'effective_permissions',
+    'warehouse_scope',
+    'bundles_refill',
+    'pull_progress',
+    'full_pull_owed',
+  ])(
     'clears %s',
     (key) => {
       expect(body).toContain(`delete from meta where key = '${key}';`);

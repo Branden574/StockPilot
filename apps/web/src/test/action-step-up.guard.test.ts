@@ -341,6 +341,12 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'platform',
     reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
   },
+  // Re-pinned by web/platform-account-recovery
+  'server/actions/platform/account-recovery.ts#recoverAccountAccessAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the account's typed email.",
+  },
   'server/actions/platform/users.ts#disableUserAccountAction': {
     kind: 'platform',
     reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
