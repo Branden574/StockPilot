@@ -1,3 +1,4 @@
+// Re-pinned by web/order-rental-line-sentence
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -2653,6 +2654,10 @@ const TOOL_REACHABLE_WORDS: Record<string, { built: string[]; why: string }> = {
   'server/services/locations.ts#crateAwareLocationName': {
     built: ['position'],
     why: 'the rack number and row the caller gave for the crate, as formatRackPosition writes them',
+  },
+  'server/services/order-rental-refusal.ts#orderRentalRefusal': {
+    built: ['orderRentalSentence(cleanItemName(name), screen)'],
+    why: "the rental-line sentence: fixed words, and the item's name only as the caller's own read of that item returned it (never the database detail); unnamed when the read finds nothing",
   },
   'server/services/order-replacement.ts#replacementRefusal': {
     built: ['mapped.message'],

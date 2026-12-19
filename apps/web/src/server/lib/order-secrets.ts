@@ -447,6 +447,26 @@ export async function resolveReturnToken(admin: SecretsClient, orderId: string):
   }
 }
 
+/**
+ * Creates the order's return link code when it has none (the tracking page,
+ * for an order that was handed over): asked through order_return_token_ensure
+ * with .rpc(), a POST. The function returns a live code unchanged and never
+ * replaces one, sends nothing and claims no marker (0389, 0552). Null when the
+ * call failed or answered with anything but a code (the link is then left out).
+ * Callers ask only after every gate on who may see the link has passed.
+ */
+export async function ensureReturnToken(admin: SecretsClient, orderId: string): Promise<string | null> {
+  try {
+    const { data, error } = await (admin as unknown as RpcClient).rpc('order_return_token_ensure', {
+      p_order_id: orderId,
+    });
+    if (error || typeof data !== 'string' || !RETURN_TOKEN_RE.test(data)) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 /** The order's public track token: the side table's (the column is null since 0392). */
 export async function resolveTrackToken(admin: SecretsClient, orderId: string): Promise<string | null> {
   const read = await readOrderSecrets(admin, orderId);

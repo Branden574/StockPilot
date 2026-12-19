@@ -28,7 +28,9 @@ export const AUTHENTICATOR_SET_UP_LEAD = 'These members have not set up an authe
 export const AUTHENTICATOR_SET_UP_ASKED = 'Needed by your setting';
 export const AUTHENTICATOR_SET_UP_NOT_ASKED = 'Not needed by your setting';
 export const AUTHENTICATOR_SET_UP_EMPTY = 'Every member has set up an authenticator.';
-export const AUTHENTICATOR_SET_UP_FAILED = 'Could not load this list. Try again.';
+/** The failed sentence says how that surface reads again: the web reloads the page, the phone pulls down. */
+export const AUTHENTICATOR_SET_UP_FAILED_WEB = 'Could not load this list. Reload the page to try again.';
+export const AUTHENTICATOR_SET_UP_FAILED_PHONE = 'Could not load this list. Pull down to try again.';
 
 const isRole = (v: unknown): v is Role => typeof v === 'string' && (ROLES as readonly string[]).includes(v);
 

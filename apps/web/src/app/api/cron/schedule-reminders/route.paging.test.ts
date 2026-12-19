@@ -43,6 +43,10 @@ vi.mock('@/server/services/notifications', () => ({
     if (notify.cost > 0) vi.setSystemTime(Date.now() + notify.cost);
   },
 }));
+vi.mock('@/server/security/authenticator-change-mails', () => ({
+  runAuthenticatorChangeMails: vi.fn(async () => ({})),
+}));
+
 vi.mock('@/lib/email/resend', () => ({ sendEmail: vi.fn(async () => ({ ok: true })) }));
 
 import { GET, maxDuration } from './route';

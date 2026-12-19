@@ -59,11 +59,11 @@ describe('the section', () => {
     expect(within(rows[0]!).getByText('Pat Example')).toBeInTheDocument();
     expect(within(rows[0]!).getByText('pat@example.test')).toBeInTheDocument();
     expect(within(rows[0]!).getByText('Admin')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText('Needed by your setting')).toBeInTheDocument();
+    expect(within(rows[0]!).getAllByText('Needed by your setting').length).toBeGreaterThan(0);
     // No name on file: the email stands in, as on the member list.
     expect(within(rows[1]!).getAllByText('sam@example.test').length).toBeGreaterThan(0);
     expect(within(rows[1]!).getByText('Staff')).toBeInTheDocument();
-    expect(within(rows[1]!).getByText('Not needed by your setting')).toBeInTheDocument();
+    expect(within(rows[1]!).getAllByText('Not needed by your setting').length).toBeGreaterThan(0);
     // Read only: no button, no link.
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
@@ -82,7 +82,33 @@ describe('the section', () => {
     const row = screen.getAllByRole('row')[1]!;
     expect(within(row).getByText('—')).toBeInTheDocument();
     expect(within(row).getByText('Manager')).toBeInTheDocument();
-    expect(within(row).getByText('Needed by your setting')).toBeInTheDocument();
+    expect(within(row).getAllByText('Needed by your setting').length).toBeGreaterThan(0);
+  });
+
+  // Re-pinned by feat/admins-list-members-without-authenticator (the status is also a second line under the person below sm)
+  it('narrow width: the status is a second line under the person (shown below sm), and the Status column is hidden below sm', () => {
+    render(
+      <AuthenticatorSetUpSection
+        people={PEOPLE}
+        state={{
+          kind: 'ok',
+          rows: [{ memberId: 'm-1', userId: 'u-1', role: 'admin', acceptedAt: null, asked: true }],
+        }}
+      />,
+    );
+    const row = screen.getAllByRole('row')[1]!;
+    const [personCell, , statusCell] = Array.from(row.querySelectorAll('td'));
+    const line = within(personCell as HTMLElement).getByText('Needed by your setting');
+    expect(line.className).toContain('sm:hidden');
+    expect(line.className).toContain('text-muted-foreground');
+    expect(statusCell!.className).toContain('hidden');
+    expect(statusCell!.className).toContain('sm:table-cell');
+    const head = screen.getByRole('columnheader', { name: 'Status' });
+    expect(head.className).toContain('hidden');
+    expect(head.className).toContain('sm:table-cell');
+    // No sideways scroll below sm: the minimum width starts at sm.
+    expect(screen.getByRole('table').className).toContain('sm:min-w-[560px]');
+    expect(screen.getByRole('table').className).not.toMatch(/(^|\s)min-w-\[560px\]/);
   });
 
   it('empty: says every member has set up an authenticator, with no table', () => {
@@ -96,7 +122,7 @@ describe('the section', () => {
   it('failed: says the list could not be loaded, with no table and no list', () => {
     render(<AuthenticatorSetUpSection people={PEOPLE} state={{ kind: 'failed' }} />);
     expect(screen.getByRole('heading', { name: 'Authenticator set-up' })).toBeInTheDocument();
-    expect(screen.getByText('Could not load this list. Try again.')).toBeInTheDocument();
+    expect(screen.getByText('Could not load this list. Reload the page to try again.')).toBeInTheDocument();
     expect(screen.queryByText('Every member has set up an authenticator.')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });
@@ -150,7 +176,7 @@ describe('on the Team page', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Authenticator set-up' })).toBeInTheDocument();
-    expect(screen.getByText('Needed by your setting')).toBeInTheDocument();
+    expect(screen.getAllByText('Needed by your setting').length).toBeGreaterThan(0);
   });
 
   it('draws nothing of it when the page passes no state', () => {

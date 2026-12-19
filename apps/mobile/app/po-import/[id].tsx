@@ -25,6 +25,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
+import { CutShortNote } from '@/components/cut-short-note';
 import { Card } from '@/components/ui/card';
 import { Modal } from '@/components/ui/modal';
 import { Pill } from '@/components/ui/pill';
@@ -75,6 +76,16 @@ import {
 import { settleIdBatchRead, type PageResult } from '@/lib/id-batches';
 import { readAllLookupPages } from '@/lib/lookup-pages';
 import { readItemRefs } from '@/lib/id-reads';
+import { scanDroppedNotice } from '@/lib/po-import-scan-dropped';
+import {
+  PO_IMPORT_LINES_PAGE,
+  appendLinePage,
+  formatLineCount,
+  lineCursor,
+  linesCutSentence,
+  moreLinesExist,
+  showMoreLabel,
+} from '@/lib/po-import-lines';
 import { readOrgTimeZone } from '@/lib/order-readiness';
 import { formatPoImportDate } from '@/lib/org-zone-times';
 import { readPoImportUploaders } from '@/lib/po-import-uploaders';
@@ -121,6 +132,8 @@ interface ImportHeader {
   po_number_rejected: boolean;
   po_date: string | null;
   total_amount: number | null;
+  /** The sentence for a scan that kept only part of the document; null for every other import. */
+  dropped_notice: string | null;
 }
 
 interface ImportLine {
@@ -153,6 +166,38 @@ interface ImportLine {
    *  a line that carries a sports field mapping, the line is flagged here and
    *  BLOCKS approval — exactly as it does on web. */
   mapping_confidence: number | null;
+}
+
+const PO_IMPORT_LINE_COLUMNS = `id, line_number, line_type, qty_ordered_original, uom_original,
+           description, unit_cost, line_total, vendor_item_number, item_id,
+           suggested_item_id, exception_reason,
+           variant_size, variant_size_system, variant_color, jersey_number,
+           player_name, group_hint, serial_hint, mapping_confidence`;
+
+function toImportLine(row: unknown): ImportLine {
+  const lr = row as Record<string, unknown>;
+  return {
+    id: lr.id as string,
+    line_number: Number(lr.line_number) || 0,
+    line_type: (lr.line_type as string) ?? 'unknown',
+    qty: lr.qty_ordered_original == null ? null : Number(lr.qty_ordered_original),
+    uom: (lr.uom_original as string | null) ?? null,
+    description: (lr.description as string | null) ?? null,
+    unit_cost: lr.unit_cost == null ? null : Number(lr.unit_cost),
+    line_total: lr.line_total == null ? null : Number(lr.line_total),
+    vendor_item_number: (lr.vendor_item_number as string | null) ?? null,
+    item_id: (lr.item_id as string | null) ?? null,
+    suggested_item_id: (lr.suggested_item_id as string | null) ?? null,
+    exception_reason: (lr.exception_reason as string | null) ?? null,
+    variant_size: (lr.variant_size as string | null) ?? null,
+    variant_size_system: (lr.variant_size_system as string | null) ?? null,
+    variant_color: (lr.variant_color as string | null) ?? null,
+    jersey_number: (lr.jersey_number as string | null) ?? null,
+    player_name: (lr.player_name as string | null) ?? null,
+    group_hint: (lr.group_hint as string | null) ?? null,
+    serial_hint: (lr.serial_hint as string | null) ?? null,
+    mapping_confidence: lr.mapping_confidence == null ? null : Number(lr.mapping_confidence),
+  };
 }
 
 interface ItemRef {
@@ -251,6 +296,15 @@ export default function PoImportDetailScreen() {
     };
   }, [orgId]);
   const [lines, setLines] = React.useState<ImportLine[]>([]);
+  // The import's exact line count (the read below asks for it), and whether
+  // lines are left to show. `lines` holds the pages shown so far (F9).
+  const [lineTotal, setLineTotal] = React.useState<number | null>(null);
+  const [moreLines, setMoreLines] = React.useState(false);
+  const [moreBusy, setMoreBusy] = React.useState(false);
+  const [moreError, setMoreError] = React.useState<string | null>(null);
+  // A load or a pull ends every page read still out (its lines are another read's).
+  const linesGen = React.useRef(0);
+  const moreBusyRef = React.useRef(false);
   const [itemsById, setItemsById] = React.useState<Record<string, ItemRef>>({});
   // Why the linked/suggested item names did not load (null when they did).
   // The lookup used to ignore its error: matched lines lost their item, and
@@ -364,7 +418,8 @@ export default function PoImportDetailScreen() {
       setLoading(false);
       return;
     }
-    const [{ data: head, error: hErr }, { data: lineRows, error: lErr }] = await Promise.all([
+    const gen = ++linesGen.current;
+    const [{ data: head, error: hErr }, { data: lineRows, error: lErr, count: lineCount }] = await Promise.all([
       supabase
         .from('po_imports')
         .select(
@@ -378,17 +433,13 @@ export default function PoImportDetailScreen() {
         .maybeSingle(),
       supabase
         .from('po_import_lines')
-        .select(
-          `id, line_number, line_type, qty_ordered_original, uom_original,
-           description, unit_cost, line_total, vendor_item_number, item_id,
-           suggested_item_id, exception_reason,
-           variant_size, variant_size_system, variant_color, jersey_number,
-           player_name, group_hint, serial_hint, mapping_confidence`,
-        )
+        .select(PO_IMPORT_LINE_COLUMNS, { count: 'exact' })
         .eq('po_import_id', id)
         .order('line_number', { ascending: true })
-        .limit(500),
+        .limit(PO_IMPORT_LINES_PAGE),
     ]);
+    // A newer load began while this one was out: it owns the screen.
+    if (gen !== linesGen.current) return;
 
     if (hErr || lErr) {
       // `||`, not `??`: an empty gateway error body gives an empty message,
@@ -432,6 +483,7 @@ export default function PoImportDetailScreen() {
       po_number_rejected: parsed.poNumberRejected,
       po_date: parsed.poDate,
       total_amount: parsed.totalAmount,
+      dropped_notice: scanDroppedNotice(r.source_type as string, r.parsed_json),
     });
 
     // Who uploaded it (web parity), read beside the lineage rather than after
@@ -448,32 +500,17 @@ export default function PoImportDetailScreen() {
     // The import's stamp reads "Deleted user" (0393).
     setUploadedBy(poImportUploaderLabel(uploaders, uploaderId, r.deleted_users));
 
-    const flat: ImportLine[] = (lineRows ?? []).map((row) => {
-      const lr = row as Record<string, unknown>;
-      return {
-        id: lr.id as string,
-        line_number: Number(lr.line_number) || 0,
-        line_type: (lr.line_type as string) ?? 'unknown',
-        qty: lr.qty_ordered_original == null ? null : Number(lr.qty_ordered_original),
-        uom: (lr.uom_original as string | null) ?? null,
-        description: (lr.description as string | null) ?? null,
-        unit_cost: lr.unit_cost == null ? null : Number(lr.unit_cost),
-        line_total: lr.line_total == null ? null : Number(lr.line_total),
-        vendor_item_number: (lr.vendor_item_number as string | null) ?? null,
-        item_id: (lr.item_id as string | null) ?? null,
-        suggested_item_id: (lr.suggested_item_id as string | null) ?? null,
-        exception_reason: (lr.exception_reason as string | null) ?? null,
-        variant_size: (lr.variant_size as string | null) ?? null,
-        variant_size_system: (lr.variant_size_system as string | null) ?? null,
-        variant_color: (lr.variant_color as string | null) ?? null,
-        jersey_number: (lr.jersey_number as string | null) ?? null,
-        player_name: (lr.player_name as string | null) ?? null,
-        group_hint: (lr.group_hint as string | null) ?? null,
-        serial_hint: (lr.serial_hint as string | null) ?? null,
-        mapping_confidence: lr.mapping_confidence == null ? null : Number(lr.mapping_confidence),
-      };
-    });
+    const flat: ImportLine[] = (lineRows ?? []).map(toImportLine);
     setLines(flat);
+    setLineTotal(typeof lineCount === 'number' ? lineCount : null);
+    setMoreLines(
+      moreLinesExist({
+        total: typeof lineCount === 'number' ? lineCount : null,
+        shown: flat.length,
+        lastPageSize: flat.length,
+      }),
+    );
+    setMoreError(null);
 
     // Resolve linked + suggested item names, org-scoped and batched: two ids a
     // line over up to 500 lines is up to 1000 ids, far past one `.in()` URL.
@@ -498,6 +535,58 @@ export default function PoImportDetailScreen() {
     setLoading(false);
   }, [id, orgId, loadLineage]);
 
+  // Show more: the next page of lines, after the last line shown (by line
+  // number, so no line repeats or is skipped), and the names of its items.
+  const showMoreLines = React.useCallback(async () => {
+    if (!id || !orgId || moreBusyRef.current) return;
+    const gen = linesGen.current;
+    const after = lineCursor(lines);
+    moreBusyRef.current = true;
+    setMoreBusy(true);
+    setMoreError(null);
+    try {
+      let query = supabase
+        .from('po_import_lines')
+        .select(PO_IMPORT_LINE_COLUMNS)
+        .eq('po_import_id', id);
+      if (after !== null) query = query.gt('line_number', after);
+      const { data, error } = await query
+        .order('line_number', { ascending: true })
+        .limit(PO_IMPORT_LINES_PAGE);
+      if (gen !== linesGen.current) return;
+      if (error) {
+        setMoreError(error.message || 'Could not load more lines.');
+        return;
+      }
+      const page = (data ?? []).map(toImportLine);
+      const next = appendLinePage(lines, page);
+      const refIds = Array.from(
+        new Set(
+          page
+            .flatMap((l) => [l.item_id, l.suggested_item_id])
+            .filter((v): v is string => Boolean(v)),
+        ),
+      );
+      const refs = await settleIdBatchRead(readItemRefs(supabase, orgId, refIds));
+      if (gen !== linesGen.current) return;
+      if (refs.ok) {
+        setItemsById((prev) => ({ ...prev, ...refs.value }));
+      } else {
+        console.warn('po import item names', refs.message);
+        setItemNamesError(refs.message);
+      }
+      setLines(next);
+      setMoreLines(moreLinesExist({ total: lineTotal, shown: next.length, lastPageSize: page.length }));
+    } catch (e) {
+      if (gen === linesGen.current) {
+        setMoreError(e instanceof Error && e.message ? e.message : 'Could not load more lines.');
+      }
+    } finally {
+      moreBusyRef.current = false;
+      setMoreBusy(false);
+    }
+  }, [id, orgId, lines, lineTotal]);
+
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: a link id that is not a uuid sets the not-found state at once (no read); every other set is post-await; the effect synchronizes with the server
     void load();
@@ -515,7 +604,17 @@ export default function PoImportDetailScreen() {
     else router.replace('/(drawer)/po-imports' as never);
   };
 
-  const actions = header && canManage ? actionsForStatus(header.status) : [];
+  // Approve checks every line against its item; lines not shown yet cannot be
+  // checked here, so Approve waits for them (the server approves ALL the
+  // import's lines, up to the database's 1,000-row read).
+  const everyLineShown = !moreLines;
+  const actions =
+    header && canManage
+      ? actionsForStatus(header.status).filter((a) => a !== 'approve' || everyLineShown)
+      : [];
+  const approveWaits =
+    header && canManage && !everyLineShown && actionsForStatus(header.status).includes('approve');
+  const cutSentence = linesCutSentence(lines.length, lineTotal);
   const unmatched = React.useMemo(() => unmatchedLineIds(lines), [lines]);
   // Stable identity: this is a dep of ApproveSheet's load effect — an inline
   // `.filter()` would be a NEW array every parent render, and any context
@@ -530,6 +629,8 @@ export default function PoImportDetailScreen() {
   const lineTotalSum = React.useMemo(() => {
     let sum = 0;
     let any = false;
+    // Only over every line: a sum of the lines shown so far is not the total.
+    if (moreLines) return null;
     for (const l of lines) {
       if (l.line_total != null && Number.isFinite(l.line_total)) {
         sum += l.line_total;
@@ -537,7 +638,7 @@ export default function PoImportDetailScreen() {
       }
     }
     return any ? sum : null;
-  }, [lines]);
+  }, [lines, moreLines]);
 
   async function runParse() {
     if (!header || actionBusy) return;
@@ -733,7 +834,7 @@ export default function PoImportDetailScreen() {
               </View>
 
               <View style={{ flexDirection: 'row', gap: 18, marginTop: 12 }}>
-                <HeaderStat label="LINES" value={String(lines.length)} />
+                <HeaderStat label="LINES" value={formatLineCount(lineTotal ?? lines.length)} />
                 <HeaderStat label="PO DATE" value={header.po_date ?? '—'} />
                 <HeaderStat
                   label="TOTAL"
@@ -837,6 +938,12 @@ export default function PoImportDetailScreen() {
               </Button>
             ) : null}
 
+            {header.dropped_notice ? (
+              <Body size={12.5} color={c.warnText} accessibilityRole="alert">
+                {header.dropped_notice}
+              </Body>
+            ) : null}
+
             <View style={{ marginTop: 8 }}>
               {lg ? <GlassHeading>Parsed lines</GlassHeading> : <Eyebrow>PARSED LINES</Eyebrow>}
             </View>
@@ -852,14 +959,38 @@ export default function PoImportDetailScreen() {
                   : 'No lines were extracted from this file.'}
               </Body>
             ) : (
-              lines.map((l) => (
-                <LineCard
-                  key={l.id}
-                  line={l}
-                  itemsById={itemsById}
-                  namesFailed={itemNamesError !== null}
-                />
-              ))
+              <>
+                {lines.map((l) => (
+                  <LineCard
+                    key={l.id}
+                    line={l}
+                    itemsById={itemsById}
+                    namesFailed={itemNamesError !== null}
+                  />
+                ))}
+                {cutSentence ? <CutShortNote line={cutSentence} /> : null}
+                {approveWaits ? (
+                  <Body size={12} color={c.warnText}>
+                    Approve appears once every line is shown, so every line can be checked against its
+                    item.
+                  </Body>
+                ) : null}
+                {moreError ? (
+                  <Body size={12} color={c.warnText}>
+                    Could not load more lines. {moreError}
+                  </Body>
+                ) : null}
+                {moreLines ? (
+                  <Button
+                    block
+                    variant="outline"
+                    disabled={moreBusy}
+                    onPress={() => void showMoreLines()}
+                  >
+                    {moreBusy ? 'Loading lines…' : showMoreLabel(lines.length, lineTotal)}
+                  </Button>
+                ) : null}
+              </>
             )}
           </ScrollView>
 

@@ -97,7 +97,11 @@ export async function POST(request: NextRequest) {
             charterIds: parsed.data.filters?.charterIds,
             warehouseId: await getActiveWarehouseFilterFor(ctx),
           }
-        : undefined;
+        : // A selection is written in the sort the list was showing; nothing else
+          // of the view applies to it (the ids are the filter).
+          scope === 'selected' && parsed.data.filters?.sort
+          ? { sort: parsed.data.filters.sort as ItemListSort }
+          : undefined;
 
     const result = await buildInventoryExportSourceRows(ctx, { scope, itemType, ids, filters });
 

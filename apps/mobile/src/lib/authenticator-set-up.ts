@@ -1,7 +1,7 @@
 import {
   AUTHENTICATOR_SET_UP_ASKED,
   AUTHENTICATOR_SET_UP_EMPTY,
-  AUTHENTICATOR_SET_UP_FAILED,
+  AUTHENTICATOR_SET_UP_FAILED_PHONE,
   AUTHENTICATOR_SET_UP_HEADING,
   AUTHENTICATOR_SET_UP_LEAD,
   AUTHENTICATOR_SET_UP_NOT_ASKED,
@@ -70,7 +70,7 @@ export function authenticatorSetUpView(
 ): AuthenticatorSetUpView | null {
   if (!state) return null;
   if (state.kind === 'failed') {
-    return { kind: 'failed', heading: AUTHENTICATOR_SET_UP_HEADING, text: AUTHENTICATOR_SET_UP_FAILED };
+    return { kind: 'failed', heading: AUTHENTICATOR_SET_UP_HEADING, text: AUTHENTICATOR_SET_UP_FAILED_PHONE };
   }
   if (state.rows.length === 0) {
     return { kind: 'empty', heading: AUTHENTICATOR_SET_UP_HEADING, text: AUTHENTICATOR_SET_UP_EMPTY };

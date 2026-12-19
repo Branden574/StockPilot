@@ -19,7 +19,8 @@ import {
   Ungroup,
   X,
 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { formatCount } from '@/lib/exports/export-limits';
+import { useRouter, useSearchParams } from 'next/navigation';
 import * as React from 'react';
 import { toast } from 'sonner';
 
@@ -267,6 +268,8 @@ export function BulkActions({
   showGroupHref,
 }: BulkActionsProps) {
   const router = useRouter();
+  // The sort the list is showing: a selection is exported in that order.
+  const listSort = useSearchParams()?.get('sort') || undefined;
   // Group selected reviews the ids it was OPENED with (except when the review
   // itself adds same-SKU records to the selection), and clears the selection
   // on close after a change, like Ungroup.
@@ -671,12 +674,12 @@ export function BulkActions({
         <Checkbox
           checked
           title="Unselect all"
-          label={`Unselect all ${count} selected item${count === 1 ? '' : 's'}`}
+          label={`Unselect all ${formatCount(count)} selected item${count === 1 ? '' : 's'}`}
           onCheckedChange={() => onClear()}
           className="mr-1"
         />
         <span className="text-foreground mr-1 font-mono text-[12.5px] tabular-nums">
-          {count} selected
+          {formatCount(count)} selected
         </span>
 
         {canStartOrder && onStartOrder ? (
@@ -967,6 +970,7 @@ export function BulkActions({
           scope="selected"
           itemType={itemType}
           selectedIds={selectedIds}
+          filters={listSort ? { sort: listSort } : undefined}
           rowCountHint={selectedIds.length}
         />
       ) : null}

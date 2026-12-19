@@ -132,7 +132,8 @@ describe('primaryImagesWithThumbsWithoutDataCache', () => {
     await primaryImagesWithThumbsWithoutDataCache(ctxWithPhotos(ids), ids);
     cachedCalls.length = 0;
     await new ItemImagesService(ctxWithPhotos(ids)).primaryImagesWithThumbsForItems(ids);
-    expect(cachedCalls).toContain('item-image-signed-url-v4');
+    // Re-pinned by chore/cached-signed-addresses-state-their-keys: the master signer states its own key.
+    expect(cachedCalls).toContain('item-image-master-signed-v5');
   });
 
   it('a path the batch could not sign has no photo, reported once with a count, and is not signed one by one', async () => {

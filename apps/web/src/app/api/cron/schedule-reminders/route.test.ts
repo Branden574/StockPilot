@@ -51,6 +51,10 @@ vi.mock('@/lib/email/resend', () => ({
   sendEmail: (args: SendEmailArgs) => sendEmailMock(args),
 }));
 
+vi.mock('@/server/security/authenticator-change-mails', () => ({
+  runAuthenticatorChangeMails: vi.fn(async () => ({})),
+}));
+
 import { GET } from './route';
 import { env } from '@/lib/env';
 import { mintMemberUnsubscribeToken } from '@/lib/email/member-unsubscribe';

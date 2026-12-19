@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   AUTHENTICATOR_SET_UP_ASKED,
   AUTHENTICATOR_SET_UP_EMPTY,
-  AUTHENTICATOR_SET_UP_FAILED,
+  AUTHENTICATOR_SET_UP_FAILED_PHONE,
+  AUTHENTICATOR_SET_UP_FAILED_WEB,
   AUTHENTICATOR_SET_UP_HEADING,
   AUTHENTICATOR_SET_UP_LEAD,
   AUTHENTICATOR_SET_UP_NOT_ASKED,
@@ -19,22 +20,25 @@ const ROW = {
   asked: false,
 };
 
+// Re-pinned by feat/admins-list-members-without-authenticator (the failed sentence is now one for the web and one for the phone, each saying how to try again)
 describe('the words', () => {
-  it('are the ones the web and the phone both show', () => {
+  it('are the ones the web and the phone show (the failed sentence has one for each, since each surface retries its own way)', () => {
     expect([
       AUTHENTICATOR_SET_UP_HEADING,
       AUTHENTICATOR_SET_UP_LEAD,
       AUTHENTICATOR_SET_UP_ASKED,
       AUTHENTICATOR_SET_UP_NOT_ASKED,
       AUTHENTICATOR_SET_UP_EMPTY,
-      AUTHENTICATOR_SET_UP_FAILED,
+      AUTHENTICATOR_SET_UP_FAILED_WEB,
+      AUTHENTICATOR_SET_UP_FAILED_PHONE,
     ]).toEqual([
       'Authenticator set-up',
       'These members have not set up an authenticator.',
       'Needed by your setting',
       'Not needed by your setting',
       'Every member has set up an authenticator.',
-      'Could not load this list. Try again.',
+      'Could not load this list. Reload the page to try again.',
+      'Could not load this list. Pull down to try again.',
     ]);
   });
 });
