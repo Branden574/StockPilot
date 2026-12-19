@@ -93,9 +93,23 @@ async function expectSaid(sentence: string) {
   expect(refresh).not.toHaveBeenCalled();
 }
 
-const matchRows = () => screen.getAllByRole('button').filter((b) => b.className === ITEM_MATCH_ROW);
+const matchRows = () =>
+  waitFor(() => {
+    const rows = screen.getAllByRole('button').filter((b) => b.className === ITEM_MATCH_ROW);
+    expect(rows.length).toBeGreaterThan(0);
+    return rows;
+  });
 
-beforeEach(() => vi.clearAllMocks());
+// Re-pinned by fix/item-pickers-search-the-server: the item box asks the server from 2 characters; with no server here it falls back to the loaded rows.
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw new TypeError('offline');
+    }),
+  );
+});
 
 describe('CustomersPanel when the request gets no answer', () => {
   it('Create says, in the dialog, to check the list before trying again, and can be pressed again', async () => {
@@ -177,7 +191,7 @@ describe('CustomersPanel when the request gets no answer', () => {
       screen.getByPlaceholderText("Add an item to this customer's catalog…"),
       'notebook',
     );
-    await user.click(matchRows()[0]!);
+    await user.click((await matchRows())[0]!);
     await expectSaid(
       "We couldn't add the item to the catalog. Check your connection and try again.",
     );
@@ -221,7 +235,7 @@ describe('CustomersPanel when the request gets no answer', () => {
     renderPanel();
     await user.click(screen.getByRole('button', { name: /Standard/ }));
     await user.type(screen.getByPlaceholderText('Price an item…'), 'notebook');
-    await user.click(matchRows()[0]!);
+    await user.click((await matchRows())[0]!);
     await user.type(screen.getByLabelText('Price for Notebook 1'), '3.25');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await expectSaid("We couldn't save the price. Check your connection and try again.");

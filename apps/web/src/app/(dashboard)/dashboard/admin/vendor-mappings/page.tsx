@@ -2,6 +2,7 @@ import { VendorMappingsManager } from '@/components/admin/vendor-mappings-manage
 import { PageHeader } from '@/components/patterns/page-header';
 import { ADMIN_LIST_LIMIT } from '@/lib/list-limit-copy';
 import { effectiveNavLabel } from '@/lib/nav-labels';
+import { labelsForUnlistedItems } from '@/server/lib/item-picker-labels';
 import { InventoryService } from '@/server/services/inventory';
 import { SuppliersService } from '@/server/services/suppliers';
 import { createClient } from '@/lib/supabase/server';
@@ -16,13 +17,14 @@ export default async function VendorMappingsPage() {
   const ctx = await requireOrgContext();
   const supabase = await createClient();
 
+  const inventorySvc = await InventoryService.forCurrentUser();
   const [suppliers, items, mappingsRes, title] = await Promise.all([
     (await SuppliersService.forCurrentUser()).listForLookups(),
     // expected:'any' (mig 0277): vendor mappings are receiving-adjacent —
     // a vendor SKU must be mappable to an item still awaiting its first
     // receipt so the next PO upload resolves to it instead of creating a
     // duplicate.
-    (await InventoryService.forCurrentUser()).list({ limit: 500, expected: 'any' }),
+    inventorySvc.list({ limit: 500, expected: 'any' }),
     supabase
       .from('vendor_item_mappings')
       .select(
@@ -42,6 +44,15 @@ export default async function VendorMappingsPage() {
 
   const mappingRows = mappingsRes.data ?? [];
   const reachedLimit = (mappingsRes.count ?? 0) > mappingRows.length;
+
+  // A mapping whose item is past the loaded rows is labelled by id, as the
+  // member (docket F11 piece 1), not left as the item's raw id.
+  const itemLabels = await labelsForUnlistedItems(
+    inventorySvc,
+    mappingRows.map((m) => m.item_id as string),
+    new Set(items.items.map((i) => i.id as string)),
+    'vendor_mappings.page.item_labels',
+  );
 
   return (
     <div
@@ -75,6 +86,8 @@ export default async function VendorMappingsPage() {
           sku: i.sku,
           name: i.name,
         }))}
+        itemsTotal={items.total ?? items.items.length}
+        itemLabels={itemLabels}
         reachedLimit={reachedLimit}
       />
     </div>

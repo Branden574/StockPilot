@@ -4,7 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import {
   AUTHENTICATOR_SET_UP_ASKED,
   AUTHENTICATOR_SET_UP_EMPTY,
-  AUTHENTICATOR_SET_UP_FAILED,
+  AUTHENTICATOR_SET_UP_FAILED_WEB,
   AUTHENTICATOR_SET_UP_HEADING,
   AUTHENTICATOR_SET_UP_LEAD,
   AUTHENTICATOR_SET_UP_NOT_ASKED,
@@ -40,7 +40,7 @@ export function AuthenticatorSetUpSection({
     return (
       <DetailSection headingId="team-authenticator-heading" title={AUTHENTICATOR_SET_UP_HEADING}>
         <p role="status" className="text-muted-foreground text-[12.5px]">
-          {AUTHENTICATOR_SET_UP_FAILED}
+          {AUTHENTICATOR_SET_UP_FAILED_WEB}
         </p>
       </DetailSection>
     );
@@ -60,12 +60,12 @@ export function AuthenticatorSetUpSection({
       <p className="text-muted-foreground border-border border-b px-[18px] py-3 text-[12.5px]">
         {AUTHENTICATOR_SET_UP_LEAD}
       </p>
-      <Table scrollLabelledBy="team-authenticator-heading" className="min-w-[560px]">
+      <Table scrollLabelledBy="team-authenticator-heading" className="sm:min-w-[560px]">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead>Person</TableHead>
             <TableHead>Role</TableHead>
-            <TableHead>Status</TableHead>
+            <TableHead className="hidden sm:table-cell">Status</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -84,11 +84,15 @@ export function AuthenticatorSetUpSection({
                   ) : (
                     <span className="text-muted-foreground">—</span>
                   )}
+                  {/* Below sm the Status column is hidden: the status is the second line. */}
+                  <p className="text-muted-foreground truncate text-[12px] sm:hidden">
+                    {row.asked ? AUTHENTICATOR_SET_UP_ASKED : AUTHENTICATOR_SET_UP_NOT_ASKED}
+                  </p>
                 </TableCell>
                 <TableCell>
                   <RoleBadge role={row.role} />
                 </TableCell>
-                <TableCell className="text-muted-foreground text-[12.5px]">
+                <TableCell className="text-muted-foreground hidden text-[12.5px] sm:table-cell">
                   {row.asked ? AUTHENTICATOR_SET_UP_ASKED : AUTHENTICATOR_SET_UP_NOT_ASKED}
                 </TableCell>
               </TableRow>

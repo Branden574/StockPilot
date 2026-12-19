@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  KNOWN_HOT_ORG_IDS,
-  ORG_SWEEP_CAP,
-  ORG_SWEEP_SLOT_MS,
-  ORG_SWEEP_WINDOW,
-  planOrgSweep,
-} from './org-sweep';
+// Re-pinned by perf/prewarm-sweep-reaches-every-organization (F11-10): no count cap, no window.
+import { KNOWN_HOT_ORG_IDS, ORG_SWEEP_CONCURRENCY, ORG_SWEEP_SLOT_MS, planOrgSweep } from './org-sweep';
 
 const orgs = (n: number) =>
   Array.from({ length: n }, (_, i) => `org-${String(i).padStart(4, '0')}`);
@@ -18,30 +13,29 @@ describe('planOrgSweep', () => {
       knownHotOrgIds: ['hot-1', 'hot-2'],
       // hot-2 also shows up mid-list from the enumeration — must not repeat.
       activeOrgIds: ['org-a', 'hot-2', 'org-b'],
-      windowSize: 48,
+      recentOrgIds: null,
       lastWarmed: none,
       now: 0,
     });
     expect(plan.orgIds).toEqual(['hot-1', 'hot-2', 'org-a', 'org-b']);
-    expect(plan.windowOrgIds).toEqual(['org-a', 'org-b']);
-    expect(plan).toMatchObject({ rotating: 2, outsideWindow: 0, runsToCoverAll: 1 });
+    expect(plan.restOrgIds).toEqual(['org-a', 'org-b']);
+    expect(plan).toMatchObject({ rotating: 2, recent: null });
   });
 
-  it('with no more orgs than the window, every run takes all of them (as before)', () => {
+  it('every run plans all of the orgs, however many there are', () => {
     const active = orgs(48);
     const plan = planOrgSweep({
       knownHotOrgIds: ['hot-1'],
       activeOrgIds: active,
-      windowSize: 48,
+      recentOrgIds: null,
       lastWarmed: new Map(active.map((id, i) => [id, 1_000 - i])),
       now: 0,
     });
     expect(plan.orgIds).toHaveLength(49);
-    expect(new Set(plan.windowOrgIds)).toEqual(new Set(active));
-    expect(plan.outsideWindow).toBe(0);
+    expect(new Set(plan.restOrgIds)).toEqual(new Set(active));
   });
 
-  it('past the window, takes the never-warmed first (id order), then the least recently warmed', () => {
+  it('plans the never-warmed first (id order), then the least recently warmed', () => {
     const active = orgs(100);
     // org-0000..0049 warmed at times 50..99 (org-0049 most recently); the
     // rest never.
@@ -49,13 +43,13 @@ describe('planOrgSweep', () => {
     const plan = planOrgSweep({
       knownHotOrgIds: ['hot-1'],
       activeOrgIds: active,
-      windowSize: 48,
+      recentOrgIds: null,
       lastWarmed,
       now: 0,
     });
-    expect(plan.windowOrgIds).toEqual(active.slice(50, 98));
-    expect(plan.orgIds).toEqual(['hot-1', ...active.slice(50, 98)]);
-    expect(plan).toMatchObject({ rotating: 100, outsideWindow: 52, runsToCoverAll: 3 });
+    expect(plan.restOrgIds).toEqual([...active.slice(50), ...active.slice(0, 50)]);
+    expect(plan.orgIds).toEqual(['hot-1', ...active.slice(50), ...active.slice(0, 50)]);
+    expect(plan).toMatchObject({ rotating: 100 });
   });
 
   it('even when the deadline cuts every run, every org is warmed within ceil(N / warmed per run) + 1 runs', () => {
@@ -73,14 +67,14 @@ describe('planOrgSweep', () => {
         const plan = planOrgSweep({
           knownHotOrgIds: KNOWN_HOT_ORG_IDS,
           activeOrgIds: active,
-          windowSize: ORG_SWEEP_WINDOW,
+          recentOrgIds: null,
           lastWarmed,
           now: 0,
         });
         expect(plan.orgIds.slice(0, 2)).toEqual([...KNOWN_HOT_ORG_IDS]);
-        expect(plan.orgIds).toHaveLength(ORG_SWEEP_CAP);
+        expect(plan.orgIds).toHaveLength(n + 2);
         // The cron records the attempt of each window org it starts.
-        for (const id of plan.windowOrgIds.slice(0, PER_RUN)) {
+        for (const id of plan.restOrgIds.slice(0, PER_RUN)) {
           lastWarmed.set(id, run);
           if (!warmedAt.has(id)) warmedAt.set(id, run);
         }
@@ -91,11 +85,11 @@ describe('planOrgSweep', () => {
         const plan = planOrgSweep({
           knownHotOrgIds: KNOWN_HOT_ORG_IDS,
           activeOrgIds: active,
-          windowSize: ORG_SWEEP_WINDOW,
+          recentOrgIds: null,
           lastWarmed,
           now: 0,
         });
-        for (const id of plan.windowOrgIds.slice(0, PER_RUN)) {
+        for (const id of plan.restOrgIds.slice(0, PER_RUN)) {
           expect(run - (lastWarmed.get(id) ?? -1), `N=${n} ${id}`).toBeLessThanOrEqual(bound);
           lastWarmed.set(id, run);
         }
@@ -109,26 +103,26 @@ describe('planOrgSweep', () => {
     }
   });
 
-  it('when the attempt records cannot be read, the window moves with the clock, never the same first 48 by id', () => {
+  it('when the attempt records cannot be read, the order moves with the clock, never the same first ones by id', () => {
     const active = orgs(500);
     const plan = (slot: number) =>
       planOrgSweep({
         knownHotOrgIds: KNOWN_HOT_ORG_IDS,
         activeOrgIds: active,
-        windowSize: ORG_SWEEP_WINDOW,
+        recentOrgIds: null,
         lastWarmed: null,
         now: slot * ORG_SWEEP_SLOT_MS,
       });
     const first = plan(980_000);
     expect(first.orgIds.slice(0, 2)).toEqual([...KNOWN_HOT_ORG_IDS]);
-    expect(first.windowOrgIds).toHaveLength(ORG_SWEEP_WINDOW);
-    expect(plan(980_001).windowOrgIds[0]).not.toBe(first.windowOrgIds[0]);
+    expect(first.restOrgIds).toHaveLength(500);
+    expect(plan(980_001).restOrgIds[0]).not.toBe(first.restOrgIds[0]);
     // 30 of each window warmed (the deadline cuts the rest): every org is
     // still warmed within the clock order's bound.
     const warmed = new Set<string>();
     const bound = Math.ceil((2.7 * active.length) / 30) + 1;
     for (let run = 0; run < bound; run += 1) {
-      for (const id of plan(980_000 + run).windowOrgIds.slice(0, 30)) warmed.add(id);
+      for (const id of plan(980_000 + run).restOrgIds.slice(0, 30)) warmed.add(id);
     }
     expect(warmed.size).toBe(active.length);
   });
@@ -137,31 +131,30 @@ describe('planOrgSweep', () => {
     const plan = planOrgSweep({
       knownHotOrgIds: ['hot-1', 'hot-2'],
       activeOrgIds: [],
-      windowSize: 48,
+      recentOrgIds: null,
       lastWarmed: none,
       now: 0,
     });
     expect(plan.orgIds).toEqual(['hot-1', 'hot-2']);
-    expect(plan).toMatchObject({ rotating: 0, outsideWindow: 0, runsToCoverAll: 1 });
+    expect(plan).toMatchObject({ rotating: 0, recent: null });
   });
 
   it('skips empty-string ids defensively', () => {
     const plan = planOrgSweep({
       knownHotOrgIds: ['hot-1'],
       activeOrgIds: ['', 'org-a'],
-      windowSize: 48,
+      recentOrgIds: null,
       lastWarmed: none,
       now: 0,
     });
     expect(plan.orgIds).toEqual(['hot-1', 'org-a']);
   });
 
-  it('exports a sane disclosed cap, its window and the two known-hot org ids', () => {
+  it('has no count cap: one lane, and the two known-hot org ids', () => {
     // The cap is load-bearing for the route's 60s budget (see the
     // budget math comment) — a silent bump past ~50 needs the deadline
     // story re-checked, so pin it.
-    expect(ORG_SWEEP_CAP).toBe(50);
+    expect(ORG_SWEEP_CONCURRENCY).toBe(1);
     expect(KNOWN_HOT_ORG_IDS).toHaveLength(2);
-    expect(ORG_SWEEP_WINDOW).toBe(48);
   });
 });

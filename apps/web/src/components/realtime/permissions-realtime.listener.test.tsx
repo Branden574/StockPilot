@@ -1,5 +1,5 @@
 import { render, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The permission-change listener joins this person's own private channel
@@ -67,6 +67,11 @@ beforeEach(() => {
   h.removeChannel.mockClear();
   h.status.mockReset();
   forgetNotedJoins();
+  // Re-pinned by fix/hidden-tabs-wait-for-permission-and-bell-refreshes (2026-12-15; was: a visible tab refreshed the moment the message arrived)
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 async function mount() {
