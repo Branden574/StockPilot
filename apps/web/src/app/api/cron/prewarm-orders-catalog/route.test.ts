@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reportError } from '@/lib/error-reporter';
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
+// Re-pinned by perf/prewarm-sweep-reaches-every-organization (F11-10): no count cap; the time budget decides.
 import { KNOWN_HOT_ORG_IDS } from './org-sweep';
 
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => undefined) }));
@@ -141,10 +142,9 @@ describe('GET /api/cron/prewarm-orders-catalog', () => {
     // scope param = the full sweep (the cron / deploy-hook contract).
     expect(body.scope).toBe('full');
     expect(body.orgSweep).toMatchObject({
-      cap: 50,
       activeOrgTotal: 3,
       swept: 4,
-      truncatedByCap: 0,
+      leftForNextRun: 0,
       skippedForBudget: 0,
     });
     expect(body.inventoryPrewarmed).toBe(5);
@@ -176,10 +176,10 @@ describe('GET /api/cron/prewarm-orders-catalog', () => {
 
     expect(body.scope).toBe('hot');
     expect(body.orgSweep).toMatchObject({
-      cap: 50,
       activeOrgTotal: null, // no enumeration ran
       swept: 2,
-      truncatedByCap: 0,
+      activityReadCapped: null,
+      leftForNextRun: 0,
       skippedForBudget: 0,
     });
   });
@@ -236,9 +236,8 @@ describe('GET /api/cron/prewarm-orders-catalog', () => {
     expect(stub.chainsAll.get('organizations.select')).toHaveLength(2);
     expect(body.orgSweep).toMatchObject({
       activeOrgTotal: 1500,
-      swept: 50,
-      truncatedByCap: 1452,
-      runsToCoverAll: 32,
+      swept: 1502,
+      leftForNextRun: 0,
     });
   });
 
@@ -293,7 +292,7 @@ describe('GET /api/cron/prewarm-orders-catalog', () => {
     });
   });
 
-  it('discloses the orgs outside this run\'s window in an info line, and warns only when work was shed for time', async () => {
+  it('discloses the counts in an info line, and warns only when work was shed for time', async () => {
     const stub = makeSupabaseStub({
       'organizations.select': {
         // A 120-org fleet: the two known-hot orgs and a window of 48 run now.
@@ -311,14 +310,13 @@ describe('GET /api/cron/prewarm-orders-catalog', () => {
 
     expect(body.orgSweep).toMatchObject({
       activeOrgTotal: 120,
-      swept: 50,
-      truncatedByCap: 72,
-      runsToCoverAll: 3,
+      swept: 122,
+      leftForNextRun: 0,
       skippedForBudget: 0,
     });
     // Repo rule: no silent caps. The window is routine, so an info line;
     // nothing was shed for time, so no warning.
-    expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining('truncatedByCap=72 runsToCoverAll=3'));
+    expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining('swept=122 leftForNextRun=0'));
     expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining('shed work'));
     warnSpy.mockRestore();
     infoSpy.mockRestore();
@@ -404,7 +402,7 @@ describe('GET /api/cron/prewarm-orders-catalog', () => {
     vi.useRealTimers();
   });
 
-  it('when the attempt records cannot be read: reported, and the window is not the first 48 by id on every run', async () => {
+  it('when the attempt records cannot be read: reported, and the order is not the same first ones by id on every run', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const fleet = Array.from({ length: 200 }, (_, i) => ({
       id: `org-${String(i).padStart(3, '0')}`,
@@ -474,5 +472,132 @@ describe('GET /api/cron/prewarm-orders-catalog', () => {
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('phone photo map failed for org'),
     );
+  });
+
+  it('warms every organization of a large fleet in one run when the time allows (no count cap)', async () => {
+    const fleet = Array.from({ length: 300 }, (_, i) => ({
+      id: `org-${String(i).padStart(4, '0')}`,
+      'organization_members.accepted_at': '2026-01-01T00:00:00Z',
+    }));
+    adminClientHolder.client = makeSupabaseStub({
+      'organizations.select': servedLikePostgrest(fleet),
+      'warehouses.select': { data: [], error: null },
+    }).client;
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const body = await (await GET(buildRequest('Bearer test-cron-secret'))).json();
+    expect(prewarmInventorySpy).toHaveBeenCalledTimes(302);
+    expect(body.orgSweep).toMatchObject({ activeOrgTotal: 300, swept: 302, leftForNextRun: 0 });
+  });
+
+  it('warms the recently active organizations before the idle ones, and stamps each organization it starts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T12:00:00.000Z'));
+    const fleet = ['org-a', 'org-b', 'org-c', 'org-d'].map((id) => ({
+      id,
+      'organization_members.accepted_at': '2026-01-01T00:00:00Z',
+    }));
+    const stub = makeSupabaseStub({
+      'organizations.select': servedLikePostgrest(fleet),
+      'warehouses.select': { data: [], error: null },
+      'member_activity.select': servedLikePostgrest([
+        { organization_id: 'org-d', user_id: 'u1', last_seen_at: '2026-12-13T08:00:00.000Z' },
+        { organization_id: 'org-c', user_id: 'u2', last_seen_at: '2026-12-01T00:00:00.000Z' },
+        { organization_id: 'org-a', user_id: 'u3', last_seen_at: '2026-10-01T00:00:00.000Z' },
+      ]),
+    });
+    adminClientHolder.client = stub.client;
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const body = await (await GET(buildRequest('Bearer test-cron-secret'))).json();
+    // org-d and org-c were seen within 14 days; org-a and org-b were not.
+    expect(prewarmInventorySpy.mock.calls.map((c) => c[0])).toEqual([
+      HOT_1,
+      HOT_2,
+      'org-c',
+      'org-d',
+      'org-a',
+      'org-b',
+    ]);
+    expect(body.orgSweep).toMatchObject({ recentlyActiveTotal: 2, swept: 6 });
+    const args = (stub.chainArgs.get('member_activity.select') ?? []).flat();
+    expect(args).toContain('organization_id');
+    expect(args).toContain('last_seen_at');
+    const stamped = (stub.chainArgsAll.get('cron_sweep_attempts.insert') ?? []).map(
+      (a) => (a[0]![0] as { organization_id: string }).organization_id,
+    );
+    expect(stamped.sort()).toEqual(['org-a', 'org-b', 'org-c', 'org-d']);
+    vi.useRealTimers();
+  });
+
+  it('an unreadable activity record is reported and the sweep still covers every organization', async () => {
+    adminClientHolder.client = makeSupabaseStub({
+      'organizations.select': {
+        data: [{ id: 'org-a' }, { id: 'org-b' }],
+        error: null,
+      },
+      'warehouses.select': { data: [], error: null },
+      'member_activity.select': { data: null, error: { message: 'activity read failed' } },
+    }).client;
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const body = await (await GET(buildRequest('Bearer test-cron-secret'))).json();
+    expect(prewarmInventorySpy.mock.calls.map((c) => c[0])).toEqual([HOT_1, HOT_2, 'org-a', 'org-b']);
+    expect(body.orgSweep.recentlyActiveTotal).toBeNull();
+    expect(reportError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tag: 'cron.prewarm-orders-catalog.activity' }),
+    );
+  });
+
+  it('logs and reports ids and counts only, never an organization name', async () => {
+    adminClientHolder.client = makeSupabaseStub({
+      'organizations.select': {
+        data: [{ id: 'org-a', name: 'Made Up Name Inc' }],
+        error: null,
+      },
+      'warehouses.select': { data: [], error: null },
+    }).client;
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    await GET(buildRequest('Bearer test-cron-secret'));
+    expect(JSON.stringify(info.mock.calls)).not.toContain('Made Up Name');
+    expect(JSON.stringify(info.mock.calls)).toContain('activeOrgTotal=1');
+  });
+
+  it('says so when the activity read reaches its row cap, and not otherwise (no silent cap)', async () => {
+    const rowsOf = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        organization_id: 'org-a',
+        user_id: `u-${String(i).padStart(6, '0')}`,
+        last_seen_at: new Date(Date.now() - 60_000).toISOString(),
+      }));
+    const run = async (n: number) => {
+      adminClientHolder.client = makeSupabaseStub({
+        'organizations.select': { data: [{ id: 'org-a' }, { id: 'org-b' }], error: null },
+        'warehouses.select': { data: [], error: null },
+        'member_activity.select': servedLikePostgrest(rowsOf(n)),
+      }).client;
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      warn.mockClear();
+      vi.spyOn(console, 'info').mockImplementation(() => {});
+      const body = await (await GET(buildRequest('Bearer test-cron-secret'))).json();
+      return { body, lines: warn.mock.calls.map((c) => String(c[0])) };
+    };
+    const capped = await run(20_000);
+    expect(capped.body.orgSweep.activityReadCapped).toBe(true);
+    expect(capped.lines.filter((l) => l.includes('activity read reached its cap'))).toEqual([
+      expect.stringContaining('rows=20000'),
+    ]);
+    const below = await run(19_999);
+    expect(below.body.orgSweep.activityReadCapped).toBe(false);
+    expect(below.lines.some((l) => l.includes('activity read reached its cap'))).toBe(false);
+  });
+
+  it('reports the activity cap as null when the read failed', async () => {
+    adminClientHolder.client = makeSupabaseStub({
+      'organizations.select': { data: [{ id: 'org-a' }], error: null },
+      'warehouses.select': { data: [], error: null },
+      'member_activity.select': { data: null, error: { message: 'activity read failed' } },
+    }).client;
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const body = await (await GET(buildRequest('Bearer test-cron-secret'))).json();
+    expect(body.orgSweep.activityReadCapped).toBeNull();
   });
 });

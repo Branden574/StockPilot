@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sha256Hex } from '@/lib/token-hash';
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
+import { reportError } from '@/lib/error-reporter';
 
 /**
  * Migrations 0389 and 0392: a request's own public track token and its
@@ -58,6 +59,12 @@ function world(opts: {
   status?: string;
   /** What the returns module read resolves to; by default the enabled row. */
   returnsModule?: { data: unknown; error: unknown };
+  /** What the creating function answers (order_return_token_ensure). */
+  ensure?: { data: unknown; error: unknown };
+  /** What the live-code reader answers; by default the stored side token. */
+  fresh?: { data: unknown; error: unknown };
+  /** The order's lines; by default one line with one unit handed over. */
+  fulfilled?: number;
 }) {
   const order = {
     id: ORDER_ID,
@@ -86,7 +93,8 @@ function world(opts: {
       : [];
   const stub = makeSupabaseStub({
     // Re-pinned by 0552 (S24): the link handed out is asked for as a live code.
-    'rpc:order_return_token_fresh': { data: opts.sideReturn ?? null, error: null },
+    'rpc:order_return_token_fresh': (opts.fresh ?? { data: opts.sideReturn ?? null, error: null }) as never,
+    'rpc:order_return_token_ensure': (opts.ensure ?? { data: null, error: null }) as never,
     'order_requests.select': servedLikePostgrest([order]),
     'order_request_secrets.select': opts.sideError
       ? { data: null, error: { message: 'down' } }
@@ -109,7 +117,7 @@ function world(opts: {
         : [],
     ),
     'order_request_lines.select': {
-      data: [{ id: 'l1', quantity_requested: 1, quantity_fulfilled: 1, returned_quantity: 0, item: { name: 'Polo' } }],
+      data: [{ id: 'l1', quantity_requested: 1, quantity_fulfilled: opts.fulfilled ?? 1, returned_quantity: 0, item: { name: 'Polo' } }],
       error: null,
     },
     'warehouses.select': { data: { name: 'Warehouse A' }, error: null },
@@ -207,7 +215,8 @@ describe("public tracker: the requester's return link, side table first", () => 
   it('the side token; a value left in the order column is never handed out (0392)', async () => {
     world({ sideTrack: SIDE_TRACK, sideReturn: SIDE_RETURN, columnReturn: COLUMN_RETURN });
     expect((await track(SIDE_TRACK)).json.returnPath).toBe(`/returns/request/${SIDE_RETURN}`);
-    world({ sideTrack: SIDE_TRACK, columnReturn: COLUMN_RETURN });
+    // Re-pinned by fix/tracking-page-return-link-for-completed-orders: with Returns on, a handed-over order with no stored link now gets one created, so this no-stored-link case runs with Returns off.
+    world({ sideTrack: SIDE_TRACK, columnReturn: COLUMN_RETURN, returnsModule: { data: null, error: null } });
     const noSideReturn = await track(SIDE_TRACK);
     expect(noSideReturn.status).toBe(200);
     expect(noSideReturn.json.returnPath).toBeNull();
@@ -329,5 +338,156 @@ describe('public tracker: a link turned off or expired still tracks the orders p
       { params: Promise.resolve({ id: ORDER_ID }) },
     );
     expect(res.status).toBe(404);
+  });
+});
+
+describe('public tracker: a completed order with no return link gets one when the own track token reads it', () => {
+  const NEW_RETURN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const ensureCalls = (stub: ReturnType<typeof world>) => stub.rpcCalls.filter((c) => c.name === 'order_return_token_ensure');
+  const gone = { data: null, error: { message: 'down' } };
+
+  it('every condition holds: the link is created once (for this order) and shown, with no "could not check" mark', async () => {
+    const stub = world({
+      sideTrack: SIDE_TRACK,
+      ensure: { data: NEW_RETURN, error: null },
+      fresh: { data: NEW_RETURN, error: null },
+    });
+    const res = await track(SIDE_TRACK);
+    expect(res.status).toBe(200);
+    expect(res.json.returnPath).toBe(`/returns/request/${NEW_RETURN}`);
+    expect(res.json).not.toHaveProperty('returnPathUnavailable');
+    expect(ensureCalls(stub)).toEqual([{ name: 'order_return_token_ensure', args: { p_order_id: ORDER_ID } }]);
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('the legacy delivered status behaves like completed', async () => {
+    const stub = world({
+      sideTrack: SIDE_TRACK,
+      status: 'delivered',
+      ensure: { data: NEW_RETURN, error: null },
+      fresh: { data: NEW_RETURN, error: null },
+    });
+    expect((await track(SIDE_TRACK)).json.returnPath).toBe(`/returns/request/${NEW_RETURN}`);
+    expect(ensureCalls(stub)).toHaveLength(1);
+  });
+
+  it('a second read finds the stored link and creates nothing', async () => {
+    const stub = world({
+      sideTrack: SIDE_TRACK,
+      sideReturn: NEW_RETURN,
+      ensure: { data: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', error: null },
+    });
+    const res = await track(SIDE_TRACK);
+    expect(res.json.returnPath).toBe(`/returns/request/${NEW_RETURN}`);
+    expect(ensureCalls(stub)).toEqual([]);
+  });
+
+  it('a catalog or shared-link read gets no link and creates nothing', async () => {
+    const CATALOG = 'c'.repeat(64);
+    const LINK = 'd'.repeat(64);
+    const stub = world({
+      sideTrack: SIDE_TRACK,
+      catalogHash: sha256Hex(CATALOG),
+      linkHash: sha256Hex(LINK),
+      ensure: { data: NEW_RETURN, error: null },
+      fresh: { data: NEW_RETURN, error: null },
+    });
+    for (const t of [CATALOG, LINK]) {
+      const res = await track(t);
+      expect(res.status).toBe(200);
+      expect(res.json.returnPath).toBeNull();
+      expect(JSON.stringify(res.json)).not.toContain(NEW_RETURN);
+    }
+    expect(ensureCalls(stub)).toEqual([]);
+    expect(stub.rpcCalls).toEqual([]);
+  });
+
+  it('Returns off: no link and nothing created', async () => {
+    const stub = world({
+      sideTrack: SIDE_TRACK,
+      returnsModule: { data: null, error: null },
+      ensure: { data: NEW_RETURN, error: null },
+    });
+    const res = await track(SIDE_TRACK);
+    expect(res.json.returnPath).toBeNull();
+    expect(res.json).not.toHaveProperty('returnPathUnavailable');
+    expect(ensureCalls(stub)).toEqual([]);
+  });
+
+  it('the Returns state could not be read: no link and nothing created, and the failure is reported', async () => {
+    const stub = world({
+      sideTrack: SIDE_TRACK,
+      returnsModule: { data: null, error: { message: 'upstream timeout', code: '57014' } },
+      ensure: { data: NEW_RETURN, error: null },
+    });
+    const res = await track(SIDE_TRACK);
+    expect(res.status).toBe(200);
+    expect(res.json.returnPath).toBeNull();
+    expect(ensureCalls(stub)).toEqual([]);
+    expect(res.json).not.toHaveProperty('returnPathUnavailable');
+    expect(reportError).toHaveBeenCalledTimes(1);
+  });
+
+  it('no unit handed over: no link and nothing created, and Returns is not even read', async () => {
+    const stub = world({ sideTrack: SIDE_TRACK, fulfilled: 0, ensure: { data: NEW_RETURN, error: null } });
+    const res = await track(SIDE_TRACK);
+    expect(res.json.returnPath).toBeNull();
+    expect(ensureCalls(stub)).toEqual([]);
+    expect(stub.fromCalls).not.toContain('organization_modules');
+  });
+
+  for (const status of ['approved', 'staged_for_pickup', 'in_transit', 'cancelled', 'denied']) {
+    it(`an order that is ${status}: no link and nothing created`, async () => {
+      const stub = world({ sideTrack: SIDE_TRACK, status, ensure: { data: NEW_RETURN, error: null } });
+      const res = await track(SIDE_TRACK);
+      expect(res.status).toBe(200);
+      expect(res.json.returnPath).toBeNull();
+      expect(ensureCalls(stub)).toEqual([]);
+      expect(stub.fromCalls).not.toContain('organization_modules');
+    });
+  }
+
+  for (const [name, ensure] of [
+    ['answers with an error', gone],
+    ['answers with nothing', { data: null, error: null }],
+    ['answers with something that is not a code', { data: 'not-a-code', error: null }],
+  ] as const) {
+    it(`the creating function ${name}: the link is left out, the page is told to offer "Check again", the failure is reported, and the rest is still served`, async () => {
+      const stub = world({ sideTrack: SIDE_TRACK, ensure, fresh: { data: null, error: null } });
+      const res = await track(SIDE_TRACK);
+      expect(res.status).toBe(200);
+      expect(res.json.id).toBe(ORDER_ID);
+      expect((res.json.lines as unknown[]).length).toBe(1);
+      expect(res.json.returnPath).toBeNull();
+      expect(res.json.returnPathUnavailable).toBe(true);
+      expect(ensureCalls(stub)).toHaveLength(1);
+      expect(reportError).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(reportError).mock.calls[0]?.[1]).toMatchObject({ tag: 'public.order-read.return-link-create', organizationId: 'org-1' });
+    });
+  }
+
+  it('the creating function throws: the same signal, and the answer is still 200', async () => {
+    const stub = world({ sideTrack: SIDE_TRACK, ensure: { data: null, error: null } });
+    (stub.client as unknown as { rpc: (n: string) => unknown }).rpc = ((name: string) => {
+      stub.rpcCalls.push({ name, args: {} });
+      if (name === 'order_return_token_ensure') throw new Error('network');
+      return Promise.resolve({ data: null, error: null });
+    }) as never;
+    const res = await track(SIDE_TRACK);
+    expect(res.status).toBe(200);
+    expect(res.json.returnPath).toBeNull();
+    expect(res.json.returnPathUnavailable).toBe(true);
+    expect(reportError).toHaveBeenCalledTimes(1);
+  });
+
+  it('the link is created only after Returns is read: the module read comes first', async () => {
+    const stub = world({
+      sideTrack: SIDE_TRACK,
+      ensure: { data: NEW_RETURN, error: null },
+      fresh: { data: NEW_RETURN, error: null },
+    });
+    await track(SIDE_TRACK);
+    expect(stub.fromCalls).toContain('organization_modules');
+    expect(ensureCalls(stub)).toHaveLength(1);
   });
 });

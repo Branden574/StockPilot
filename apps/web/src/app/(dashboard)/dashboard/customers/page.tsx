@@ -69,11 +69,14 @@ export default async function CustomersPage() {
   const canSetPricingMode = ctx.role === 'owner' || ctx.role === 'admin';
 
   const svc = new CustomersService(svcCtx);
-  const [customers, priceLists, inventory] = await Promise.all([
-    svc.list(),
-    svc.listPriceLists(),
+  const [customerPage, priceListPage, inventory] = await Promise.all([
+    svc.listPage(),
+    svc.listPriceListsPage(),
     inventorySvc.list({ limit: 1000 }),
   ]);
+
+  const { rows: customers, cut: customersCut } = customerPage;
+  const { rows: priceLists, cut: priceListsCut } = priceListPage;
 
   // Per-customer detail (users + catalog) and per-list prices, loaded up front
   // with ONE batched read each. This used to be one request per customer (twice)
@@ -128,7 +131,10 @@ export default async function CustomersPage() {
       <CustomersPanel
         customers={customers}
         priceLists={priceLists}
+        customersCut={customersCut}
+        priceListsCut={priceListsCut}
         items={items}
+        itemsTotal={inventory.total ?? inventory.items.length}
         usersByCustomer={usersByCustomer}
         catalogByCustomer={catalogByCustomer}
         pricesByList={pricesByList}

@@ -143,7 +143,8 @@ const READERS: Record<string, Entry> = {
     count: 1,
     why: "Wave 1 of the same cached manager-only default-view fill (createAdminClient): embeds the holdings only to COUNT each item's lines for the footer. Staff and viewers never read it.",
   },
-  'server/loaders/inventory-list.ts::loadInventoryDatasetUncached': {
+  // Re-pinned by perf/large-cached-lists-stay-cacheable (F11-3): the dataset's read moved from loadInventoryDatasetUncached into readInventoryDataset, which both the whole entry and its pieces call.
+  'server/loaders/inventory-list.ts::readInventoryDataset': {
     classification: 'service-client',
     count: 1,
     why: 'Cached manager-only instant dataset (createAdminClient); staff and viewers never read it.',

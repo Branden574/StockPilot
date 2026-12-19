@@ -970,6 +970,20 @@ const REVIEWED: Record<string, Reviewed> = {
   // hands its input to its service, which asks checkPlatformAdmin({
   // requireStepUp: true }) first, then the membership in the organization and
   // the allowlist on Auth's own address, before its first write.
+  // Re-pinned by web/platform-account-recovery
+  'server/actions/platform/account-recovery.ts#recoverAccountAccessAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.mfa.deleteFactor',
+      'mfa_recovery_codes.delete',
+      'platform_admin_audit.insert',
+      'rpc:admin_revoke_user_sessions',
+      'rpc:passkey_remove_all',
+    ],
+  },
   'server/actions/platform/session-tools.ts#endMemberSessionAction': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
@@ -1249,6 +1263,19 @@ const REVIEWED: Record<string, Reviewed> = {
   },
   // The session tools' services (S5-R2b): each asks checkPlatformAdmin({
   // requireStepUp: true }) itself, first, so a caller cannot skip it.
+  'server/services/platform/account-recovery.ts#recoverAccountAccess': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.mfa.deleteFactor',
+      'mfa_recovery_codes.delete',
+      'platform_admin_audit.insert',
+      'rpc:admin_revoke_user_sessions',
+      'rpc:passkey_remove_all',
+    ],
+  },
   'server/services/platform/session-tools.ts#endOneMemberSession': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,

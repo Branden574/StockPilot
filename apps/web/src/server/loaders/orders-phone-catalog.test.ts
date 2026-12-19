@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import ts from 'typescript';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
@@ -26,9 +26,15 @@ import {
 } from './orders-phone-catalog';
 
 // unstable_cache ran once, when the module loaded (before any clearAllMocks).
-const CACHE_CALL = unstableCacheMock.mock.calls.find(([, keys]) =>
-  JSON.stringify(keys).includes('orders-phone-thumbmap-v1'),
-);
+// Re-pinned by fix/photo-edits-refresh-the-order-photo-maps: the maps' wrappers are made per call so each entry also carries the organization's photo-map tag; callbacks, keys, lifetimes and values are unchanged.
+let CACHE_CALL: unknown[] | undefined;
+beforeAll(async () => {
+  mapClient([imageRow('a')]);
+  await loadPhoneThumbMapCached(ORG, WH);
+  CACHE_CALL = unstableCacheMock.mock.calls.find(([, keys]) =>
+    JSON.stringify(keys).includes('orders-phone-thumbmap-v2'),
+  );
+});
 
 /**
  * The phone storefront's photo map (phone ordering PO-3, plan 3.1): its own
@@ -113,11 +119,14 @@ beforeEach(() => {
 });
 
 describe('loadPhoneThumbMapCached', () => {
-  it('is its own cache: key orders-phone-thumbmap-v1, tag orders-phone-thumbmap, 4 hours', () => {
+  it('is its own cache: key orders-phone-thumbmap-v2, tag orders-phone-thumbmap, 4 hours', () => {
     const call = CACHE_CALL;
     expect(call).toBeDefined();
-    expect(call![1]).toEqual(['orders-phone-thumbmap-v1']);
-    expect(call![2]).toEqual({ revalidate: 4 * 60 * 60, tags: ['orders-phone-thumbmap'] });
+    expect(call![1]).toEqual(['orders-phone-thumbmap-v2']);
+    expect(call![2]).toEqual({
+      revalidate: 4 * 60 * 60,
+      tags: ['orders-phone-thumbmap', `orders-photo-map:${ORG}`],
+    });
   });
 
   it('signs the thumbnail first, the master only when there is no thumbnail', async () => {
@@ -223,29 +232,17 @@ describe('loadPhoneThumbMapCached', () => {
     expect(createSignedUrls).not.toHaveBeenCalled();
   });
 
-  it('warns past 1.5 MB serialized, with the warehouse and the count, and not below', async () => {
+  // Re-pinned by perf/order-catalog-signs-the-shown-photos (F11-2): the 1.5 MB warning is dropped with the 2 MB cliff.
+  it('no longer warns or reports past 1.5 MB serialized: the map is stored in pieces, so there is no cliff', async () => {
     const long = 'x'.repeat(600);
-    const big = Array.from({ length: 2700 }, (_, i) => imageRow(`item-${pad(i)}`));
+    const big = Array.from({ length: 2300 }, (_, i) => imageRow(`item-${pad(i)}`));
     mapClient(big, (paths) => ({
       data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}?token=${long}`, error: null })),
       error: null,
     }));
-    const map = await loadPhoneThumbMapCached(ORG, WH);
-    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${WH}: 2700 entries`)));
-    // F11-3: and one report to the error reporter, ids and numbers only.
-    await vi.waitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
-    expect(reportError.mock.calls[0]?.[1]).toEqual({
-      tag: 'cache_entry_size.orders_phone_thumbmap',
-      level: 'warning',
-      organizationId: ORG,
-      extra: {
-        entry: 'orders_phone_thumbmap',
-        bytes: JSON.stringify(map).length,
-        limitBytes: 2 * 1024 * 1024,
-        warehouseId: WH,
-        count: 2700,
-      },
-    });
+    await loadPhoneThumbMapCached(ORG, WH);
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(reportError).not.toHaveBeenCalled();
     vi.mocked(console.warn).mockClear();
     reportError.mockClear();
     mapClient(big.slice(0, 100));
@@ -307,7 +304,7 @@ describe('orders-phone-catalog.ts source', () => {
   it('the cache key is stated, so every chunk and every build shares one entry', () => {
     // unstable_cache keys on cb.toString(); the callback states its own text.
     expect(String(CACHE_CALL![0])).toBe(PHONE_THUMB_MAP_KEY);
-    expect(PHONE_THUMB_MAP_KEY).toBe('orders-phone-thumbmap-v1');
+    expect(PHONE_THUMB_MAP_KEY).toBe('orders-phone-thumbmap-v2');
   });
 
   it('the builder and the key are pinned: an edit asks, in the same commit, whether to bump the key', () => {
@@ -318,7 +315,13 @@ describe('orders-phone-catalog.ts source', () => {
     const text = [
       d.buildPhoneThumbMap,
       d.PHONE_THUMB_MAP_KEY,
+      d.PHONE_THUMB_MAP_PIECE_KEY,
+      d.buildPhoneThumbMapOrMarker,
+      d.buildPhoneThumbMapPiece,
       d.buildPhoneThumbMapKeyed,
+      d.buildPhoneThumbMapPieceKeyed,
+      d.loadPhoneThumbMapEntryCached,
+      d.loadPhoneThumbMapPieceCached,
       d.loadPhoneThumbMapCached,
     ].join('\n');
     expect(createHash('sha256').update(text).digest('hex')).toBe(PHONE_THUMB_MAP_PIN);
@@ -329,4 +332,4 @@ describe('orders-phone-catalog.ts source', () => {
 // reporter past 75 % of Next's 2 MB entry limit. The map's answer is unchanged
 // and the key stays orders-phone-thumbmap-v1 (it is a stated constant, so this
 // edit rotates nothing).
-const PHONE_THUMB_MAP_PIN = '68c658289ab13d512530a4753a5d5289ea53935ff7150fac84113ef83649d1a7';
+const PHONE_THUMB_MAP_PIN = '6a73b8647e6fe0e8f9a787525944989dec9bfeb7c155333a0b1091a24ec17291';

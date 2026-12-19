@@ -10,7 +10,7 @@ const chartersList = vi.fn();
 
 vi.mock('@/server/services/inventory', () => ({
   InventoryService: vi.fn().mockImplementation(function () {
-    return { list: listMock, listByIdsForExport: listByIdsMock };
+    return { list: listMock, listByIdsForExport: listByIdsMock, exportReader: async () => ({ orderPlan: async () => [] }) };
   }),
 }));
 vi.mock('@/server/services/categories', () => ({
@@ -78,7 +78,7 @@ const sampleItem = {
 
 beforeEach(() => {
   vi.mocked(InventoryService).mockImplementation(function () {
-    return { list: listMock, listByIdsForExport: listByIdsMock } as never;
+    return { list: listMock, listByIdsForExport: listByIdsMock, exportReader: async () => ({ orderPlan: async () => [] }) } as never;
   });
   vi.mocked(CategoriesService).mockImplementation(function () {
     return { list: categoriesList } as never;
@@ -142,6 +142,7 @@ describe('buildInventoryExportRows', () => {
   // ARE the filter, mig 0277).
   it('passes ids through for scope=selected, to the batched id read (not list())', async () => {
     await buildInventoryExportRows(ctx, { scope: 'selected', itemType: 'all', ids: ['i1', 'i2'] });
+    // Re-pinned by F11-8 (inventory export past 1,000 rows): Excel, PDF and the sample ask for the file limit by name.
     expect(listByIdsMock).toHaveBeenCalledWith(['i1', 'i2'], { itemType: 'all' });
     expect(listMock).not.toHaveBeenCalled();
   });
