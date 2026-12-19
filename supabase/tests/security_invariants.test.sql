@@ -534,6 +534,8 @@ insert into _sec_inv_flag_setter_allow (flag, fn, why) values
   ('stockpilot.idempotency_write', 'public.start_filtered_cycle_count', 'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back; the idempotency_keys guard admits an API role''s write only under it (0536; also 0536 I1)'),
   ('stockpilot.cc_criteria_write', 'public.start_filtered_cycle_count', 'raises the flag (the transaction id) around its one header insert and its one line insert, and puts the previous value back; the filtered count guards admit an API role''s criteria and line writes only under it (0536; also 0536 C1, C1c)'),
   ('stockpilot.auto_response_set', 'public.platform_auto_response_set', 'raises the flag (the transaction id) around its one write of the automatic response state or a kind, and clears it; the two guards admit a raised mode or a released all_off only under it and only from that statement; service_role only (0484; also 0484 test)');
+insert into _sec_inv_flag_setter_allow (flag, fn, why) values
+  ('stockpilot.stock_operation', 'public.adjust_stock_once', 'raises the flag (the transaction id) around its one stock_operations insert, and puts the previous value back; the table''s insert rule admits an API role''s write only under it (0630; also 0630 test D1, Z3)');
 
 -- ── N. Inlinable row predicates: an SQL-standard body and no SET clause
 --       (T23, 0470) ─────────────────────────────────────────────────────────
