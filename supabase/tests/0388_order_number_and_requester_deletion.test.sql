@@ -91,6 +91,8 @@ begin;
 -- order_requests column authenticated may not insert, and 0396 adds
 -- replacement_for_return_id (server-owned, no column grant).
 select plan(96);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag; the file raises it once for its transaction, as the placing function does in the product.
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
 
 \set orgA   '\'03880000-0000-0000-0000-00000000000a\''
 \set own    '\'03880000-0000-0000-0000-0000000000a0\''

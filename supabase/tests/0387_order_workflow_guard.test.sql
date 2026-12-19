@@ -98,6 +98,8 @@
 begin;
 
 select plan(88);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag, so the file raises it once for its transaction (as the placing function does in the product); and the AL10d trigger census of order_requests gains the order header entry gate (13 rows to 14).
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
 
 \set orgA   '\'03870000-0000-0000-0000-00000000000a\''
 \set orgZ   '\'03870000-0000-0000-0000-00000000000b\''
@@ -877,7 +879,7 @@ select is(
   -- signature_data_url, signed_at, FOR EACH ROW: tgtype 19). Computed on
   -- the migration scratch stack, 2026-10-24, and reproduced offline from
   -- main's twelve rows (which give 5523a443...|12) plus that one row.
-  'e2374793f33639637e2f893eb5383ead|13',
+  'f125f0cde5805361da4827411468216d|14',
   'AL10d: order_requests carries exactly its five earlier triggers, the guard, 0388''s marker trigger, 0396''s five replacement triggers and 0414''s image capture (census e6ea64a2...|5 plus eight rows)');
 select is(
   coalesce(obj_description('public.tg_order_requests_workflow_guard()'::regprocedure, 'pg_proc') ~ '0387', false)::text || ','
