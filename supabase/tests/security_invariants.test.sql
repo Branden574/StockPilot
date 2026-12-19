@@ -84,6 +84,9 @@ begin;
 -- Re-pinned by 0613: the plan counts INV-60 and INV-60b.
 -- Re-pinned by 0623: the plan counts INV-64 and INV-64b.
 select plan(108);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag, so the file raises it once for its transaction (as the placing function does in the product); and the flag allowlist M gains the placing function's stockpilot.order_create.
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
+-- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: INV-50, INV-57 and INV-57b hold the state the migration 0629 leaves (no INSERT rule and no INSERT or UPDATE privilege on the attachment tables for the API roles).
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -512,6 +515,7 @@ insert into _sec_inv_flag_setter_allow (flag, fn, why) values
   ('stockpilot.ledger', 'public.reverse_receipt',             'ledger wrapper (0359; also 0359 test 17)'),
   ('stockpilot.ledger', 'public.transfer_stock',              'ledger wrapper (0359; also 0359 test 17)'),
   ('stockpilot.order_submit', 'public.place_order_request',       'one of the two writers of order_submissions (0391; also 0391 G5)'),
+  ('stockpilot.order_create', 'public.place_order_request',       'raises the flag around its one create call and clears it after; an order header or line inserted by an API role is accepted only while it (or add_lines, for a line) holds the transaction''s id'),
   ('stockpilot.order_submit', 'public.withdraw_order_submission', 'one of the two writers of order_submissions (0391; also 0391 G5)'),
   ('stockpilot.portal_order_submit', 'public.place_portal_order_request', 'the portal''s keyed Place order: raises the flag around its one call to _record_portal_order_submission and puts the previous value back; service_role only (also portal_order_submission_key G4)'),
   ('stockpilot.return_exchange', 'public._return_exchange_on_cancel',        'no API role may execute it (0396, 0397; also 0397 A1b)'),
@@ -533,6 +537,8 @@ insert into _sec_inv_flag_setter_allow (flag, fn, why) values
   ('stockpilot.idempotency_write', 'public.start_filtered_cycle_count', 'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back; the idempotency_keys guard admits an API role''s write only under it (0536; also 0536 I1)'),
   ('stockpilot.cc_criteria_write', 'public.start_filtered_cycle_count', 'raises the flag (the transaction id) around its one header insert and its one line insert, and puts the previous value back; the filtered count guards admit an API role''s criteria and line writes only under it (0536; also 0536 C1, C1c)'),
   ('stockpilot.auto_response_set', 'public.platform_auto_response_set', 'raises the flag (the transaction id) around its one write of the automatic response state or a kind, and clears it; the two guards admit a raised mode or a released all_off only under it and only from that statement; service_role only (0484; also 0484 test)');
+insert into _sec_inv_flag_setter_allow (flag, fn, why) values
+  ('stockpilot.stock_operation', 'public.adjust_stock_once', 'raises the flag (the transaction id) around its one stock_operations insert, and puts the previous value back; the table''s insert rule admits an API role''s write only under it (0630; also 0630 test D1, Z3)');
 
 -- ── N. Inlinable row predicates: an SQL-standard body and no SET clause
 --       (T23, 0470) ─────────────────────────────────────────────────────────
@@ -3795,10 +3801,10 @@ select is(
           unnest(array['public.order_request_attachments', 'public.shipments', 'public.shipment_lines', 'public.order_requests']) t,
           unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
     where has_table_privilege(r, t, p)
-      and not (r = 'authenticated' and t = 'public.order_request_attachments' and p in ('SELECT', 'INSERT', 'DELETE'))
+      and not (r = 'authenticated' and t = 'public.order_request_attachments' and p in ('SELECT', 'DELETE'))
       and not (r = 'authenticated' and t = 'public.order_requests' and p = 'SELECT')),
   'none',
-  'INV-50: anon holds no data privilege on order_request_attachments, shipments or shipment_lines; authenticated holds none on the shipment tables, no UPDATE on attachments and no DELETE on order_requests'
+  'INV-50: anon holds no data privilege on order_request_attachments, shipments or shipment_lines; authenticated holds none on the shipment tables, only SELECT and DELETE on attachments and no DELETE on order_requests'
 );
 
 -- INV-51. A Wet signature photo (kind signature) is read and removed only by
@@ -4059,24 +4065,24 @@ select is(
             || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'order_attachment_object_writable'
    ) q),
-  'att:order_request_attachments manager delete:true,att:order_request_attachments manager insert:true,'
+  'att:order_request_attachments manager delete:true,'
   'bucket:order-attachments manager delete:true,bucket:order-attachments manager update:true,bucket:order-attachments manager write:true,'
   'ev:schedule_events_delete:true,ev:schedule_events_update:true,'
   'fn:order_attachment_object_writable:true:search_path="":false:false',
-  'INV-57: the attachment insert and delete policies, the bucket write, update and delete policies and the event update and delete policies carry the orders:approve, module, warehouse-write and schedule:manage terms; the file helper is SECURITY DEFINER, search_path empty, executable by neither anon nor PUBLIC'
+  'INV-57: the attachment delete policy (the table has no INSERT policy), the bucket write, update and delete policies and the event update and delete policies carry the orders:approve, module, warehouse-write and schedule:manage terms; the file helper is SECURITY DEFINER, search_path empty, executable by neither anon nor PUBLIC'
 );
 
 -- INV-57b. VACUITY + MUTATION CONTROL for INV-57: a bucket rule without the
 -- helper and an event rule with the role term back are each seen by the same reads.
-alter policy "order_request_attachments manager insert" on public.order_request_attachments with check (true);
+create policy "order_request_attachments manager insert" on public.order_request_attachments for insert to authenticated with check (true);
 alter policy schedule_events_delete on public.schedule_events using (public.has_org_role(organization_id, 'manager'));
 select is(
   (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments'
-     and policyname = 'order_request_attachments manager insert' and coalesce(with_check, '') like '%rls_orgs_with_permission(''orders:approve''::text)%')
+     and permissive = 'PERMISSIVE' and cmd in ('INSERT', 'ALL'))
   || '|' || (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'schedule_events'
      and policyname = 'schedule_events_delete' and coalesce(qual, '') like '%user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)%'),
-  '0|0',
-  'INV-57b control: an attachment insert rule without the permission term and an event delete rule without the warehouse term are each seen'
+  '1|0',
+  'INV-57b control: a permissive insert rule on the attachment table and an event delete rule without the warehouse term are each seen'
 );
 
 -- INV-58. Three actions start with the session check (0578): the first

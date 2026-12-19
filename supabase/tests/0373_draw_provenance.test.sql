@@ -191,7 +191,8 @@
 
 begin;
 
-select plan(160);
+select plan(156);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: B31-B34 and C5 compared the engine with the 0359 oracle on an item with no warehouse (org-level Staging and the org Site), which no record may be now; B31 pins that the insert of such an item is refused (23502), B32-B34 and C5 are removed with the fixture, and the plan goes from 160 to 156. The same engine-against-oracle cases for items with a warehouse (B1-B30, B35 on) are unchanged.
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -219,7 +220,6 @@ end $s6p$;
 \set whB     '\'03730000-0000-0000-0000-0000000000b2\''
 \set whF     '\'03730000-0000-0000-0000-0000000000b3\''
 \set itX     '\'03730000-0000-0000-0000-0000000000c1\''
-\set itN     '\'03730000-0000-0000-0000-0000000000c2\''
 \set itP     '\'03730000-0000-0000-0000-0000000000c3\''
 \set itW     '\'03730000-0000-0000-0000-0000000000c4\''
 \set itR     '\'03730000-0000-0000-0000-0000000000c5\''
@@ -339,7 +339,6 @@ update public.locations set created_at = now() - interval '10 minutes'
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type) values
   (:itX,  :orgS, :whA, 'PV-0373-X',  'Draw Item 0373',        18, 'active', 'none'),
-  (:itN,  :orgS, null, 'PV-0373-N',  'No-warehouse Item 0373', 2, 'active', 'none'),
   (:itP,  :orgS, :whA, 'PV-0373-P',  'Pick Item 0373',          4, 'active', 'none'),
   (:itW,  :orgS, :whB, 'PV-0373-W',  'WB Item 0373',            3, 'active', 'none'),
   (:itR,  :orgS, :whA, 'PV-0373-R',  'Return Item 0373',        6, 'active', 'none'),
@@ -352,7 +351,7 @@ on conflict (id) do nothing;
 
 -- The 0199 trigger seeds an opening row per item; clear and place explicitly.
 delete from public.item_stock_levels
- where item_id in (:itX, :itN, :itP, :itW, :itR, :itV, :itC, :itK1, :itK2, :itF);
+ where item_id in (:itX, :itP, :itW, :itR, :itV, :itC, :itK1, :itK2, :itF);
 insert into public.item_stock_levels (organization_id, item_id, location_id, quantity) values
   (:orgS, :itX, :locA1, 1),
   (:orgS, :itX, :locS,  2),
@@ -361,7 +360,6 @@ insert into public.item_stock_levels (organization_id, item_id, location_id, qua
   (:orgS, :itX, (select id from public.locations where warehouse_id = :whA and kind = 'unplaced'), 2),
   (:orgS, :itX, (select id from public.locations where warehouse_id = :whA and kind = 'staging'),  5),
   (:orgS, :itX, (select id from public.locations where warehouse_id = :whB and kind = 'staging'),  3),
-  (:orgS, :itN, :locS,  2),
   (:orgS, :itP, :locP1, 1),
   (:orgS, :itP, :locP2, 3),
   (:orgS, :itW, :locB1, 3),
@@ -1118,18 +1116,10 @@ select is(split_part(pg_temp.run(format('select ledger.apply_level_delta_for(%L,
 select is(pg_temp.run(format('select public.apply_level_delta(%L, null, ''placed'')::text', :itX), :itX),
           pg_temp.run(format('select pg_temp.ald_0359(%L, null, ''placed'')::text', :itX), :itX),
   'B30: wrapper = 0359 oracle, and it records nothing: NULL quantity (no-op)');
-select is(split_part(pg_temp.run(format('select ledger.apply_level_delta_for(%L, 2, ''placed'', true, null)::text', :itN), :itN), '#', 1),
-          split_part(pg_temp.run(format('select pg_temp.ald_0359(%L, 2, ''placed'')::text', :itN), :itN), '#', 1),
-  'B31: engine = 0359 oracle: no-warehouse item +2 (org-level Staging, created on demand)');
-select is(pg_temp.run(format('select public.apply_level_delta(%L, 2, ''placed'')::text', :itN), :itN),
-          pg_temp.run(format('select pg_temp.ald_0359(%L, 2, ''placed'')::text', :itN), :itN),
-  'B32: wrapper = 0359 oracle, and it records nothing: no-warehouse item +2 (org-level Staging, created on demand)');
-select is(split_part(pg_temp.run(format('select ledger.apply_level_delta_for(%L, -1, ''placed'', true, null)::text', :itN), :itN), '#', 1),
-          split_part(pg_temp.run(format('select pg_temp.ald_0359(%L, -1, ''placed'')::text', :itN), :itN), '#', 1),
-  'B33: engine = 0359 oracle: no-warehouse item -1 (the org Site)');
-select is(pg_temp.run(format('select public.apply_level_delta(%L, -1, ''placed'')::text', :itN), :itN),
-          pg_temp.run(format('select pg_temp.ald_0359(%L, -1, ''placed'')::text', :itN), :itN),
-  'B34: wrapper = 0359 oracle, and it records nothing: no-warehouse item -1 (the org Site)');
+select throws_ok(
+  format($$insert into public.inventory_items (organization_id, sku, name, quantity_on_hand, status, tracking_type) values (%L, 'PV-0373-N', 'No-warehouse Item 0373', 2, 'active', 'none')$$, :orgS),
+  '23502', null,
+  'B31: an item with no warehouse (the one the engine and the 0359 oracle used to compare at the org-level Staging and the org Site) cannot be made: every record keeps a warehouse');
 select is(split_part(pg_temp.run(format('select pg_temp.ald_0359(%L, -10, ''placed'')::text', :itX), :itX), '#', 1),
   'ok|A1=0,A2=0,B1=0,S=0,SA=5,SB=3,UA=0',
   'B35: the oracle itself: placed -10 empties every placed holding and leaves Staging');
@@ -1158,10 +1148,6 @@ select is(
   pg_temp.run(format($$select ledger.apply_level_delta_for(%L, 3, 'placed', true, null)::text$$, :itX), :itX),
   'ok|A1=1,A2=1,B1=4,S=2,SA=8,SB=3,UA=2#1:SA:3:increment:service#diff=SA:3#oracle=true#total=3#facts=true#n=1',
   'C4: +3 lands in the item''s own warehouse Staging: one increment row');
-select is(
-  pg_temp.run(format($$select ledger.apply_level_delta_for(%L, 2, 'any', true, null)::text$$, :itN), :itN),
-  'ok|S=2,new-staging-org=2#1:new-staging-org:2:increment:service#diff=new-staging-org:2#oracle=true#total=2#facts=true#n=1',
-  'C5: an item with no warehouse lands in the org-level Staging (created on demand, as before)');
 -- The draw-time facts and the mode, literally, for a draw that crosses
 -- warehouses (B1 is in WB, the item in WA) and a non-standard mode string.
 select is(

@@ -67,6 +67,7 @@
 begin;
 
 select plan(112);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the fixture held a record with no warehouse (itemN, 7 units at W2) that no member could read; no such record can exist now, so it is gone from the fixture and the W2 census pins 2 holdings / 10 units (J1, J4) instead of 3 / 17, J0 pins that the insert of a record with no warehouse is refused (23502), and I13 asks about itemA and itemB. The plan is unchanged.
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -97,7 +98,6 @@ end $s6p$;
 \set locF    '\'03710000-0000-0000-0000-0000000000e8\''
 \set itemA   '\'03710000-0000-0000-0000-0000000000c1\''
 \set itemB   '\'03710000-0000-0000-0000-0000000000c2\''
-\set itemN   '\'03710000-0000-0000-0000-0000000000c3\''
 \set itemP   '\'03710000-0000-0000-0000-0000000000c4\''
 \set itemF   '\'03710000-0000-0000-0000-0000000000c5\''
 \set itemR   '\'03710000-0000-0000-0000-0000000000c6\''
@@ -192,7 +192,6 @@ insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type) values
   (:itemA, :orgS, :whT1, 'HS-0371-A', 'Split Item 0371',        17, 'active', 'none'),
   (:itemB, :orgS, :whT2, 'HS-0371-B', 'Other WH Item 0371',      6, 'active', 'none'),
-  (:itemN, :orgS, null,  'HS-0371-N', 'No-warehouse Item 0371',  7, 'active', 'none'),
   (:itemP, :orgS, :whT1, 'HS-0371-P', 'Pick Item 0371',          3, 'active', 'none'),
   (:itemF, :orgF, :whF,  'HS-0371-F', 'Foreign Item 0371',       9, 'active', 'none'),
   (:itemR, :orgS, :whT1, 'HS-0371-R', 'Rack Count Item 0371',    9, 'active', 'none')
@@ -200,7 +199,7 @@ on conflict (id) do nothing;
 
 -- The 0199 trigger seeds an opening row per item; clear and place explicitly
 -- so every quantity below is a literal this file controls.
-delete from public.item_stock_levels where item_id in (:itemA, :itemB, :itemN, :itemP, :itemF, :itemR);
+delete from public.item_stock_levels where item_id in (:itemA, :itemB, :itemP, :itemF, :itemR);
 insert into public.item_stock_levels (organization_id, item_id, location_id, quantity) values
   (:orgS, :itemA, :locW1,  5),
   (:orgS, :itemA, :locW2,  4),
@@ -210,7 +209,6 @@ insert into public.item_stock_levels (organization_id, item_id, location_id, qua
   (:orgS, :itemA, (select id from public.locations where warehouse_id = :whT2 and kind = 'staging'),  2),
   (:orgS, :itemA, (select id from public.locations where warehouse_id = :whT2 and kind = 'unplaced'), 1),
   (:orgS, :itemB, :locW2,  6),
-  (:orgS, :itemN, :locW2,  7),
   (:orgS, :itemP, :locW1c, 3),
   (:orgF, :itemF, :locF,   9),
   -- itemR (whT1): all of it in whT2, hidden from whT1 staff: an Annex Site
@@ -409,7 +407,7 @@ select is(
   0, 'I12: unassigned staff cannot read itemA: no row');
 set local "request.jwt.claim.sub" to :u_out;
 select is(
-  (select count(*)::int from public.item_holdings_elsewhere(array[:itemA, :itemB, :itemN]::uuid[])),
+  (select count(*)::int from public.item_holdings_elsewhere(array[:itemA, :itemB]::uuid[])),
   0, 'I13: an org OUTSIDER gets nothing for the org''s items');
 set local "request.jwt.claim.sub" to :u_stf;
 select throws_ok(
@@ -446,14 +444,13 @@ select ok(
 -- embed) misses it: the blindness the census fixes.
 set local "request.jwt.claim.sub" to :u_mgr;
 set local role to 'authenticated';
-select is(
-  (select count(*)::int from public.item_stock_levels s join public.inventory_items i on i.id = s.item_id
-    where s.location_id = :locW2 and s.quantity > 0),
-  2, 'J0: CONTROL: a manager''s RLS read of W2 through inventory_items sees 2 of its 3 holdings');
+select throws_ok(
+  format($$insert into public.inventory_items (organization_id, sku, name, quantity_on_hand, status, tracking_type) values (%L, 'HS-0371-N', 'No-warehouse Item 0371', 0, 'active', 'none')$$, :orgS),
+  '23502', null, 'J0: an item with no warehouse (the one a manager''s RLS read could not see) cannot be made: every record keeps a warehouse');
 reset role;
 select is(
   (select holding_rows || '/' || total_quantity::int from public.location_stock_census(:locW2)),
-  '3/17', 'J1: a manager''s census of W2 is exact: 3 holdings / 17 units, including an item the manager cannot read');
+  '2/10', 'J1: a manager''s census of W2 is exact: 2 holdings / 10 units');
 select is(
   (select holding_rows || '/' || total_quantity::int from public.location_stock_census(:locW2z)),
   '0/0', 'J2: a location holding only a zero row is empty (0/0)');
@@ -464,7 +461,7 @@ select throws_ok(
 set local "request.jwt.claim.sub" to :u_lm;
 select is(
   (select holding_rows || '/' || total_quantity::int from public.location_stock_census(:locW2)),
-  '3/17', 'J4: whT1 staff WITH locations:manage gets the exact org-wide census of a whT2 bin');
+  '2/10', 'J4: whT1 staff WITH locations:manage gets the exact org-wide census of a whT2 bin');
 select throws_ok(
   format($$select * from public.location_stock_census(%L)$$, :locF),
   '42501', 'forbidden', 'J5: ... but not of another org''s location');

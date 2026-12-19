@@ -79,6 +79,8 @@
 begin;
 
 select plan(87);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag; the file raises it once for its transaction, as the placing function does in the product.
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
 
 \set orgA    '\'04130000-0000-0000-0000-00000000000a\''
 \set orgB    '\'04130000-0000-0000-0000-00000000000b\''
@@ -1297,7 +1299,8 @@ select is(
   || '|' || (select string_agg(p.proname, ',' order by p.proname) from pg_proc p
     where p.pronamespace in ('public'::regnamespace, 'ledger'::regnamespace) and p.prosrc ~* 'order_catalog_visible\M'),
   'set_order_catalog_visibility|_order_items_hidden_from_orders,_return_exchange_item_ok,_return_exchange_requester_options,'
-  'add_order_request_lines,duplicate_inventory_item,inventory_list_value,public_link_eligible_items,return_exchange_candidates,'
+  -- Re-pinned by feat/list-pages-keep-groups-whole: inventory_list_page is added to the expected list: it filters on order_catalog_visible (0631).
+  'add_order_request_lines,duplicate_inventory_item,inventory_list_page,inventory_list_value,public_link_eligible_items,return_exchange_candidates,'
   'set_order_catalog_visibility,tg_inventory_items_order_visibility_guard,tg_order_request_lines_order_visibility',
   'C1: the only function that UPDATEs the column is set_order_catalog_visibility; these are every body that names it (duplicate is the one INSERT that carries it)');
 select is(

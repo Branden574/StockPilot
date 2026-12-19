@@ -2079,7 +2079,8 @@ actually fire.
   stored file is named by at most one row (`order_request_attachments_storage_path_key`).
   `anon` holds no privilege on `order_request_attachments`, `shipments` or
   `shipment_lines`; `authenticated` holds no `SELECT`, `INSERT`, `UPDATE` or
-  `DELETE` on the two shipment tables, no `UPDATE` on attachments and no
+  `DELETE` on the two shipment tables, only `SELECT` and `DELETE` on
+  attachments (the table has no `INSERT` rule since 0629, INV-C42) and no
   `DELETE` on `order_requests`. A `schedule_events` insert, update or delete
   asks `schedule:manage` and the Schedule module (an insert or update also a
   kit of the event's organization, `bundle_in_org`), and the insert keeps its
@@ -2410,6 +2411,8 @@ actually fire.
   Schedule module, and, when the event names a warehouse, write access to it
   (an update asks it of the new row as well). Reads, the other rules, every
   table privilege and every trigger are unchanged.
+  Since 0629 the attachment rows are inserted by the server only (INV-C42):
+  the terms above for a new row are the server's own checks.
 - **Why it matters**: the web and the phone write these through the member's
   own token, so the database has to hold the same rule the app asks; a rank
   name no longer stands in for the permission that was granted or taken away.
@@ -2794,6 +2797,40 @@ actually fire.
   preflight, lock prelude and post-check replayed from the recorded
   statements) and the lock footprint in
   `scripts/db-concurrency/0625_migration_lock_footprint.sh`.
+
+### INV-C42 — the rows of po_attachments and order_request_attachments are inserted by the server only
+
+- **Invariant**: a row of `public.po_attachments` or
+  `public.order_request_attachments` is inserted by the server (the web
+  services `PoAttachmentsService.add` and `OrderAttachmentsService.add`, which
+  the phone's finalize routes call), with the service-role client, after its
+  own checks of the caller, of the parent and of the stored file. Neither table
+  has an INSERT rule, and `anon` and `authenticated` hold no INSERT privilege
+  on either. Each table keeps exactly three rules: the restrictive session rule
+  `aal2_gate`, the read rule and the delete rule; `authenticated` holds SELECT
+  and DELETE on both and nothing else, `anon` holds nothing on
+  `po_attachments`, and the service role keeps every privilege. No trigger,
+  column, row or function changes.
+- **Why it matters**: the checks that decide whether a row may exist (the
+  stored file, its type, the caller's permission, the parent's state) are the
+  server's; the database states that the server is the only writer.
+- **Enforced by**: migration 0629 (the two insert rules dropped and the
+  privileges revoked), behind a preflight (both tables, each of their four
+  rules pinned by md5 of the catalog's text, the privileges, no trigger of the
+  tables' own, no function that writes either table, the service role's
+  privileges; a second run stops), a lock prelude and a post-check. A later
+  change must not grant INSERT on either table to `anon` or `authenticated`
+  and must not add a permissive INSERT or ALL rule to either table.
+- **Tested at**:
+  [`0629_attachment_rows_are_inserted_by_the_server_only.test.sql`](../../supabase/tests/0629_attachment_rows_are_inserted_by_the_server_only.test.sql)
+  (the service role's insert and the whole server flow, reads and deletes
+  of the people who do them, direct inserts refused for a manager, the owner
+  and staff holding the override, anon and update refused, the rules and
+  privileges as the catalog shows them, mutation controls, the preflight, lock
+  prelude and post-check replayed from the recorded statements),
+  [`attachment_rows_written_by_the_server.test.sql`](../../supabase/tests/attachment_rows_written_by_the_server.test.sql)
+  and the lock footprint in
+  `scripts/db-concurrency/0629_migration_lock_footprint.sh`.
 
 ---
 

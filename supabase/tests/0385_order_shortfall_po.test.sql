@@ -86,7 +86,8 @@
 
 begin;
 
-select plan(54);
+select plan(55);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: A5 listed an item with no warehouse that no caller could read (refused as not_visible), which cannot exist now; it is out of the fixture and out of A5, and A5b pins that the insert of such an item is refused (23502); the plan goes from 54 to 55 and the fixture guard's line count from 25 to 24.
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -130,7 +131,6 @@ end $s6p$;
 \set iKit    '\'03850000-0000-0000-0000-000000000f41\''
 \set iDel    '\'03850000-0000-0000-0000-000000000f42\''
 \set iMov    '\'03850000-0000-0000-0000-000000000f43\''
-\set iHid    '\'03850000-0000-0000-0000-000000000f44\''
 \set iOk     '\'03850000-0000-0000-0000-000000000f45\''
 \set iAt1    '\'03850000-0000-0000-0000-000000000f51\''
 \set iAt2    '\'03850000-0000-0000-0000-000000000f52\''
@@ -225,9 +225,6 @@ insert into public.inventory_items
   (:iKit, :orgA, :whA,  'X0385-KIT', 'Kit stock',       0, 'active', :supA1, 9,    true,  null),
   (:iDel, :orgA, :whA,  'X0385-DEL', 'Deleted item',    0, 'active', :supA1, 1,    false, now()),
   (:iMov, :orgA, :whA2, 'X0385-MOV', 'Moved item',      0, 'active', :supA1, 1,    false, null),
-  -- No warehouse: no member reads it (inventory_items_select), a manager
-  -- included, so readiness has no numbers for it.
-  (:iHid, :orgA, null,  'X0385-HID', 'Hidden item',     0, 'active', :supA1, 1,    false, null),
   (:iOk,  :orgA, :whA,  'X0385-OK',  'Fine item',       0, 'active', :supA1, 1,    false, null),
   (:iAt1, :orgA, :whA,  'X0385-AT1', 'Atomic one',      0, 'active', :supA1, 1,    false, null),
   (:iAt2, :orgA, :whA,  'X0385-AT2', 'Atomic two',      0, 'active', :supA2, 1,    false, null),
@@ -267,7 +264,6 @@ insert into public.order_request_lines (order_request_id, item_id, quantity_requ
   (:ordBad,  :iKit, 1,   '2026-09-01 10:00:00+00'),
   (:ordBad,  :iDel, 1,   '2026-09-01 10:00:01+00'),
   (:ordBad,  :iMov, 1,   '2026-09-01 10:00:02+00'),
-  (:ordBad,  :iHid, 1,   '2026-09-01 10:00:03+00'),
   (:ordBad,  :iOk,  1,   '2026-09-01 10:00:04+00'),
   (:ordPick, :iOk,  1,   '2026-09-01 10:00:00+00'),
   (:ordCanc, :iOk,  1,   '2026-09-01 10:00:00+00'),
@@ -354,7 +350,7 @@ grant all on fx, ans to authenticated;
 -- the wrong reason.
 do $$ begin
   if (select count(*) from public.order_request_lines l join public.order_requests o on o.id = l.order_request_id
-       where o.organization_id in ('03850000-0000-0000-0000-00000000000a', '03850000-0000-0000-0000-00000000000b')) <> 25 then
+       where o.organization_id in ('03850000-0000-0000-0000-00000000000a', '03850000-0000-0000-0000-00000000000b')) <> 24 then
     raise exception 'fixture: lines';
   end if;
   if not public.module_enabled('03850000-0000-0000-0000-00000000000a', 'purchase_orders')
@@ -594,8 +590,8 @@ set local role to 'authenticated';
 set local "request.jwt.claim.sub" to :mgr;
 insert into fx (who, r)
 select v.who, pg_temp.err(pg_temp.draft(:ordBad, pg_temp.l1(v.item, '1'), 'a-6')) || ' / ' || pg_temp.err_detail(pg_temp.draft(:ordBad, pg_temp.l1(v.item, '1'), 'a-6'))
-  from (values ('1 kit', :iKit::uuid), ('2 deleted', :iDel::uuid), ('3 moved', :iMov::uuid), ('4 hidden', :iHid::uuid)) v(who, item);
-insert into fx select '5 kit beside a draftable line',
+  from (values ('1 kit', :iKit::uuid), ('2 deleted', :iDel::uuid), ('3 moved', :iMov::uuid)) v(who, item);
+insert into fx select '4 kit beside a draftable line',
   pg_temp.err(pg_temp.draft(:ordBad, format('[{"item_id": "%s", "quantity": 1}, {"item_id": "%s", "quantity": 1}]', :iOk, :iKit), 'a-7'));
 reset role;
 select is(
@@ -603,9 +599,12 @@ select is(
   '1 kit=P0001:item_not_draftable:item_not_draftable / {"' || :iKit || E'": "kit_stock"}\n'
   '2 deleted=P0001:item_not_draftable:item_not_draftable / {"' || :iDel || E'": "item_deleted"}\n'
   '3 moved=P0001:item_not_draftable:item_not_draftable / {"' || :iMov || E'": "item_moved"}\n'
-  '4 hidden=P0001:item_not_draftable:item_not_draftable / {"' || :iHid || E'": "not_visible"}\n'
-  '5 kit beside a draftable line=P0001:item_not_draftable:item_not_draftable',
-  'A5: a kit''s stock, a deleted item, an item that belongs to another warehouse and an item the caller cannot read: P0001 item_not_draftable, detail {item: why}; beside a draftable line too');
+  '4 kit beside a draftable line=P0001:item_not_draftable:item_not_draftable',
+  'A5: a kit''s stock, a deleted item and an item that belongs to another warehouse: P0001 item_not_draftable, detail {item: why}; beside a draftable line too');
+select throws_ok(
+  format($$insert into public.inventory_items (organization_id, sku, name, quantity_on_hand, status) values (%L, 'X0385-HID', 'Hidden item', 0, 'active')$$, :orgA),
+  '23502', null,
+  'A5b: an item with no warehouse (the one no caller could read, refused as not_visible) cannot be made: every record keeps a warehouse');
 select is(pg_temp.pos(), :posA,
   'A6: no argument refusal wrote a purchase order (the draftable line beside the kit was not drafted either)');
 delete from fx;

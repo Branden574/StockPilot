@@ -31,6 +31,9 @@
 
 begin;
 select plan(44);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag; the file raises it once for its transaction, as the placing function does in the product.
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
+-- Re-pinned by fix/every-record-keeps-a-warehouse: case 39 pinned that a kit component with no warehouse (read by no one) is refused when the kit is handed out, and case 41 that it stayed untouched; no record may lack a warehouse now, so the component fixture and its kit are gone, case 39 pins that the insert of a component with no warehouse is refused (23502), and case 41 keeps the other two quantities. The plan is unchanged.
 
 \set org     '\'03650000-0000-0000-0000-00000000000a\''
 \set u_mgr   '\'03650000-0000-0000-0000-0000000000a1\''
@@ -57,10 +60,8 @@ select plan(44);
 \set bunP    '\'03650000-0000-0000-0000-0000000000f2\''
 \set bunAsm  '\'03650000-0000-0000-0000-0000000000f3\''
 \set bunDel  '\'03650000-0000-0000-0000-0000000000f4\''
-\set bunNull '\'03650000-0000-0000-0000-0000000000f5\''
 \set bunDP   '\'03650000-0000-0000-0000-0000000000f6\''
 \set compDel '\'03650000-0000-0000-0000-0000000000c8\''
-\set compNul '\'03650000-0000-0000-0000-0000000000c9\''
 \set phDel   '\'03650000-0000-0000-0000-0000000000ca\''
 \set ordNon2 '\'03650000-0000-0000-0000-0000000000d7\''
 \set ordLine '\'03650000-0000-0000-0000-0000000000d8\''
@@ -106,9 +107,6 @@ insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, is_bundle, deleted_at) values
   (:compDel, :org, :whA, 'S2-CDEL', 'Deleted component 0365', 5, 'active', 'product', false, now()),
   (:phDel,   :org, :whA, '__BUNDLE__DEL0365', 'Deleted kit item 0365', 3, 'active', 'product', true, now());
-insert into public.inventory_items
-  (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type) values
-  (:compNul, :org, null, 'S2-CNUL', 'No-warehouse component 0365', 5, 'active', 'product');
 
 insert into public.order_requests (id, organization_id, warehouse_id, status, source, requester_user_id, fulfillment_type) values
   (:ordDup,  :org, :whA, 'pending_approval', 'internal', :u_stf, 'pickup'),
@@ -129,23 +127,24 @@ insert into public.order_request_lines (order_request_id, item_id, quantity_requ
 -- The picked order holds 1 of the rental item; a rental that is out holds 2.
 insert into public.rentals (id, organization_id, warehouse_id, borrower_name, expected_return_at, status)
 values (:rentR, :org, :whA, 'Borrower 0365', now() + interval '7 days', 'out');
+-- Re-pinned by db/order-rental-line-refusals: an order hold is never for a rental item, so the picked order's hold is written while the item is not yet a rental and the item is made one after (the state this file's rental checks need).
+update public.inventory_items set is_rental = false where id = :itemR;
 insert into public.stock_reservations (organization_id, item_id, warehouse_id, order_request_id, rental_id, quantity) values
   (:org, :itemR, :whA, :ordPick, null,   1),
   (:org, :itemR, :whA, null,     :rentR, 2);
+update public.inventory_items set is_rental = true where id = :itemR;
 
 insert into public.bundles (id, organization_id, name, is_active, preassembly_enabled, phantom_item_id) values
   (:bunA,   :org, 'Kit A 0365',   true, false, null),
   (:bunP,   :org, 'Kit P 0365',   true, true,  :phA),
   (:bunAsm, :org, 'Kit Asm 0365', true, true,  null),
   (:bunDel, :org, 'Kit Del 0365', true, false, null),
-  (:bunNull, :org, 'Kit Null 0365', true, false, null),
   (:bunDP,  :org, 'Kit DP 0365',  true, true,  :phDel);
 insert into public.bundle_components (bundle_id, item_id, quantity, is_optional) values
   (:bunA,   :compA, 1, false),
   (:bunP,   :compB, 1, false),
   (:bunAsm, :compA, 1, false),
   (:bunDel, :compDel, 1, false),
-  (:bunNull, :compNul, 1, false),
   (:bunDP,  :compA, 1, false);
 
 -- ═══ PART 1: approve_order_request ══════════════════════════════════════════
@@ -407,20 +406,19 @@ select throws_ok(
   'P0001', 'insufficient_stock',
   '38: a deleted component is never drawn, even with stock in the warehouse');
 select throws_ok(
-  format($$select public.distribute_bundle(%L, 1, %L, false, null, 'x', null)$$, :bunNull, :whB),
-  'P0001', 'component_not_visible',
-  '39: a required component the caller cannot see (RLS hides items with no warehouse) is refused, not skipped');
+  format($$insert into public.inventory_items (organization_id, sku, name, status, item_type) values (%L, 'S2-CNUL', 'No-warehouse component 0365', 'active', 'product')$$, :org),
+  '23502', null,
+  '39: a component with no warehouse cannot exist: the insert is refused (every record keeps a warehouse), so no kit has a component the caller cannot see');
 select lives_ok(
   format($$select public.distribute_bundle(%L, 1, %L, false, null, 'x', null)$$, :bunDP, :whA),
   '40: handing out a kit whose kit item was deleted builds it from components');
 reset role;
 select is(
   (select trim_scale(quantity_on_hand)::text from public.inventory_items where id = :compDel)
-   || '|' || (select trim_scale(quantity_on_hand)::text from public.inventory_items where id = :compNul)
    || '|' || (select trim_scale(quantity_on_hand)::text from public.inventory_items where id = :phDel)
    || '|' || (select count(*)::text from public.stock_movements where item_id = :compA and movement_type = 'bundle_shortage'),
-  '5|5|3|0',
-  '41: deleted component untouched (5), hidden no-warehouse component untouched (5), deleted kit item untouched (3), and no shortage row on A''s component for the handout at B');
+  '5|3|0',
+  '41: deleted component untouched (5), deleted kit item untouched (3), and no shortage row on A''s component for the handout at B');
 set local "request.jwt.claim.sub"  to :u_stf;
 set local role to 'authenticated';
 insert into created_req
