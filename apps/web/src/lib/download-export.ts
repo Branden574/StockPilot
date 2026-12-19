@@ -101,6 +101,9 @@ async function errorFromResponse(res: Response): Promise<Error> {
   return new Error(words ?? 'Export failed. Please try again.');
 }
 
+export const DOWNLOAD_STOPPED_COPY =
+  'The download stopped before the end, so no file was saved. Try again, or narrow the filters.';
+
 export async function downloadInventoryExport(
   req: InventoryExportRequest,
   opts: DownloadExportOptions = {},
@@ -116,7 +119,15 @@ export async function downloadInventoryExport(
     throw await errorFromResponse(res);
   }
   opts.onStage?.('downloading');
-  const blob = await res.blob();
+  let blob: Blob;
+  try {
+    blob = await res.blob();
+  } catch (e) {
+    // The answer began (200) and the read of it broke off: a streamed file
+    // that stopped, or a lost connection. Nothing is saved.
+    if (opts.signal?.aborted) throw e;
+    throw new Error(DOWNLOAD_STOPPED_COPY);
+  }
   const cd = res.headers.get('Content-Disposition') ?? '';
   const match = cd.match(/filename="?([^"]+)"?/i);
   const filename = match?.[1] ?? `inventory-export.${req.format}`;

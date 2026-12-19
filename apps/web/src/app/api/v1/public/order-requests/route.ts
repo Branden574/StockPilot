@@ -15,6 +15,7 @@ import { hasArrayLongerThan } from '@/lib/oversized-array';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
+import { fetchAllRowsByIds } from '@/server/services/lib/fetch-by-ids';
 import { isLinkOpen } from '@/server/services/public-catalog';
 
 import type { OrderRequestRow } from '@/server/services/order-requests';
@@ -485,19 +486,40 @@ export async function POST(req: NextRequest) {
   const noteKitStock = (row: { name?: string | null; is_bundle?: boolean | null }) => {
     if (row.is_bundle === true) kitStockNames.push(row.name?.trim() || 'One of the items');
   };
+  // Lines on a rental item (lent through Rentals, never ordered), refused
+  // below after the kit refusal and before anything is written.
+  const rentalNames: string[] = [];
+  const noteRental = (row: { name?: string | null; is_rental?: boolean | null }) => {
+    if (row.is_rental === true) rentalNames.push(row.name?.trim() || 'One of the items');
+  };
 
   if (link) {
-    const { data: eligibleRows, error: eligErr } = await admin.rpc(
-      'public_link_eligible_items',
-      { p_link_id: link.id, p_warehouse_id: body.warehouseId },
-    );
-    if (eligErr) {
+    // Asked about EXACTLY the submitted ids (a filter on the function's own
+    // answer), never the link's whole catalog: the data API answers at most
+    // 1,000 rows to one read, and a request for an item past them would be
+    // refused although the page shows it. At most MAX_LINES (100) ids, one
+    // batch; the helper batches a longer list under the address limit, and a
+    // batch that fails fails the submit (an unread item is never eligible).
+    let eligibleRows: Array<{ item_id: string; max_qty: number | null }>;
+    try {
+      eligibleRows = await fetchAllRowsByIds<{ item_id: string; max_qty: number | null }>(
+        itemIds,
+        (batch) => (from, to) =>
+          admin
+            .rpc('public_link_eligible_items', { p_link_id: link.id, p_warehouse_id: body.warehouseId })
+            .in('item_id', batch)
+            .order('item_id', { ascending: true })
+            .range(from, to) as unknown as PromiseLike<{
+            data: Array<{ item_id: string; max_qty: number | null }> | null;
+            error: { message: string } | null;
+          }>,
+        { requireList: 'public_link_eligible_items' },
+      );
+    } catch {
       return NextResponse.json({ error: 'internal_error' }, { status: 500 });
     }
     const maxQtyByItem = new Map<string, number | null>(
-      ((eligibleRows ?? []) as Array<{ item_id: string; max_qty: number | null }>).map(
-        (r) => [r.item_id, r.max_qty],
-      ),
+      eligibleRows.map((r) => [r.item_id, r.max_qty]),
     );
     for (const line of dedupedLines) {
       if (!maxQtyByItem.has(line.itemId)) {
@@ -525,7 +547,7 @@ export async function POST(req: NextRequest) {
     // never returned to the requester).
     const { data: items, error: itemsErr } = await admin
       .from('inventory_items')
-      .select('id, name, unit_cost, is_bundle')
+      .select('id, name, unit_cost, is_bundle, is_rental')
       .eq('organization_id', organizationId)
       // in-list-bound: a request's distinct items; lineSchema caps lines at 100
       .in('id', itemIds);
@@ -537,9 +559,11 @@ export async function POST(req: NextRequest) {
       name: string | null;
       unit_cost: number | string | null;
       is_bundle: boolean | null;
+      is_rental: boolean | null;
     }>) {
       itemMap.set(row.id, { unitCost: Number(row.unit_cost) || 0 });
       noteKitStock(row);
+      noteRental(row);
     }
   } else {
     // Legacy fallback (org token without a links row): the pre-0261 checks —
@@ -548,7 +572,7 @@ export async function POST(req: NextRequest) {
     const { data: items, error: itemsErr } = await admin
       .from('inventory_items')
       .select(
-        'id, name, warehouse_id, unit_cost, item_type, status, deleted_at, is_bundle, order_catalog_visible',
+        'id, name, warehouse_id, unit_cost, item_type, status, deleted_at, is_bundle, is_rental, order_catalog_visible',
       )
       .eq('organization_id', organizationId)
       // in-list-bound: a request's distinct items; lineSchema caps lines at 100
@@ -565,6 +589,7 @@ export async function POST(req: NextRequest) {
       status: string;
       deleted_at: string | null;
       is_bundle: boolean | null;
+      is_rental?: boolean | null;
       order_catalog_visible?: boolean | null;
     };
     for (const row of (items ?? []) as ItemRow[]) {
@@ -576,6 +601,7 @@ export async function POST(req: NextRequest) {
       if (row.item_type !== 'book') continue;
       if (row.warehouse_id !== body.warehouseId) continue;
       itemMap.set(row.id, { unitCost: Number(row.unit_cost) || 0 });
+      noteRental(row);
     }
     for (const line of dedupedLines) {
       if (!itemMap.has(line.itemId)) {
@@ -598,6 +624,19 @@ export async function POST(req: NextRequest) {
       {
         error: 'invalid_line',
         message: `${kitStockNames[0]} is a pre-assembled kit and can't be put on an order. Please remove it and order the kit's items instead.`,
+      },
+      { status: 400 },
+    );
+  }
+
+  // 5c. A rental item is lent and returned through Rentals, not ordered. The
+  // eligibility function does not leave it out, so it is refused here, whole,
+  // before anything is written, in the same shape as the kit refusal.
+  if (rentalNames.length > 0) {
+    return NextResponse.json(
+      {
+        error: 'invalid_line',
+        message: `${rentalNames[0]} is a rental item and can't be put on an order. Please remove it and submit again.`,
       },
       { status: 400 },
     );

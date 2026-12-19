@@ -1,4 +1,4 @@
-import { toCsv } from '@/lib/csv';
+import { csvRow, toCsv } from '@/lib/csv';
 
 import { fieldHeading, type InventoryExportField } from './field-registry';
 import type { InventoryExportSourceRow } from './source-row';
@@ -23,22 +23,43 @@ export interface InventoryCsvInput {
   truncatedNote?: string;
 }
 
-export function toInventoryCsv(input: InventoryCsvInput): string {
-  const headings = input.fields.map((field) =>
-    fieldHeading(field, { format: 'csv', itemType: input.itemTypeKind }),
-  );
+/** The column headings of a field-driven CSV, in field order. */
+export function inventoryCsvHeadings(
+  fields: readonly InventoryExportField[],
+  itemTypeKind: 'book' | 'other',
+): string[] {
+  return fields.map((field) => fieldHeading(field, { format: 'csv', itemType: itemTypeKind }));
+}
 
-  const rows = input.rows.map((row) => {
-    const record: Record<string, string | number> = {};
-    input.fields.forEach((field, index) => {
-      const value = field.value(row);
-      // '' rather than null/undefined: toCsv would render either as an empty
-      // cell anyway, but keeping the type narrow means no path can ever emit
-      // the literal text "undefined".
-      record[headings[index]!] = value === null || value === undefined ? '' : value;
-    });
-    return record;
+function inventoryCsvRecord(
+  fields: readonly InventoryExportField[],
+  headings: readonly string[],
+  row: InventoryExportSourceRow,
+): Record<string, string | number> {
+  const record: Record<string, string | number> = {};
+  fields.forEach((field, index) => {
+    const value = field.value(row);
+    // '' rather than null/undefined: toCsv would render either as an empty
+    // cell anyway, but keeping the type narrow means no path can ever emit
+    // the literal text "undefined".
+    record[headings[index]!] = value === null || value === undefined ? '' : value;
   });
+  return record;
+}
+
+/** One data line of a field-driven CSV: every cell through the formula guard
+ *  and RFC 4180 quoting (csvRow), exactly as toInventoryCsv writes it. */
+export function inventoryCsvRowLine(
+  fields: readonly InventoryExportField[],
+  headings: readonly string[],
+  row: InventoryExportSourceRow,
+): string {
+  return csvRow([...headings], inventoryCsvRecord(fields, headings, row));
+}
+
+export function toInventoryCsv(input: InventoryCsvInput): string {
+  const headings = inventoryCsvHeadings(input.fields, input.itemTypeKind);
+  const rows = input.rows.map((row) => inventoryCsvRecord(input.fields, headings, row));
 
   const body = toCsv(headings, rows);
   return input.truncatedNote ? `${body}\n${input.truncatedNote}` : body;

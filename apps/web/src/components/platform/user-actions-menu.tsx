@@ -12,6 +12,7 @@ import {
   OrderItemsAccessDialog,
   type OrderItemsAccessTarget,
 } from '@/components/platform/order-items-access-dialog';
+import { RecoverAccessDialog } from '@/components/platform/recover-access-dialog';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -19,6 +20,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { recoverAccountAccessAction } from '@/server/actions/platform/account-recovery';
 import {
   disableUserAccountAction,
   reenableUserAccountAction,
@@ -144,11 +146,16 @@ export function UserActionsMenu({
   const [pending, start] = React.useTransition();
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [accessOpen, setAccessOpen] = React.useState(false);
+  const [recoverOpen, setRecoverOpen] = React.useState(false);
   // NOT derived from `disabledAt` — see the note above. The only gates are the
   // ones the server itself applies (protected admin) or that the confirm dialog
   // physically needs (an email to type). Re-enable has neither, so it is
   // rendered unconditionally below.
   const canDisable = !protectedAdmin && email !== null && email.length > 0;
+  // Recover access: the same two courtesies (a platform administrator's
+  // account is refused by the server on its VERIFIED address; the typed
+  // address is the confirmation).
+  const canRecover = canDisable;
   // `disabledAt` no longer decides WHICH actions exist — only which one leads,
   // so a disabled row and an active row do not offer identical guidance.
   const isDisabled = disabledAt !== null;
@@ -217,6 +224,26 @@ export function UserActionsMenu({
     });
   }
 
+  function onRecover(confirmEmail: string) {
+    start(async () => {
+      const res = await withStepUp(() =>
+        recoverAccountAccessAction({ targetUserId: userId, confirmEmail }),
+      );
+      if (!res.ok) {
+        // The dialog stays open, so the typed address and the sentence are
+        // both still in front of the administrator.
+        toast.error(res.error.message);
+        return;
+      }
+      setRecoverOpen(false);
+      // A recovery that did not finish keeps its gaps on screen as an error:
+      // the message names each one.
+      if (res.data.complete) toast.success(res.data.message);
+      else toast.error(res.data.message);
+      router.refresh();
+    });
+  }
+
   function onReenable() {
     start(async () => {
       const res = await withStepUp(() => reenableUserAccountAction({ targetUserId: userId }));
@@ -240,6 +267,18 @@ export function UserActionsMenu({
       }}
     >
       Disable account...
+    </DropdownMenuItem>
+  ) : null;
+  const recoverItem = canRecover ? (
+    <DropdownMenuItem
+      onSelect={(e) => {
+        // As Disable: keep the menu from closing first, so focus moves into
+        // the dialog.
+        e.preventDefault();
+        setRecoverOpen(true);
+      }}
+    >
+      Recover account access...
     </DropdownMenuItem>
   ) : null;
   const reenableItem = <DropdownMenuItem onSelect={onReenable}>Re-enable account</DropdownMenuItem>;
@@ -274,6 +313,7 @@ export function UserActionsMenu({
           ) : null}
           <DropdownMenuItem onSelect={onReset}>Send password reset...</DropdownMenuItem>
           {accessItem}
+          {recoverItem}
           {isDisabled ? (
             <>
               {reenableItem}
@@ -297,6 +337,15 @@ export function UserActionsMenu({
           email={email}
           pending={pending}
           onConfirm={onDisable}
+        />
+      )}
+      {canRecover && email !== null && (
+        <RecoverAccessDialog
+          open={recoverOpen}
+          onOpenChange={setRecoverOpen}
+          email={email}
+          pending={pending}
+          onConfirm={onRecover}
         />
       )}
       {orderItemsAccess && (

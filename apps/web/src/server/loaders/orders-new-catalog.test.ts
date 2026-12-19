@@ -1477,8 +1477,8 @@ describe('loadChartersForWarehouse: every delivery site, past 1000 links', () =>
     });
   });
 
-  // F11-3: the sites entry is one value per warehouse; past 2 MB Next drops it.
-  it('past 75 % of 2 MB: reports the entry once, with the organization read only then', async () => {
+  // Re-pinned by perf/large-cached-lists-stay-cacheable (F11-3): the sites entry no longer reports its size (past the budget it is stored in pieces, so Next's 2 MB limit is not a cliff for it).
+  it('past 75 % of 2 MB: reports nothing and never reads the organization', async () => {
     const big = Array.from({ length: 1100 }, (_, i) => {
       const l = link(i, 'active');
       return { ...l, charter: { ...l.charter, name: `${'n'.repeat(1400)}${String(i).padStart(4, '0')}` } };
@@ -1491,28 +1491,8 @@ describe('loadChartersForWarehouse: every delivery site, past 1000 links', () =>
 
     const sites = await loadChartersForWarehouse(WH);
     expect(sites).toHaveLength(1100);
-
-    const sizeReports = () =>
-      reportError.mock.calls.filter(
-        (c) => (c[1] as { tag?: string } | undefined)?.tag === 'cache_entry_size.orders_new_delivery_sites',
-      );
-    await vi.waitFor(() => expect(sizeReports()).toHaveLength(1));
-    expect(sizeReports()[0]?.[1]).toEqual({
-      tag: 'cache_entry_size.orders_new_delivery_sites',
-      level: 'warning',
-      organizationId: ORG,
-      extra: {
-        entry: 'orders_new_delivery_sites',
-        bytes: JSON.stringify(JSON.stringify(sites)).length,
-        limitBytes: 2 * 1024 * 1024,
-        warehouseId: WH,
-        count: 1100,
-      },
-    });
-
-    // a second recompute inside the hour reports nothing more
-    await loadChartersForWarehouse(WH);
-    expect(sizeReports()).toHaveLength(1);
+    expect(stub.fromCalls).not.toContain('warehouses');
+    expect(reportError).not.toHaveBeenCalled();
   });
 
   it('a normal warehouse reports nothing and never reads the organization', async () => {
@@ -1730,7 +1710,8 @@ describe('thumb map: bounded to what the pages show, signed in chunks, never sil
     for (let i = 0; i < 19; i += 1) expect(media[`ok-${i}`]?.lqip).toBeNull();
   });
 
-  it('warns with the warehouse, entry count and size past 1.5 MB serialized, and not below', async () => {
+  // Re-pinned by perf/order-catalog-signs-the-shown-photos (F11-2): the 1.5 MB warning is dropped with the 2 MB cliff.
+  it('no longer warns or reports past 1.5 MB serialized: the map is stored in pieces, so there is no cliff', async () => {
     // Next skips caching an entry over 2 MB with only its own warning; this
     // one comes first. Long tokens stand in for real ~550-char signed URLs.
     const LIMIT = 1.5 * 1024 * 1024;
@@ -1752,31 +1733,12 @@ describe('thumb map: bounded to what the pages show, signed in chunks, never sil
     const above = await run(1500);
     expect(above.size).toBeGreaterThan(LIMIT);
     expect(above.entries).toBe(1000);
-    expect(above.thumbWarnings).toHaveLength(1);
-    expect(above.thumbWarnings[0]).toContain(WH);
-    expect(above.thumbWarnings[0]).toContain('1000 entries');
-    expect(above.thumbWarnings[0]).toContain(`${above.size} chars`);
-    // ... and reports it (F11-3): entry, size, org and warehouse, no urls.
-    const reports = reportError.mock.calls.filter(
-      (c) => (c[1] as { tag?: string } | undefined)?.tag === 'cache_entry_size.orders_new_thumbmap',
-    );
-    expect(reports).toEqual([
-      [
-        expect.any(Error),
-        {
-          tag: 'cache_entry_size.orders_new_thumbmap',
-          level: 'warning',
-          organizationId: ORG,
-          extra: {
-            entry: 'orders_new_thumbmap',
-            bytes: above.size,
-            limitBytes: 2 * 1024 * 1024,
-            warehouseId: WH,
-            count: 1000,
-          },
-        },
-      ],
-    ]);
+    expect(above.thumbWarnings).toEqual([]);
+    expect(
+      reportError.mock.calls.filter((c) =>
+        String((c[1] as { tag?: string } | undefined)?.tag).startsWith('cache_entry_size.'),
+      ),
+    ).toEqual([]);
 
     const below = await run(1400);
     expect(below.size).toBeLessThan(LIMIT);
