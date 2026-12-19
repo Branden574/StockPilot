@@ -7,6 +7,8 @@ import { readAppVersionHeaders } from '@/lib/app-version-headers';
 import { apiContextGate } from '@/server/lib/api-context-gate';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { ItemImagesService } from '@/server/services/item-images';
+import { ServiceError } from '@/server/services/context';
+import { expireOrdersPhotoMaps } from '@/server/services/lib/orders-photo-map-expiry';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
@@ -17,6 +19,9 @@ export const dynamic = 'force-dynamic';
  * stored photo's check and the thumbnail write, is held to the same time.
  */
 export const maxDuration = 60;
+
+/** The refusals that come before any photo row or file is written. */
+const PHOTO_UNTOUCHED_CODES: ReadonlySet<string> = new Set(['validation_error', 'forbidden', 'not_found', 'unauthenticated']);
 
 /**
  * `path` is the mint's answer, sent back unchanged. There is NO thumbnail
@@ -110,8 +115,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       replacePrimary: parsed.data.replacePrimary ?? false,
       app: readAppVersionHeaders(req.headers),
     });
+    // The photo (and, for Replace photo, the removal of the earlier one) is
+    // written: the organization's order photo maps show it from the next read.
+    expireOrdersPhotoMaps(ctx.organizationId, 'item_images.phone_finalize');
     return NextResponse.json(res);
   } catch (e) {
+    // A refusal before anything was written (a bad request, no permission, no
+    // such item) changes no photo. Anything else (a conflict that took its
+    // photo back, a failed step) may have changed rows on the way.
+    if (!(e instanceof ServiceError && PHOTO_UNTOUCHED_CODES.has(e.code))) {
+      expireOrdersPhotoMaps(ctx.organizationId, 'item_images.phone_finalize');
+    }
     return serviceErrorResponse(e, 'api.v1.items.images.finalize');
   }
 }

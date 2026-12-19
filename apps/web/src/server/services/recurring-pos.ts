@@ -11,7 +11,8 @@ import { shouldAutoSend } from './auto-reorder';
 import { PurchaseOrdersService, refusedDestination } from './purchase-orders';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { whereOrderableItem } from './lib/orderable-items';
-import { fetchAllRows } from './lib/paginate';
+import { fetchAllRowsKeyset } from './lib/keyset-rows';
+import { fetchAllRows, PAGE_SIZE } from './lib/paginate';
 import { audit, insertAuditRowReported } from './audit';
 
 // ── Zod schema ──────────────────────────────────────────────────────────────
@@ -631,15 +632,23 @@ export class RecurringPoTemplatesService {
     };
     const poRow = po as PoRow;
 
-    const { data: lines, error: linesError } = await this.ctx.supabase
-      .from('purchase_order_items')
-      .select('item_id, quantity_ordered, unit_cost')
-      .eq('purchase_order_id', poId);
-
-    if (linesError) throw new ServiceError('internal_error', linesError.message);
-
-    type LineRow = { item_id: string | null; quantity_ordered: number; unit_cost: number };
-    const withItem = ((lines ?? []) as LineRow[]).filter(
+    // EVERY line, page by page (keyset on the line's id): the data API cuts one
+    // read at 1,000 rows, and a template seeded from the first 1,000 of a
+    // larger order was saved as if it were the whole order.
+    type LineRow = { id: string; item_id: string | null; quantity_ordered: number; unit_cost: number };
+    const ctx = this.ctx;
+    const lines = await fetchAllRowsKeyset<LineRow>(
+      'id',
+      (after) => {
+        const q = ctx.supabase
+          .from('purchase_order_items')
+          .select('id, item_id, quantity_ordered, unit_cost')
+          .eq('purchase_order_id', poId);
+        return (after === null ? q : q.gt('id', after)).order('id', { ascending: true }).limit(PAGE_SIZE);
+      },
+      'purchase_order_items',
+    );
+    const withItem = lines.filter(
       (l): l is LineRow & { item_id: string } => Boolean(l.item_id),
     );
     const refused = await this.notOrderable(withItem.map((l) => l.item_id));

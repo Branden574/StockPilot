@@ -38,6 +38,7 @@ overrides:
   js-yaml@4: '>=4.3.2 <5'
   ts-deepmerge: '>=8.0.0'
   uuid: '>=11.1.1'
+  exceljs>uuid: ^11.1.1
   yaml@2: '>=2.8.3'
   diff@7: 8.0.3
   '@babel/core@7': '>=7.29.6 <8'
@@ -7606,6 +7607,10 @@ packages:
     resolution: {integrity: sha512-pMZTvIkT1d+TFGvDOqodOclx0QWkkgi6Tdoa8gC8ffGAAqz9pzPTZWAybbsHHoED/ztMtkv/VoYTYyShUn81hA==}
     engines: {node: '>= 0.4.0'}
 
+  uuid@11.1.1:
+    resolution: {integrity: sha512-vIYxrBCC/N/K+Js3qSN88go7kIfNPssr/hHCesKCQNAjmgvYS2oqr69kIufEG+O4+PfezOH4EbIeHCfFov8ZgQ==}
+    hasBin: true
+
   uuid@14.0.2:
     resolution: {integrity: sha512-xZe/16rV4aa+HGSOCiY2YeLT1OybRLrrkL/Rqaq7p7GMVXjFh+6wN4oMYgjFmnSnhY8t6Xpdl2l9qmnHYuMHwQ==}
     hasBin: true
@@ -12738,7 +12743,7 @@ snapshots:
       saxes: 5.0.1
       tmp: 0.2.7
       unzipper: 0.12.5
-      uuid: 14.0.2
+      uuid: 11.1.1
 
   expect-type@1.4.0: {}
 
@@ -16307,6 +16312,8 @@ snapshots:
   util-deprecate@1.0.2: {}
 
   utils-merge@1.0.1: {}
+
+  uuid@11.1.1: {}
 
   uuid@14.0.2: {}
 

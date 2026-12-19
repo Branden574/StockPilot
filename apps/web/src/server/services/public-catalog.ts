@@ -6,7 +6,9 @@ import { LINK_UNCHECKED_DIGEST } from '@/lib/known-error-states';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
 
+import { ServiceError } from './context';
 import { fetchAllRowsByIds, reportDegradedRead, settleAsDataError } from './lib/fetch-by-ids';
+import { fetchAllRows } from './lib/paginate';
 import {
   forgetOrgPublicCatalogs,
   keptPublicCatalog,
@@ -108,7 +110,7 @@ export interface PublicRequestContext {
 const PUBLIC_BUCKET_LOW_THRESHOLD = 5;
 
 /** Hard cap on catalog size, matching the previous loader. */
-const CATALOG_LIMIT = 500;
+export const CATALOG_LIMIT = 500;
 
 /**
  * External cover URL to ship in the initial SSR payload. ISBN-imported books
@@ -335,6 +337,9 @@ interface EligibleRow {
  * deep-frozen, because every request on the instance reads the same objects.
  */
 interface KeptPublicCatalog {
+  /** Eligible items of the load that are rental items: never shown, and held
+   *  here so a view does not read the details again for them. */
+  rentalIds: ReadonlySet<string>;
   /** Sorted for display, at most CATALOG_LIMIT. Their maxQty is not used:
    *  each view takes it from its own eligibility answer. */
   items: readonly Readonly<PublicCatalogItem>[];
@@ -357,7 +362,7 @@ function idSetDigest(ids: readonly string[]): string {
 function keptCovers(entry: KeptPublicCatalog, freshIds: readonly string[]): boolean {
   if (entry.cutFrom !== null) return entry.cutFrom === idSetDigest(freshIds);
   const held = new Set(entry.items.map((i) => i.id));
-  return freshIds.every((id) => held.has(id));
+  return freshIds.every((id) => held.has(id) || entry.rentalIds.has(id));
 }
 
 function deepFreeze(items: PublicCatalogItem[]): readonly Readonly<PublicCatalogItem>[] {
@@ -368,21 +373,108 @@ function deepFreeze(items: PublicCatalogItem[]): readonly Readonly<PublicCatalog
   return Object.freeze(items);
 }
 
+/**
+ * The link's WHOLE eligible set, in item-id order, one window of 1,000 after
+ * another. One unranged read of the function answered at most 1,000 rows (the
+ * data API's cap) and, with no ORDER BY, an arbitrary 1,000 of a larger set
+ * that a stock write could change. A window that fails throws: a part of the
+ * set is never taken for the whole.
+ */
+export async function readEligibleItems(
+  admin: ReturnType<typeof createAdminClient>,
+  linkId: string,
+  warehouseId: string,
+): Promise<EligibleRow[]> {
+  try {
+    return await fetchAllRows<EligibleRow>(
+      (from, to) =>
+        admin
+          .rpc('public_link_eligible_items', { p_link_id: linkId, p_warehouse_id: warehouseId })
+          .order('item_id', { ascending: true })
+          .range(from, to) as unknown as PromiseLike<{
+          data: EligibleRow[] | null;
+          error: { message: string } | null;
+        }>,
+      { requireList: 'public_link_eligible_items' },
+    );
+  } catch (err) {
+    const detail =
+      err instanceof ServiceError ? (err.internalDetail ?? err.message) : (err as Error).message;
+    throw new Error(`public catalog eligibility failed: ${detail}`);
+  }
+}
+
+/** The page's order: by the name shown, then by id so ties never move. */
+function pageOrder(
+  a: { id: string; name: string; public_display_name: string | null },
+  b: { id: string; name: string; public_display_name: string | null },
+): number {
+  return (
+    (a.public_display_name ?? a.name).localeCompare(b.public_display_name ?? b.name) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+/**
+ * The items the page shows: the first CATALOG_LIMIT of the eligible set by
+ * display name. One rule for the page and the photo map, so every photo is for
+ * a shown item and no item shown lacks one. A set of CATALOG_LIMIT or fewer is
+ * shown whole and reads nothing; a larger set reads each item's name (batched,
+ * three columns) and THROWS on a failed batch.
+ */
+export async function pickShownEligible(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  eligible: readonly EligibleRow[],
+): Promise<EligibleRow[]> {
+  if (eligible.length <= CATALOG_LIMIT) return [...eligible];
+  const names = await fetchAllRowsByIds<{
+    id: string;
+    name: string;
+    public_display_name: string | null;
+    is_rental?: boolean | null;
+  }>(
+    eligible.map((r) => r.item_id),
+    (batch) => (from, to) =>
+      admin
+        .from('inventory_items')
+        .select('id, name, public_display_name, is_rental')
+        .eq('organization_id', orgId)
+        .in('id', batch)
+        .order('id')
+        .range(from, to),
+  );
+  // A rental item is never offered, so it takes none of the shown places.
+  const offered = names.filter((n) => n.is_rental !== true);
+  offered.sort(pageOrder);
+  const shown = new Set(offered.slice(0, CATALOG_LIMIT).map((n) => n.id));
+  return eligible.filter((r) => shown.has(r.item_id));
+}
+
+/** What the page shows and how many items the link holds in all. */
+export interface PublicCatalogView {
+  items: PublicCatalogItem[];
+  /** Every eligible item of the link in this warehouse (the shown ones are at most CATALOG_LIMIT). */
+  total: number;
+}
+
 export async function getPublicCatalogForLink(
   link: Pick<PublicLinkConfig, 'id' | 'organizationId' | 'availabilityDisplay'>,
   warehouseId: string,
 ): Promise<PublicCatalogItem[]> {
+  return (await getPublicCatalogViewForLink(link, warehouseId)).items;
+}
+
+export async function getPublicCatalogViewForLink(
+  link: Pick<PublicLinkConfig, 'id' | 'organizationId' | 'availabilityDisplay'>,
+  warehouseId: string,
+): Promise<PublicCatalogView> {
   const admin = createAdminClient();
 
   // 1. THE eligibility predicate (shared with submit), on EVERY view: which
   // items are shown and their per-request caps never come from memory.
-  const { data: eligibleRows, error: eligErr } = await admin.rpc('public_link_eligible_items', {
-    p_link_id: link.id,
-    p_warehouse_id: warehouseId,
-  });
-  if (eligErr) throw new Error(`public catalog eligibility failed: ${eligErr.message}`);
-  const eligible = (eligibleRows ?? []) as EligibleRow[];
-  if (eligible.length === 0) return [];
+  const eligible = await readEligibleItems(admin, link.id, warehouseId);
+  if (eligible.length === 0) return { items: [], total: 0 };
   const freshIds = eligible.map((r) => r.item_id);
   const maxQtyByItem = new Map<string, number | null>(eligible.map((r) => [r.item_id, r.max_qty]));
 
@@ -396,14 +488,15 @@ export async function getPublicCatalogForLink(
     availabilityDisplay: link.availabilityDisplay,
   };
   const load = async (): Promise<KeptPublicCatalog> => ({
-    items: deepFreeze(
-      await loadPublicCatalogDetails(
+    ...(await (async () => {
+      const loaded = await loadPublicCatalogDetails(
         admin,
         link.organizationId,
-        eligible,
+        await pickShownEligible(admin, link.organizationId, eligible),
         link.availabilityDisplay,
-      ),
-    ),
+      );
+      return { items: deepFreeze(loaded.items), rentalIds: loaded.rentalIds };
+    })()),
     cutFrom: eligible.length > CATALOG_LIMIT ? idSetDigest(freshIds) : null,
   });
   const count = (entry: KeptPublicCatalog) => entry.items.length;
@@ -417,9 +510,13 @@ export async function getPublicCatalogForLink(
   // 3. Only what this view's answer names, with this view's caps. Each request
   // gets its own array and item objects; the nested availability object is
   // the kept one, frozen.
-  return entry.items
-    .filter((item) => maxQtyByItem.has(item.id))
-    .map((item) => ({ ...item, maxQty: maxQtyByItem.get(item.id) ?? null }));
+  return {
+    items: entry.items
+      .filter((item) => maxQtyByItem.has(item.id))
+      .map((item) => ({ ...item, maxQty: maxQtyByItem.get(item.id) ?? null })),
+    // A rental item is lent through Rentals and never counted as offered.
+    total: freshIds.filter((id) => !entry.rentalIds.has(id)).length,
+  };
 }
 
 /**
@@ -440,7 +537,7 @@ async function loadPublicCatalogDetails(
   orgId: string,
   eligible: readonly EligibleRow[],
   availabilityDisplay: 'exact' | 'bucket' | 'none',
-): Promise<PublicCatalogItem[]> {
+): Promise<{ items: PublicCatalogItem[]; rentalIds: Set<string> }> {
   const maxQtyByItem = new Map<string, number | null>(
     eligible.map((r) => [r.item_id, r.max_qty]),
   );
@@ -458,6 +555,7 @@ async function loadPublicCatalogDetails(
     item_type: string | null;
     category_id: string | null;
     custom_fields: Record<string, unknown> | null;
+    is_rental?: boolean | null;
   };
   //
   // Batched (100 ids per request) and THROWS on a failed batch. The old
@@ -465,13 +563,13 @@ async function loadPublicCatalogDetails(
   // its items from the public catalog; this loader's answer is kept for
   // 60 s, and a throw is never kept, whereas a short list was served for
   // 60 s.
-  const items = await fetchAllRowsByIds<ItemRow>(
+  const allItems = await fetchAllRowsByIds<ItemRow>(
     eligibleIds,
     (batch) => (from, to) =>
       admin
         .from('inventory_items')
         .select(
-          'id, name, public_display_name, public_description, quantity_on_hand, item_type, category_id, custom_fields',
+          'id, name, public_display_name, public_description, quantity_on_hand, item_type, category_id, custom_fields, is_rental',
         )
         .eq('organization_id', orgId)
         .in('id', batch)
@@ -479,11 +577,12 @@ async function loadPublicCatalogDetails(
         .range(from, to),
   );
 
-  items.sort((a, b) =>
-    (a.public_display_name ?? a.name).localeCompare(b.public_display_name ?? b.name),
-  );
+  // A rental item is lent and returned through Rentals; it is never offered.
+  const rentalIds = new Set(allItems.filter((i) => i.is_rental === true).map((i) => i.id));
+  const items = allItems.filter((i) => !rentalIds.has(i.id));
+  items.sort(pageOrder);
   const page = items.slice(0, CATALOG_LIMIT);
-  if (page.length === 0) return [];
+  if (page.length === 0) return { items: [], rentalIds };
   const pageIds = page.map((i) => i.id);
   const categoryIds = [
     ...new Set(page.map((i) => i.category_id).filter((v): v is string => Boolean(v))),
@@ -565,7 +664,7 @@ async function loadPublicCatalogDetails(
     if (!lqipByItem.has(row.item_id) && row.lqip) lqipByItem.set(row.item_id, row.lqip);
   }
 
-  return page.map((it): PublicCatalogItem => {
+  const shown = page.map((it): PublicCatalogItem => {
     const net = Math.max(
       0,
       (Number(it.quantity_on_hand) || 0) - (reservedByItem.get(it.id) ?? 0),
@@ -605,6 +704,7 @@ async function loadPublicCatalogDetails(
       maxQty: maxQtyByItem.get(it.id) ?? null,
     };
   });
+  return { items: shown, rentalIds };
 }
 
 // (The transitional CatalogItem adapter — toLegacyCatalogItems — and the

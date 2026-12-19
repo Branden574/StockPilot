@@ -28,6 +28,9 @@ const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 
 /** File (from apps/mobile) -> classic-projection SHA-256 of that file at b64bd37cc. */
 export const CLASSIC_PINS: Readonly<Record<string, string>> = {
+  // Re-pinned by phone/sitting-1215-c: po/[id].tsx's load error says "tap Try again" instead of "pull to retry"; Classic code changes, no look changes.
+  // Re-pinned by phone/sitting-1215-b: po/[id].tsx reads every line of an order and po-import/[id].tsx says when a scan kept only part of the document; Classic code changes, no look changes.
+  // Re-pinned by phone/sitting-1215: po-import/[id].tsx (every line of a long import is shown or said not to be, F9) and notifications.tsx (one read per burst of changes) change Classic code; no look changes.
   // Re-pinned for S75 (Classic is meant to change: the Bundles card shows only for a member the
   // side menu offers Bundles to). Before S75 the projection was c7144f5a...0f51, the pin it had.
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
@@ -297,7 +300,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // stock:adjust, and the notice says who receives). Before this the pin was ae76a1de...6e74.
   // Re-pinned for B56 (Classic is meant to change: a purchase order shows who it is billed to; the
   // owner's decision of 2026-12-08, C1). Before this the pin was 0213c026...3b43.
-  'app/po/[id].tsx': '11cf5bfcccc9623575ec94526c6a75607269d46ec9b7f83959adbd5e89828c2d',
+  'app/po/[id].tsx': '191a97438c6d109839fe6674e637b9c629357552f232cbf79d665d50f45734e4',
   // Re-pinned for N67 (Classic is meant to change: a Touch ID iPhone, now labelled "Touch ID", keeps
   // the fingerprint glyph that "Fingerprint" had; owner's delegation 2026-12-08). Before this the pin
   // was 2a1823f2...b30e.
@@ -806,7 +809,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Before B57 the projection was bef95c29...9d7, the pin it had.
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 68c8b229...f562.
-  'app/po-import/[id].tsx': 'c634199056c4902d7577147413819816e63a089e25d4e9609df1afc89df0f72e',
+  'app/po-import/[id].tsx': '6a7dd653475c80ad359bef2995ce2db52bdd20afe47f7cc2fac412ce05f39327',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.
@@ -1092,7 +1095,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 9d359357...439c.
   'app/(drawer)/notifications.tsx':
-    'd4d1d9eb65942ba27dcce64e5b58034ba9ad0d0b60c980663023ab5b97891eac',
+    'b694df8a171e32a690589b5baa54d67eba29a1f824e9751bca73cc2ddb2ce7d0',
   // Re-pinned for B124 (Classic is meant to change: its five web links are built by webLink from
   // the configured host; a production build opens the same addresses). Before B124 the projection
   // was ff6897c5...9d57, the pin it had.
@@ -1153,7 +1156,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 last round (Classic is meant to change: the rows are kept with the
   // account as well as the workspace they were read for, drawn only for both, and read again when
   // the account changes). Before this the pin was 5914a8f7...3063.
-  'app/(drawer)/team.tsx': '27bd7b1beeb4df04154ece79ae8b6c8ea7f4393b5b63fa3e8253188a95d8cb6f',
+  'app/(drawer)/team.tsx': '1111c87aab4ff743112e6d4b706af57837415808351ab437bd43f270bff90618',
   'app/(drawer)/zendesk.tsx': '53a784e1a2119769e0669f9da86b2c22a782f4455b20aa04a347950dbb6464be',
   // Re-pinned for B83 (Classic is meant to change: the AI chat holds Send during an upload and shows
   // the approved sentences; owner's yes 2026-12-05, OWNER-DECISIONS Group 2 row "AI chat | B83").

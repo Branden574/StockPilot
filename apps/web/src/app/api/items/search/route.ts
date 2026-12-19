@@ -90,6 +90,23 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
   // "a" never triggers an unfiltered org-wide scan.
   const browse = params.get('browse') === '1';
 
+  // `includeRentals=1`: the item cost history picker lists every item the
+  // member reads, rentals too. The Items listing never includes a rental
+  // (list() always says is_rental = false) and `rentalsOnly` returns rentals
+  // alone, so this asks for both listings, as the same member, and merges
+  // them (see below). The one accepted value is '1'; anything else is refused
+  // before anything is read, and so is a combination the merge does not
+  // serve: it exists for the plain name-ordered first window of a search and
+  // for nothing else. Opt-in: without it nothing changes.
+  const includeRentalsValues = params.getAll('includeRentals');
+  const includeRentals = includeRentalsValues.length > 0;
+  if (includeRentals) {
+    const refusal = includeRentalsRefusal(params, includeRentalsValues);
+    if (refusal) {
+      return NextResponse.json({ error: 'invalid_parameter', message: refusal }, { status: 400 });
+    }
+  }
+
   // Resolve-by-id mode (`?ids=<uuid>&ids=<uuid>`). A picker that pages its
   // results server-side still has to render the LABEL of an already-selected
   // row that no longer appears in the current page — an edit-mode PO line
@@ -268,6 +285,37 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
     return NextResponse.json({ items: ranked.items, total: ranked.total });
   }
 
+  // `includeRentals=1` (see its validation above): both listings, as the same
+  // member through the same service, merged by name; always the slim text
+  // shape. The two sets can not overlap, so the total is their sum and the
+  // first `limit` rows by name are the first `limit` of the two windows,
+  // merged. Refused above unless the request is a name-ordered first window.
+  if (includeRentals) {
+    const merged = await listWithRentals(
+      inventorySvc,
+      {
+        q: raw,
+        itemType,
+        itemTypes,
+        excludeBundles,
+        status: expected === true ? 'all' : status,
+        lowStock,
+        outOfStock,
+        expected,
+        ...(isbnMatches.length > 0 ? { isbnVariants: isbnMatches } : {}),
+        sort,
+        categoryIds,
+        locationIds,
+        rack,
+        warehouseId,
+        limit,
+        offset,
+      },
+      limit,
+    );
+    return NextResponse.json({ items: slimRows(merged.items), total: merged.total });
+  }
+
   // THE LIST TABLES' OWN REQUEST (`?groups=1`). Only the Items, Books and
   // Rentals items tables send it; no picker does. Those tables draw each hit
   // as one of their own rows, so a hit also carries what the list page's rows
@@ -314,20 +362,7 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
   // a whole storage round trip per keystroke. Opt-in: without the flag the
   // response is exactly the shape every existing caller reads today.
   if (params.get('slim') === '1') {
-    const slim = result.items.map((i) => ({
-      id: i.id as string,
-      sku: i.sku as string,
-      name: i.name as string,
-      // Books store their ISBN here (barcode = ISBN), which is what the
-      // picker row shows next to the Book marker.
-      barcode: (i as { barcode?: string | null }).barcode ?? null,
-      item_type: i.item_type as 'product' | 'book' | 'asset' | 'consumable',
-      unit_cost: Number(i.unit_cost) || 0,
-      // Sports variant identity (0298) — NULL on every item in every
-      // non-sports org. Carried so a picked variant keeps its identity.
-      group_id: (i as { group_id?: string | null }).group_id ?? null,
-      variant_size: (i as { variant_size?: string | null }).variant_size ?? null,
-    }));
+    const slim = slimRows(result.items);
     return NextResponse.json({ items: slim, total: result.total });
   }
 
@@ -413,4 +448,59 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
     total: result.total,
     ...(listTable ? { elsewhereUnavailable: result.elsewhereUnavailable === true } : {}),
   });
+}
+
+/**
+ * Why `includeRentals` can not be used with this request, or null when it can.
+ * One value, '1'; and only on the plain name-ordered first window of a search.
+ */
+function includeRentalsRefusal(params: URLSearchParams, values: string[]): string | null {
+  if (values.length !== 1 || values[0] !== '1') {
+    return 'includeRentals takes the value 1.';
+  }
+  if (params.get('rentalsOnly') !== null) return 'includeRentals can not be combined with rentalsOnly.';
+  if (params.get('rank') !== null) return 'includeRentals can not be combined with rank.';
+  if (params.getAll('ids').length > 0) return 'includeRentals can not be combined with ids.';
+  if (params.get('groups') !== null) return 'includeRentals can not be combined with groups.';
+  if (params.get('sort') !== 'name_asc') return 'includeRentals needs sort=name_asc.';
+  const offset = params.get('offset');
+  if (offset !== null && Number(offset) !== 0) return 'includeRentals needs offset 0.';
+  return null;
+}
+
+type ListFilters = Parameters<InventoryService['list']>[0];
+
+/** The listing with rentals out, the listing of rentals only, merged by name. */
+async function listWithRentals(
+  svc: InventoryService,
+  filters: NonNullable<ListFilters>,
+  limit: number,
+) {
+  const [plain, rentals] = await Promise.all([
+    svc.list(filters),
+    svc.list({ ...filters, rentalsOnly: true }),
+  ]);
+  const byName = (a: { name?: unknown; id?: unknown }, b: { name?: unknown; id?: unknown }) =>
+    String(a.name ?? '').localeCompare(String(b.name ?? '')) ||
+    String(a.id ?? '').localeCompare(String(b.id ?? ''));
+  const items = [...plain.items, ...rentals.items].sort(byName).slice(0, limit);
+  return { ...plain, items, total: plain.total + rentals.total };
+}
+
+/** The `?slim=1` text row of a listing. */
+function slimRows(rows: Array<Record<string, unknown>>) {
+  return rows.map((i) => ({
+    id: i.id as string,
+    sku: i.sku as string,
+    name: i.name as string,
+    // Books store their ISBN here (barcode = ISBN), which is what the
+    // picker row shows next to the Book marker.
+    barcode: (i as { barcode?: string | null }).barcode ?? null,
+    item_type: i.item_type as 'product' | 'book' | 'asset' | 'consumable',
+    unit_cost: Number(i.unit_cost) || 0,
+    // Sports variant identity (0298) — NULL on every item in every
+    // non-sports org. Carried so a picked variant keeps its identity.
+    group_id: (i as { group_id?: string | null }).group_id ?? null,
+    variant_size: (i as { variant_size?: string | null }).variant_size ?? null,
+  }));
 }

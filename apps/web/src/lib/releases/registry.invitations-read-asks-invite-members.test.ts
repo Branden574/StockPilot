@@ -4,6 +4,16 @@ import { describe, expect, it } from 'vitest';
 import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by whatsnew/authenticator-change-emails (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T18:33:00Z): the published release authenticator-changes-are-emailed-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T21:56:00Z. Nothing is loosened.
+// Re-pinned by whatsnew/tracking-page-return-button-2026-12 (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T17:56:00Z): the published release tracking-page-return-button-for-older-orders-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T18:33:00Z. Nothing is loosened.
+// Re-pinned by whatsnew/assign-delivery-list-2026-12 (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T13:26:00Z): the published release assign-delivery-list-skips-disabled-members-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T17:56:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-order-load-error (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T11:17:00Z): the published release phone-order-load-error-try-again-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T13:26:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-receive-lines-and-scan-notice (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T10:56:00Z): the published release phone-receive-every-line-and-scan-notice-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T11:17:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-purchase-order-lines-and-import-re-parse (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T10:15:00Z): the published release purchase-order-lines-and-import-re-parse-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T10:56:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-phone-photos-and-import-lines (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T09:49:00Z): the published release phone-order-photos-and-import-review-lines-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T10:15:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-long-lists-imports-order-form (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T07:44:00Z): the published release long-lists-imports-and-the-public-order-form-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T09:49:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-export-photos-counts-tabs (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T06:08:00Z): the published release exports-photos-accounts-counts-and-background-tabs-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T07:44:00Z. Nothing is loosened.
+// Re-pinned by docs/whats-new-item-pickers (2026-12-15; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-15T02:30:00Z): the published release item-boxes-on-five-screens-search-all-items-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every pin from 1 up moves by one and the placeholder takes 2026-12-15T06:08:00Z. Nothing is loosened.
 
 /**
  * Added by web/whats-new-invitations-read (2026-12-14): the release
@@ -15,6 +25,7 @@ import { RELEASES } from './registry';
 const ID = 'pending-invitations-shown-to-people-who-hold-invite-members-2026-12';
 const ENTRY = 'pending-invitations-shown-to-people-who-hold-invite-members';
 const PREVIOUS = 'authenticator-code-asked-before-any-organization-data-2026-12';
+const NEWER = 'authenticator-set-up-list-on-team-page-and-phone-2026-12';
 const rel = () => RELEASES.find((r) => r.id === ID)!;
 const entry = () => rel().entries.find((e) => e.id === ENTRY)!;
 const web = (path: string) => readFileSync(resolve(__dirname, `../../${path}`), 'utf8');
@@ -25,16 +36,19 @@ const texts = () => [
   ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
 ];
 
+// Re-pinned by docs/whats-new-authenticator-set-up-list (2026-12-15; was: this release at RELEASES[1] with the Liquid Glass placeholder at its own minute, first in the list and the newest unread notice for an owner or admin, and first in the fingerprint): the published release authenticator-set-up-list-on-team-page-and-phone-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so this release is at RELEASES[2] with its own minute 2026-12-14T22:17:00Z, the new release is first in the list, the newest unread notice for an owner or admin and first in the fingerprint, and the placeholder takes 2026-12-15T02:30:00Z. Nothing is loosened.
 describe('the release of web/whats-new-invitations-read: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the authenticator code release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(ID);
-    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(RELEASES[11]!.id).toBe(NEWER);
+    expect(RELEASES[12]!.id).toBe(ID);
+    expect(RELEASES[13]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
-    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(rel().publishedAt).toBe('2026-12-14T22:17:00Z');
+    expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[13]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -45,19 +59,21 @@ describe('the release of web/whats-new-invitations-read: where it sits', () => {
         const viewer: ReleaseViewer = { role, permissions: [...permissions], enabledModules: [] };
         expect(visibleReleases(RELEASES, viewer).map((r) => r.id), `${role} ${permissions.length}`).toContain(ID);
         const list = buildReleaseList(RELEASES, viewer, [], null);
-        expect(list.releases[0]!.id).toBe(ID);
-        expect(list.latestUnread?.id).toBe(ID);
+        // The newer release reaches the owners and admins who hold Invite members, so only they meet it first.
+        const newerFirst = permissions.length > 0;
+        expect(list.releases[newerFirst ? 5 : 4]!.id).toBe(ID);
+        expect(list.latestUnread?.id).toBe('authenticator-changes-are-emailed-2026-12');
       }
     }
     for (const role of ['manager', 'staff', 'viewer'] as const) {
       for (const permissions of [['members:invite'] as const, []] as const) {
         const viewer: ReleaseViewer = { role, permissions: [...permissions], enabledModules: [] };
         expect(visibleReleases(RELEASES, viewer).map((r) => r.id), `${role} ${permissions.length}`).not.toContain(ID);
-        expect(buildReleaseList(RELEASES, viewer, [], null).latestUnread?.id).toBe(PREVIOUS);
+        expect(buildReleaseList(RELEASES, viewer, [], null).latestUnread?.id).toBe('authenticator-changes-are-emailed-2026-12');
       }
     }
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|exports-photos-accounts-counts-and-background-tabs-2026-12@1:published|item-boxes-on-five-screens-search-all-items-2026-12@1:published|${NEWER}@1:published|${ID}@1:published|`)).toBe(true);
   });
 
   it('has the one entry, with no link, told to the owner and admin roles', () => {

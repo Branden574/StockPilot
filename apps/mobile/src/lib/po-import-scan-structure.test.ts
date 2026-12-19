@@ -266,8 +266,9 @@ describe('the import review keeps its gates, actions and words', () => {
     expect(code).toContain(
       "const canManage = isManager || (role !== null && can({ role: role as Role, permissions }, 'purchase_orders:manage'));",
     );
+    // Re-pinned by phone/sitting-1215: Approve waits until every line of a long import is shown, and LINES is the exact count (F9).
     expect(code).toContain(
-      'const actions = header && canManage ? actionsForStatus(header.status) : [];',
+      "const actions = header && canManage ? actionsForStatus(header.status).filter((a) => a !== 'approve' || everyLineShown) : [];",
     );
   });
 
@@ -377,7 +378,8 @@ describe('the import review keeps its gates, actions and words', () => {
       '{header.entered_po_number ?? header.po_number ?? header.file_name}',
       "{header.vendor_name ? `${header.vendor_name} · ` : ''}",
       'Uploaded by {uploadedBy}',
-      '<HeaderStat label="LINES" value={String(lines.length)} />',
+      // Re-pinned by phone/sitting-1215-b: the LINES figure carries thousands commas like the sentence under the lines (C4).
+      '<HeaderStat label="LINES" value={formatLineCount(lineTotal ?? lines.length)} />',
       '<HeaderStat label="PO DATE" value={header.po_date ?? \'—\'} />',
       'label="TOTAL"',
       '{header.parse_error}',

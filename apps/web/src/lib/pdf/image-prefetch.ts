@@ -325,6 +325,27 @@ async function fetchLogoAsDataUri(url: string): Promise<string> {
 }
 
 /**
+ * The stated keys of the four cached data-URI functions. unstable_cache keys
+ * an entry on the callback's COMPILED text plus the key parts. These callbacks
+ * name a module-level function (dataUriOrUndecodable, fetchLogoAsDataUri), the
+ * bundler gives it a short name per chunk, and any edit to this file, or to a
+ * module that lands in the same chunk, can rename it: the text changes, the key
+ * moves, and every stored picture (25 days of base64 images) is fetched and
+ * encoded again on the next PDF. Each callback below states its own text
+ * instead: its toString answers its constant, and the constant is also the key
+ * part, so the key is the constant in every chunk and every build. It moves ONLY
+ * when the constant is bumped: change one only to mean "drop every stored
+ * entry of that cache". The source pin in image-prefetch.stated-keys.test.ts
+ * asks the question in the same commit as any edit to the callbacks or their
+ * helpers. The constants keep the version strings the key parts always had;
+ * the earlier keys were the callback's compiled text plus that string.
+ */
+export const PDF_IMAGE_DATA_URI_KEY = 'pdf-image-data-uri-v8';
+export const PDF_SIZED_IMAGE_DATA_URI_KEY = 'pdf-image-data-uri-v6';
+export const PDF_RETRIED_IMAGE_DATA_URI_KEY = 'pdf-image-data-uri-retry-v1';
+export const PDF_LOGO_DATA_URI_KEY = 'pdf-logo-data-uri-v3';
+
+/**
  * Cached per-URL image fetch → base64 data URI. Same URL across
  * requests resolves to the same data URI (Vercel data cache, 25-day
  * TTL). For PDF rendering this means: first request pays the image
@@ -354,7 +375,11 @@ async function fetchLogoAsDataUri(url: string): Promise<string> {
 // PDF until someone bumped the cache-key version (the recurring v2/v3/v4 saga).
 // The caller (prefetchImagesAsDataUris) catches the throw → placeholder.
 const getCachedImageDataUri = unstable_cache(
-  async (url: string): Promise<string> => dataUriOrUndecodable(url, null),
+  Object.defineProperty(
+    async (url: string): Promise<string> => dataUriOrUndecodable(url, null),
+    'toString',
+    { value: () => PDF_IMAGE_DATA_URI_KEY },
+  ),
   // v5 (2026-06-02): bumped to evict 25-day-poisoned null entries from earlier
   // transient failures (the cause of "a lot of item images missing in PDFs"),
   // AND the fn now throws-instead-of-caching-null so this stops recurring.
@@ -363,7 +388,7 @@ const getCachedImageDataUri = unstable_cache(
   // v8 (S45): v7 entries hold PNG and JPEG bytes exactly as they were
   // fetched, before the structure checks and the 400 px limit, and would be
   // served for up to 25 days.
-  ['pdf-image-data-uri-v8'],
+  [PDF_IMAGE_DATA_URI_KEY],
   { revalidate: DATA_URI_CACHE_TTL_SEC, tags: ['pdf-image-data-uri'] },
 );
 
@@ -371,8 +396,13 @@ const getCachedImageDataUri = unstable_cache(
  *  a sized entry and an unsized one for the same URL never collide. Its
  *  entries were always sharp's own JPEG, so the key stays. */
 const getCachedSizedImageDataUri = unstable_cache(
-  async (url: string, maxEdgePx: number): Promise<string> => dataUriOrUndecodable(url, maxEdgePx),
-  ['pdf-image-data-uri-v6'],
+  Object.defineProperty(
+    async (url: string, maxEdgePx: number): Promise<string> =>
+      dataUriOrUndecodable(url, maxEdgePx),
+    'toString',
+    { value: () => PDF_SIZED_IMAGE_DATA_URI_KEY },
+  ),
+  [PDF_SIZED_IMAGE_DATA_URI_KEY],
   { revalidate: DATA_URI_CACHE_TTL_SEC, tags: ['pdf-image-data-uri'] },
 );
 
@@ -385,9 +415,13 @@ const getCachedSizedImageDataUri = unstable_cache(
  * an entry that reads as unreadable only costs this one extra lookup.
  */
 const getRetriedImageDataUri = unstable_cache(
-  async (url: string, maxEdgePx: number | null, _window: number): Promise<string> =>
-    dataUriOrUndecodable(url, maxEdgePx),
-  ['pdf-image-data-uri-retry-v1'],
+  Object.defineProperty(
+    async (url: string, maxEdgePx: number | null, _window: number): Promise<string> =>
+      dataUriOrUndecodable(url, maxEdgePx),
+    'toString',
+    { value: () => PDF_RETRIED_IMAGE_DATA_URI_KEY },
+  ),
+  [PDF_RETRIED_IMAGE_DATA_URI_KEY],
   { revalidate: PDF_UNDECODABLE_REMEMBER_SEC, tags: ['pdf-image-data-uri'] },
 );
 
@@ -500,8 +534,12 @@ export async function prefetchImagesAsDataUris<K>(
 // PNG_PASS_THROUGH_MAX_ROW_BYTES and is re-made otherwise, so no v2 entry is
 // served.
 const getCachedLogoDataUri = unstable_cache(
-  async (url: string): Promise<string> => fetchLogoAsDataUri(url),
-  ['pdf-logo-data-uri-v3'],
+  Object.defineProperty(
+    async (url: string): Promise<string> => fetchLogoAsDataUri(url),
+    'toString',
+    { value: () => PDF_LOGO_DATA_URI_KEY },
+  ),
+  [PDF_LOGO_DATA_URI_KEY],
   { revalidate: DATA_URI_CACHE_TTL_SEC, tags: ['pdf-image-data-uri'] },
 );
 
