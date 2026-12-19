@@ -2430,6 +2430,13 @@ PGTAP_TESTS=(
   # The real-session proofs are scripts/db-concurrency/0630_adjust_once_races.sh
   # and 0630_migration_lock_footprint.sh.
   supabase/tests/0630_stock_operations_quick_adjust_once.test.sql
+
+  # Every inventory record keeps a warehouse (0632): inventory_items.warehouse_id
+  # is NOT NULL, the reference to warehouses refuses the delete of a warehouse
+  # that still holds a record (no action, same name, validated), the charter
+  # reference is unchanged, an organization delete and an account delete still
+  # pass, and the migration's own preflight and post-check are replayed.
+  supabase/tests/0632_every_record_keeps_a_warehouse.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

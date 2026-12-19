@@ -38,7 +38,8 @@
 -- Run via `supabase test db` after `supabase db reset`.
 
 begin;
-select plan(118);
+select plan(115);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: O8-O9 pinned that an item with no warehouse opens at the organization's Unplaced, and N2-N3 that a viewer is refused on such an item; no record may lack a warehouse now, so O8 pins that the insert is refused (23502), O9, N2, N3 and their two fixture items are removed (N4 still pins the viewer's refusal in a warehouse), and the plan goes from 118 to 115.
 
 \set orgA    '\'05180000-0000-4000-8000-00000000000a\''
 \set orgB    '\'05180000-0000-4000-8000-00000000000b\''
@@ -58,7 +59,6 @@ select plan(118);
 \set iSite   '\'05180000-0000-4000-8000-0000000000e1\''
 \set iStg    '\'05180000-0000-4000-8000-0000000000e2\''
 \set iOWh    '\'05180000-0000-4000-8000-0000000000e3\''
-\set iNoWh   '\'05180000-0000-4000-8000-0000000000e4\''
 \set iDec    '\'05180000-0000-4000-8000-0000000000e5\''
 \set iOther  '\'05180000-0000-4000-8000-0000000000e6\''
 \set iOld    '\'05180000-0000-4000-8000-0000000000e7\''
@@ -94,7 +94,6 @@ select plan(118);
 \set iAdmno  '\'05180000-0000-4000-8000-00000000030d\''
 \set iStfon  '\'05180000-0000-4000-8000-00000000030e\''
 \set iOwn    '\'05180000-0000-4000-8000-000000000301\''
-\set iVsa    '\'05180000-0000-4000-8000-000000000302\''
 \set iVsaW   '\'05180000-0000-4000-8000-000000000303\''
 \set iNorev  '\'05180000-0000-4000-8000-000000000304\''
 \set iPend   '\'05180000-0000-4000-8000-000000000305\''
@@ -256,7 +255,6 @@ insert into public.inventory_items
   (:iSite,   :orgA, :whA,  :siteA,  'O0518-SITE',   'Site primary',     0, 'active', 'product', :u_stf,  now()),
   (:iStg,    :orgA, :whA,  null,    'O0518-STG',    'Staging primary',  0, 'active', 'product', :u_stf,  now()),
   (:iOWh,    :orgA, :whA,  :siteA2, 'O0518-OWH',    'Other wh primary', 0, 'active', 'product', :u_stf,  now()),
-  (:iNoWh,   :orgA, null,  null,    'O0518-NOWH',   'No warehouse',     0, 'active', 'product', :u_stf,  now()),
   (:iDec,    :orgA, :whA,  null,    'O0518-DEC',    'Decimal',          0, 'active', 'product', :u_stf,  now()),
   (:iOther,  :orgA, :whA,  null,    'O0518-OTHER',  'Another member',   0, 'active', 'product', :u_stf2, now()),
   (:iOld,    :orgA, :whA,  null,    'O0518-OLD',    'Sixteen minutes',  0, 'active', 'product', :u_stf,  now() - interval '16 minutes'),
@@ -272,7 +270,6 @@ insert into public.inventory_items
   (:iLockC,  :orgA, :whA,  null,    'O0518-LOCKC',  'Lock control',     0, 'active', 'product', :u_mgrB, now()),
   (:iB,      :orgB, :whB,  null,    'O0518-B',      'Org B item',       0, 'active', 'product', :u_mgrB, now()),
   (:iOwn,    :orgA, :whA,  null,    'O0518-OWN',    'Owner item',       0, 'active', 'product', :u_own,  now()),
-  (:iVsa,    :orgA, null,  null,    'O0518-VSA',    'Viewer no wh',     0, 'active', 'product', :u_vsa,  now()),
   (:iVsaW,   :orgA, :whA,  null,    'O0518-VSAW',   'Viewer in wh',     0, 'active', 'product', :u_vsa,  now()),
   (:iMgrno,  :orgA, :whA,  null,    'O0518-MGRNO',  'Manager, off',     0, 'active', 'product', :u_mgrno,now()),
   (:iAdmno,  :orgA, :whA,  null,    'O0518-ADMNO',  'Admin, off',       0, 'active', 'product', :u_admno,now()),
@@ -448,11 +445,10 @@ select is(pg_temp.open(:u_stf, :orgA, jsonb_build_array(jsonb_build_object('item
 select is(pg_temp.loc(:iOWh) || '|' || pg_temp.mv(:iOWh),
   'unplaced:' || :whA::text || '|initial|true|' || :u_stf::text || '|null|null|null|null',
   'O7: a primary in another warehouse falls back to the item''s own Unplaced, with a null destination');
-select is(pg_temp.open(:u_stf, :orgA, jsonb_build_array(jsonb_build_object('itemId', :iNoWh::uuid, 'quantity', 5))),
-  '1', 'O8: an item with no warehouse opens');
-select is(pg_temp.loc(:iNoWh) || '|' || pg_temp.st(:iNoWh),
-  'unplaced:org|5.0000|5.0000|1|5.0000',
-  'O9: its stock is at the organization''s Unplaced, created on demand');
+select throws_ok(
+  format($$insert into public.inventory_items (organization_id, sku, name, quantity_on_hand, status, item_type) values (%L, 'O0518-NOWH', 'No warehouse', 0, 'active', 'product')$$, :orgA),
+  '23502', null,
+  'O8: an item with no warehouse cannot be made, so none can open at the organization''s Unplaced: every record keeps a warehouse');
 select is(pg_temp.open(:u_stf, :orgA, jsonb_build_array(jsonb_build_object('itemId', :iDec::uuid, 'quantity', 2.5))),
   '1', 'O10: a decimal quantity opens');
 select is(pg_temp.st(:iDec), '2.5000|2.5000|1|2.5000', 'O11: 2.5 on hand, held and moved');
@@ -669,10 +665,6 @@ select is(
 -- ═══ PART 8: the floor, rounding, updated_by, duplicateOf, Duplicate ═══════
 select is(pg_temp.open(:u_own, :orgA, jsonb_build_array(jsonb_build_object('itemId', :iOwn::uuid, 'quantity', 5))),
   '1', 'N1: an owner opens their own new item');
-select is(pg_temp.open(:u_vsa, :orgA, jsonb_build_array(jsonb_build_object('itemId', :iVsa::uuid, 'quantity', 5))),
-  'ERR:42501:forbidden:stock:adjust:',
-  'N2: a viewer granted items:create and stock:adjust is refused on their own new item that has no warehouse (hint stock:adjust)');
-select is(pg_temp.st(:iVsa), '0.0000|none|0|0', 'N3: and nothing was written for it');
 select is(pg_temp.open(:u_vsa, :orgA, jsonb_build_array(jsonb_build_object('itemId', :iVsaW::uuid, 'quantity', 5))),
   'ERR:42501:forbidden:stock:adjust:',
   'N4: the same viewer is refused in a warehouse too (hint stock:adjust)');

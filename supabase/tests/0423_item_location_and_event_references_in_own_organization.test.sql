@@ -101,6 +101,7 @@
 begin;
 
 select plan(49);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: S3 pinned that an insert with no warehouse is accepted for every rank but the viewer, and L6 that such an insert seeds the organization's Unplaced bucket; a record keeps its warehouse now, so S3 pins the refusal (23502; the viewer is still refused by row security first) and L6 pins that the insert is refused and makes no bucket.
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -529,9 +530,9 @@ select is(
   pg_temp.each(array['own', 'adm', 'mgr', 'allwh', 'stf', 'vwr', 'two', 'twoStf'],
     $q$insert into public.inventory_items (organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type)
        values ('04230000-0000-0000-0000-00000000000a', null, 'I423-S3-%1$s', 'Banquet table', 0, 'active', 'asset')$q$),
-  'own=ok:1, adm=ok:1, mgr=ok:1, allwh=ok:1, stf=ok:1, '
-  || 'vwr=42501:-:new row violates row-level security policy for table "inventory_items", two=ok:1, twoStf=ok:1',
-  'S3: an insert with no warehouse, for every persona: as before');
+  'own=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, adm=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, mgr=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, allwh=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, stf=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, '
+  || 'vwr=42501:-:new row violates row-level security policy for table "inventory_items", two=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, twoStf=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'S3: an insert with no warehouse, for every persona: refused (every record keeps a warehouse; the viewer is refused by the row security rule read first)');
 select is(
   pg_temp.attempt('authenticated', :mgr,
     $q$insert into public.inventory_items (organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type)
@@ -763,8 +764,8 @@ select is(
                                                     and warehouse_id is null and kind = 'unplaced' and parent_id is null$q$)
   || ' / ' || pg_temp.attempt('service_role', null,
     $q$insert into public.locations (organization_id, name, type) values ('04230000-0000-0000-0000-00000000000a', 'I423 Main Warehouse', 'warehouse')$q$),
-  'ok:1:staging,unplaced / ok:1:1 / ok:1',
-  'L6: the writers past the rules: a new warehouse''s default locations, the organization''s Unplaced bucket for an item with no warehouse, and a service-role location with no parent');
+  'ok:1:staging,unplaced / 23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint / ok:1',
+  'L6: the writers past the rules: a new warehouse''s default locations, an item with no warehouse (refused: no record is made, so no Unplaced bucket without a warehouse is seeded), and a service-role location with no parent');
 select is(
   md5(pg_temp.loc_rules()),
   'df4952ad189fda0e' || 'defaec0f4d25c67c',

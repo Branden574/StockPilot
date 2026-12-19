@@ -34,6 +34,7 @@
 
 begin;
 select plan(132);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the two warehouse deletes (C1b) removed a warehouse that still held records, which set their warehouse to null; that is refused now, so each attempt first moves the warehouse's records (charter cleared) to the organization's other warehouse inside the undone attempt, and still pins that the count header's warehouse goes to null.
 
 \set orgA  '\'f1453600-0000-4000-8000-00000000000a\''
 \set orgA2 '\'f1453600-0000-4000-8000-00000000000b\''
@@ -519,11 +520,11 @@ select is(pg_temp.try(:mgr, format($q$update public.cycle_counts set warehouse_i
   '1', 'C1b a whole-warehouse count''s warehouse can still be changed (unchanged)');
 select is(pg_temp.try(:mgr, format($q$update public.cycle_counts set notes = 'shelf A first' where id = %L returning 1$q$, :cF)),
   '1', 'C1b the notes of a filtered count stay editable');
-select is(pg_temp.try(null, $$with d as (delete from public.warehouses where id = 'f1453600-0000-4000-8000-0000000000c1' returning 1) select count(*)::text from d$$, null,
+select is(pg_temp.try(null, $$with d as (delete from public.warehouses where id = 'f1453600-0000-4000-8000-0000000000c1' returning 1) select count(*)::text from d$$, $m$update public.inventory_items set warehouse_id = 'f1453600-0000-4000-8000-0000000000c2', charter_id = null where warehouse_id = 'f1453600-0000-4000-8000-0000000000c1'$m$,
             format($q$select coalesce(warehouse_id::text, 'null') || '/' || (filter_criteria->>'warehouseName') from public.cycle_counts where id = %L$q$, :cF), null),
   'null/F14 Warehouse A', 'C1b deleting the warehouse (table owner) sets the header warehouse to null and keeps the criteria');
 select is(pg_temp.try(:admA, $$with d as (delete from public.warehouses where id = 'f1453600-0000-4000-8000-0000000000c1' returning 1) select count(*)::text from d$$,
-            'grant delete on public.warehouses to authenticated',
+            $m$grant delete on public.warehouses to authenticated; update public.inventory_items set warehouse_id = 'f1453600-0000-4000-8000-0000000000c2', charter_id = null where warehouse_id = 'f1453600-0000-4000-8000-0000000000c1'$m$,
             format($q$select coalesce(warehouse_id::text, 'null') from public.cycle_counts where id = %L$q$, :cF)),
   'null', 'C1b an admin''s delete through the API role (a grant made only here): the SET NULL runs as the owner and gets through');
 select is(pg_temp.try(:mgr, format($q$insert into public.cycle_count_lines (cycle_count_id, item_id, warehouse_id, expected_quantity)
