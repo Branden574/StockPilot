@@ -127,9 +127,12 @@ insert into public.order_request_lines (order_request_id, item_id, quantity_requ
 -- The picked order holds 1 of the rental item; a rental that is out holds 2.
 insert into public.rentals (id, organization_id, warehouse_id, borrower_name, expected_return_at, status)
 values (:rentR, :org, :whA, 'Borrower 0365', now() + interval '7 days', 'out');
+-- Re-pinned by db/order-rental-line-refusals: an order hold is never for a rental item, so the picked order's hold is written while the item is not yet a rental and the item is made one after (the state this file's rental checks need).
+update public.inventory_items set is_rental = false where id = :itemR;
 insert into public.stock_reservations (organization_id, item_id, warehouse_id, order_request_id, rental_id, quantity) values
   (:org, :itemR, :whA, :ordPick, null,   1),
   (:org, :itemR, :whA, null,     :rentR, 2);
+update public.inventory_items set is_rental = true where id = :itemR;
 
 insert into public.bundles (id, organization_id, name, is_active, preassembly_enabled, phantom_item_id) values
   (:bunA,   :org, 'Kit A 0365',   true, false, null),

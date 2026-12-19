@@ -200,7 +200,8 @@ select is(
   (select md5(string_agg(t.tgname || '|' || t.tgenabled::text || '|' || regexp_replace(pg_get_triggerdef(t.oid), 'FUNCTION (public\.)?', 'FUNCTION '),
                          E'\n' order by t.tgname collate "C"))
      from pg_trigger t where t.tgrelid = 'public.order_requests'::regclass and not t.tgisinternal
-      and t.tgname <> 'trg_aa_order_requests_entry_gate')
+      -- Re-pinned by db/order-rental-line-refusals: the census of the other triggers leaves out the approval rule for rental lines too.
+      and t.tgname <> 'trg_aa_order_requests_entry_gate' and t.tgname <> 'trg_order_requests_zzz_rental_line_refusal')
   || '|' ||
   (select md5(string_agg(t.tgname || '|' || t.tgenabled::text || '|' || regexp_replace(pg_get_triggerdef(t.oid), 'FUNCTION (public\.)?', 'FUNCTION '),
                          E'\n' order by t.tgname collate "C"))

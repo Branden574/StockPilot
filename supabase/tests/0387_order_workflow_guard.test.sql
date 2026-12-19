@@ -849,9 +849,10 @@ select is(
   -- before the transition trigger and this guard; it only moves a captured
   -- image into order_request_secrets, which no later trigger reads, and an
   -- API role can name neither column (the 0414 suite's C5).
+  -- Re-pinned by db/order-rental-line-refusals: the approval rule for rental lines (trg_order_requests_zzz_rental_line_refusal) fires after both replacement guards and before the link guard; the census below gains its row (14 rows to 15).
   array['order_requests_set_updated_at', 'trg_order_requests_requester_deleted', 'trg_order_requests_signature_image_capture',
         'trg_order_requests_validate_transition', 'trg_order_requests_workflow_guard', 'trg_order_requests_zz_replacement_header',
-        'trg_order_requests_zz_replacement_status', 'trg_zz_order_requests_replacement_link_upd'],
+        'trg_order_requests_zz_replacement_status', 'trg_order_requests_zzz_rental_line_refusal', 'trg_zz_order_requests_replacement_link_upd'],
   'AL10c: the BEFORE UPDATE row triggers fire in this order (by name): the transition trigger before the guard, the 0396 header guard, gate and link guard after both, the 0414 image capture before all three');
 select is(
   (select md5(string_agg(t.tgname::text || '|' || t.tgfoid::regproc::text || '|' || t.tgenabled::text || '|' || t.tgtype::text, E'\n' order by t.tgname))
@@ -879,7 +880,7 @@ select is(
   -- signature_data_url, signed_at, FOR EACH ROW: tgtype 19). Computed on
   -- the migration scratch stack, 2026-10-24, and reproduced offline from
   -- main's twelve rows (which give 5523a443...|12) plus that one row.
-  'f125f0cde5805361da4827411468216d|14',
+  '900678c8870803e326dd4ffe18eab062|15',
   'AL10d: order_requests carries exactly its five earlier triggers, the guard, 0388''s marker trigger, 0396''s five replacement triggers and 0414''s image capture (census e6ea64a2...|5 plus eight rows)');
 select is(
   coalesce(obj_description('public.tg_order_requests_workflow_guard()'::regprocedure, 'pg_proc') ~ '0387', false)::text || ','

@@ -1057,7 +1057,8 @@ select is(
   'order_requests:trg_order_requests_requester_deleted,order_requests:trg_order_requests_signature_image_capture,'
   'order_requests:trg_order_requests_validate_transition,'
   'order_requests:trg_order_requests_workflow_guard,order_requests:trg_order_requests_zz_replacement_header,'
-  'order_requests:trg_order_requests_zz_replacement_status,'
+  -- Re-pinned by db/order-rental-line-refusals: the approval rule for rental lines is one more trigger on order_requests, sorting after the replacement status guard.
+  'order_requests:trg_order_requests_zz_replacement_status,order_requests:trg_order_requests_zzz_rental_line_refusal,'
   'order_requests:trg_zz_order_requests_insert_guard,'
   'order_requests:trg_zz_order_requests_replacement_link_ins,order_requests:trg_zz_order_requests_replacement_link_upd',
   'Z4: the triggers on order_requests (7, plus 0396''s five for replacements and 0414''s image capture), order_request_lines (1, plus 0396''s replacement guard and 0413''s two visibility gate triggers) and notifications (1) are as pinned, and order_submissions has none');
