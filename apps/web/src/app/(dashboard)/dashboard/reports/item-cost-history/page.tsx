@@ -23,6 +23,7 @@ import {
 import { requireOrgContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 import { formatCurrency, formatNumber } from '@/lib/utils';
+import { ADMIN_LIST_LIMIT } from '@/lib/list-limit-copy';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { orgDayOf } from '@/lib/reports/org-day';
 import { costHistoryRows } from '@/lib/reports/row-order';
@@ -37,6 +38,8 @@ import { can } from '@stockpilot/core';
 import '@/styles/liquid-glass/pages/insights.css';
 
 export const dynamic = 'force-dynamic';
+
+const ITEM_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The report pages' frame: the redesign's list-page gutters and width. */
 const REPORT_PAGE_CLASS =
@@ -68,13 +71,17 @@ export default async function ItemCostHistoryPage({
   // org since it shipped, and the discarded `error` is why nobody saw a
   // reason. Selecting an item by URL then hit the "not in this org"
   // fail-closed branch below, which made it look like a permission problem.
-  const { data: itemRows, error: itemsError } = await supabase
+  const { data: itemRows, error: itemsError, count: itemsCount } = await supabase
     .from('inventory_items')
-    .select('id, sku, name')
+    // The exact count says when the picker holds only the first rows of more.
+    .select('id, sku, name', { count: 'exact' })
     .eq('organization_id', orgCtx.organizationId)
     .is('deleted_at', null)
     .order('name', { ascending: true })
-    .limit(2000);
+    // The Data API answers at most this many rows to one read (it clipped the
+    // 2,000 this asked for to 1,000 without a word). The picker searches the
+    // server for anything past them.
+    .limit(ADMIN_LIST_LIMIT);
 
   if (itemsError) {
     // Reads fail CLOSED with a visible reason (recurring pattern #1): an empty
@@ -107,6 +114,50 @@ export default async function ItemCostHistoryPage({
     sku: r.sku as string,
     name: r.name as string,
   }));
+  const itemsTotal = itemsCount ?? items.length;
+
+  // ── The linked item, by id ───────────────────────────────────────────────
+  // The loaded rows are only the first of the organization's items, so a link
+  // that names any other item the member may read is read by its id: the same
+  // client (RLS), organization and not-deleted filters as the list above. A
+  // malformed id is never sent to the database (it is "not found", as before).
+  let linkedItem: { id: string; sku: string; name: string } | null =
+    (itemId ? items.find((i) => i.id === itemId) : null) ?? null;
+  if (itemId && !linkedItem && ITEM_ID_RE.test(itemId)) {
+    const { data: oneRow, error: oneError } = await supabase
+      .from('inventory_items')
+      .select('id, sku, name')
+      .eq('organization_id', orgCtx.organizationId)
+      .eq('id', itemId)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (oneError) {
+      console.error('[item-cost-history] linked item read failed:', oneError);
+      return (
+        <div
+          className={REPORT_PAGE_CLASS}
+          data-glass-page="insights"
+          data-glass-view="report"
+          data-glass-width="wide"
+        >
+          <PageHeader back={BACK} title="Item cost history" />
+          <StatePanel
+            kind="failed"
+            live="assertive"
+            title="Couldn't load your items"
+            description="Refresh the page to try again."
+          />
+        </div>
+      );
+    }
+    if (oneRow) {
+      linkedItem = {
+        id: oneRow.id as string,
+        sku: oneRow.sku as string,
+        name: oneRow.name as string,
+      };
+    }
+  }
 
   // ── No item selected: show the picker ───────────────────────────────────
   if (!itemId) {
@@ -122,13 +173,13 @@ export default async function ItemCostHistoryPage({
           title="Item cost history"
           subline="Select an item to see its unit cost over time, sourced from PO orders and posted receipts."
         />
-        <ItemCostHistorySearch items={items} selectedItemId={null} />
+        <ItemCostHistorySearch items={items} itemsTotal={itemsTotal} selectedItem={null} />
       </div>
     );
   }
 
   // ── Item selected: fail-closed if not in this org ────────────────────────
-  const selectedItem = items.find((i) => i.id === itemId) ?? null;
+  const selectedItem = linkedItem;
 
   if (!selectedItem) {
     return (
@@ -143,7 +194,7 @@ export default async function ItemCostHistoryPage({
           title="Item cost history"
           subline="Item not found or does not belong to your organisation. Select a different item."
         />
-        <ItemCostHistorySearch items={items} selectedItemId={null} />
+        <ItemCostHistorySearch items={items} itemsTotal={itemsTotal} selectedItem={null} />
       </div>
     );
   }
@@ -212,7 +263,7 @@ export default async function ItemCostHistoryPage({
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="w-full min-w-0 max-w-xl">
           <p className="text-muted-foreground mb-1.5 text-[12.5px] leading-none">Switch item</p>
-          <ItemCostHistorySearch items={items} selectedItemId={itemId} />
+          <ItemCostHistorySearch items={items} itemsTotal={itemsTotal} selectedItem={selectedItem} />
         </div>
 
         <form

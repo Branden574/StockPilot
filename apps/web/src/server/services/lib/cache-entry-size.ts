@@ -32,6 +32,21 @@ export const CACHE_ENTRY_REPORT_INTERVAL_MS = 60 * 60 * 1000;
 
 const reportedAt = new Map<string, number>();
 
+/**
+ * True the first time `key` is asked for in an hour on this server instance,
+ * false after that. For a log line that must follow the same hourly rule as
+ * the reports (a caller that logs on every request would flood the log). A
+ * key of its own: it must not be a report's key, or it would use up that
+ * report's slot.
+ */
+export function claimHourlyLogSlot(key: string): boolean {
+  const now = Date.now();
+  const last = reportedAt.get(key);
+  if (last !== undefined && now - last < CACHE_ENTRY_REPORT_INTERVAL_MS) return false;
+  reportedAt.set(key, now);
+  return true;
+}
+
 /** Test hook: forget what was reported. */
 export function resetCacheEntryReportsForTest(): void {
   reportedAt.clear();

@@ -189,6 +189,12 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'upload-scan:all:': 'A ceiling on files this server sends to its own scanner, for everyone; past it a file is recorded as not scanned.',
   // The hourly passkey check's email of a sign-in it ended (one a day per
   // account; server/security/passkey-detector.ts).
+  // The authenticator change mails (server/security/authenticator-change-mails.ts):
+  // a lease and a try count on one part of one recorded row. Not a request
+  // anyone made; a refusal only means the part is being handled or was tried
+  // enough.
+  'auth-change-lease:': ALERT_PACING,
+  'auth-change-tries:': ALERT_PACING,
   'passkey-detector-email:': ALERT_PACING,
   // The same check's word that the platform settings row is missing (read as
   // off): once a day for everyone (`...:all`).
@@ -218,6 +224,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
     "Paces the posts from one address that may write report lines to the log (30 per 10 minutes, at most 2 lines each); a refusal drops sample lines, not a request anyone needs answered.",
   // The platform console.
   'org-delete:': PLATFORM_ADMIN,
+  'platform-account-recovery:': PLATFORM_ADMIN,
   'org-passphrase-rotate:': PLATFORM_ADMIN,
   // A working API key.
   'api-key:': API_KEY,
@@ -280,6 +287,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'maintenance:share-link:': SIGNED_IN,
   'member-category-access:': SIGNED_IN,
   'member-role:': SIGNED_IN,
+  'mobile-snapshot-pages:user:': SIGNED_IN,
   'mobile-snapshot:user:': SIGNED_IN,
   'movement-note:': SIGNED_IN,
   'order-add-lines:': SIGNED_IN,

@@ -39,6 +39,7 @@ import { api, ApiError } from '@/lib/api';
 import { receiveNoticeFor, showReceiveCta } from '@/lib/cta-gating';
 import { receiverText } from '@/lib/deleted-user-labels';
 import { mapPostReceiptError } from '@/lib/receipt-post-error';
+import { readPoLines } from '@/lib/po-lines-read';
 import { settleIdBatchRead } from '@/lib/id-batches';
 import { readPoRunGroups, readReceiptTotals } from '@/lib/id-reads';
 import { useEnabledModules } from '@/lib/enabled-modules';
@@ -354,7 +355,7 @@ export default function PoReceiveScreen() {
       setLoading(false);
       return;
     }
-    const [{ data: po, error: poErr }, { data: lineRows, error: linesErr }] = await Promise.all([
+    const [{ data: po, error: poErr }, linesRead] = await Promise.all([
       supabase
         .from('purchase_orders')
         .select(
@@ -365,13 +366,8 @@ export default function PoReceiveScreen() {
         .eq('organization_id', orgId)
         .eq('id', id)
         .maybeSingle(),
-      supabase
-        .from('purchase_order_items')
-        .select(
-          `id, item_id, quantity_ordered, quantity_received, unit_cost,
-           item:inventory_items!item_id (id, sku, name, barcode, group_id, variant_size)`,
-        )
-        .eq('purchase_order_id', id),
+      // Every line, page by page (a read past 1,000 lines was cut with no word).
+      readPoLines(supabase, id),
     ]);
 
     // FAIL LOUD (release-order rule). Both reads were destructured for `data`
@@ -381,9 +377,11 @@ export default function PoReceiveScreen() {
     // `group_id` / `variant_size`, and against a database that has not taken
     // 0294+ yet PostgREST refuses the whole select. A receiving screen showing
     // nothing is how stock goes uncounted, so it must say what happened instead.
+    const linesErr = linesRead.ok ? null : { message: linesRead.message };
+    const lineRows = linesRead.ok ? linesRead.lines : [];
     if (poErr || linesErr) {
       setLoadError(
-        `${(poErr ?? linesErr)!.message}. If the app was just updated, the server may still be catching up — pull to retry.`,
+        `${(poErr ?? linesErr)!.message}. If the app was just updated, the server may still be catching up — tap Try again.`,
       );
       setLines([]);
       setGroups({});

@@ -4,10 +4,14 @@ import { z } from 'zod';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
-import { csvFilename, toCsv } from '@/lib/csv';
+import { csvFilename, csvRow } from '@/lib/csv';
+import { reportError } from '@/lib/error-reporter';
+import { streamCsvPages } from '@/lib/exports/csv-stream';
+import { EXPORT_CSV_ROW_LIMIT, EXPORT_DEADLINE_MS } from '@/lib/exports/export-limits';
+import { auditInventoryExport } from '@/lib/exports/inventory-export-audit';
 import { EXPORT_FORBIDDEN_COPY, EXPORT_READ_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import {
-  buildInventoryExportRows,
+  openLegacyInventoryCsvRead,
   type InventoryExportFilters,
 } from '@/lib/inventory-export';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
@@ -19,11 +23,10 @@ import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-// Large-org CSV export can stream many thousands of rows. (api/inventory is not
-// under a vercel.json functions glob, so set the budget inline.)
-export const maxDuration = 60;
-
-const ROW_CAP = 10_000;
+// A large export is read and sent page by page, and the time it takes counts
+// against this budget. (api/inventory is not under a vercel.json functions
+// glob, so set the budget inline.)
+export const maxDuration = 300;
 
 const VALID_SORTS = new Set<ItemListSort>([
   'updated_desc',
@@ -131,23 +134,43 @@ export async function GET(request: Request) {
           }
         : undefined;
 
-    const result = await buildInventoryExportRows(ctx, { scope, itemType, filters });
+    // The first page is read before any byte, so a failure on it is an
+    // ordinary answer with a status. Every page is read with the member's own
+    // client; the file holds EXPORT_CSV_ROW_LIMIT rows at most.
+    const startedAt = Date.now();
+    const csv = await openLegacyInventoryCsvRead(ctx, { scope, itemType, filters });
+    await auditInventoryExport(ctx, {
+      format: 'csv',
+      scope,
+      itemType,
+      matched: csv.total,
+      limitApplies: csv.total > EXPORT_CSV_ROW_LIMIT,
+      fieldCount: csv.headers.length,
+    });
+    const headers = [...csv.headers];
+    const body = streamCsvPages({
+      headerLine: headers.join(','),
+      rowLine: (row) => csvRow(headers, row),
+      firstPage: csv.firstPage,
+      readPage: csv.readPage,
+      total: csv.total,
+      limit: EXPORT_CSV_ROW_LIMIT,
+      deadlineAt: startedAt + EXPORT_DEADLINE_MS,
+      signal: request.signal,
+      onFailure: (error, written) =>
+        void reportError(error, {
+          tag: 'inventory.export-csv.stream',
+          level: 'warning',
+          extra: { written, matched: csv.total },
+        }),
+    });
 
-    let body = toCsv([...result.headers], result.rows);
-
-    // Sentinel row when the cap clipped the result — user can re-export
-    // with narrower filters to get the rest.
-    if (result.truncated) {
-      body += `\n# truncated at ${ROW_CAP} rows of ${result.total}`;
-    }
-
-    const slug = result.slug;
     const suffix = scope === 'all' ? 'all' : 'filtered';
     return new NextResponse(body, {
       status: 200,
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${csvFilename(slug, suffix)}"`,
+        'Content-Disposition': `attachment; filename="${csvFilename(csv.slug, suffix)}"`,
         'Cache-Control': 'no-store',
       },
     });

@@ -18,6 +18,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { revalidateTag } from 'next/cache';
 import { after } from 'next/server';
 
+import { ordersPhotoMapTag } from './orders-photo-map-tag';
+
 /** Single source of truth for the per-org cache tag. */
 export function inventoryListTag(organizationId: string): string {
   return `inventory-list-${organizationId}`;
@@ -29,6 +31,37 @@ export function inventoryListTag(organizationId: string): string {
  * requests at once, and each streamed body must flush only its own writes.
  */
 const streamedWriteOrgs = new AsyncLocalStorage<Set<string>>();
+
+/**
+ * Orgs whose item photos were written inside the current runStreamedStockWrites
+ * call (a book cover kept by the assistant's bulk import): their order photo
+ * maps are expired in the same flush, for the same reason as the list above.
+ */
+const streamedPhotoMapOrgs = new AsyncLocalStorage<Set<string>>();
+
+/**
+ * After a write that changed which photo an item shows, from code a streamed
+ * body can reach: expire the organization's order photo maps (and no other's).
+ * Outside runStreamedStockWrites the tag is recorded now; inside it the org is
+ * queued and recorded once when the stream's writes are flushed. Never throws.
+ * (Routes and actions use services/lib/orders-photo-map-expiry.ts, which a
+ * streamed body must not reach.)
+ */
+export function expireOrdersPhotoMapsAfterStreamableWrite(organizationId: string, label: string): void {
+  try {
+    const streamed = streamedPhotoMapOrgs.getStore();
+    if (streamed) {
+      streamed.add(organizationId);
+      return;
+    }
+    revalidateTag(ordersPhotoMapTag(organizationId), { expire: 0 });
+  } catch (err) {
+    console.warn(
+      `[orders-photo-map] refresh skipped after ${label}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}
 
 /**
  * Invalidate the cached Items/Books views for one org. THROWS when Next has no
@@ -157,6 +190,7 @@ export function invalidateInventoryListAfterWrite(organizationId: string, label:
  */
 export async function runStreamedStockWrites<T>(label: string, fn: () => Promise<T>): Promise<T> {
   const orgs = new Set<string>();
+  const photoMapOrgs = new Set<string>();
   let settle!: () => void;
   const settled = new Promise<void>((resolve) => {
     settle = resolve;
@@ -174,12 +208,22 @@ export async function runStreamedStockWrites<T>(label: string, fn: () => Promise
           );
         }
       }
+      for (const org of photoMapOrgs) {
+        try {
+          revalidateTag(ordersPhotoMapTag(org), { expire: 0 });
+        } catch (err) {
+          console.warn(
+            `[orders-photo-map] refresh skipped after ${label}:`,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+      }
     });
   } catch {
     return fn();
   }
   try {
-    return await streamedWriteOrgs.run(orgs, fn);
+    return await streamedWriteOrgs.run(orgs, () => streamedPhotoMapOrgs.run(photoMapOrgs, fn));
   } finally {
     settle();
   }

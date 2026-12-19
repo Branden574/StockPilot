@@ -251,7 +251,8 @@ describe('DeliveryMap camera (N141)', () => {
       await poll.fire();
       await waitFor(() => expect(view.container.textContent).toContain('Live location'));
       expect(view.container.querySelector('.h-64')).toBeNull();
-      expect(first.remove).toHaveBeenCalled();
+      // Re-pinned by test/delivery-map-test-does-not-depend-on-timing: the box leaves the page in React's commit but the effect that removes the map runs just after it, so wait for the removal
+      await waitFor(() => expect(first.remove).toHaveBeenCalledTimes(1));
       // locations resume: a map must be made in the new box
       await poll.fire();
       await waitFor(() => expect(h.maps).toHaveLength(2));
