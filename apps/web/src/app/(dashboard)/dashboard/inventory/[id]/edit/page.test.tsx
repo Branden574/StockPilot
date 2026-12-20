@@ -115,12 +115,19 @@ vi.mock('@/server/services/charters', () => ({
 }));
 // The page's warehouse charter pairs, and the shared LOOKUP_ROW_CEILING (a
 // getter, so a test can lower it: the page reads the binding on every render).
-const { pairs, ceiling } = vi.hoisted(() => ({
+const { pairs, ceiling, pickerRead } = vi.hoisted(() => ({
+  pickerRead: vi.fn(),
   pairs: { current: [] as Array<{ warehouse_id: string; charter_id: string }> },
   ceiling: { value: 10_000 },
 }));
 vi.mock('@/server/services/warehouse-charters', () => ({
-  WarehouseChartersService: svc({ listPairs: async () => pairs.current }),
+  // Re-pinned by fix/charter-picker-s10
+  WarehouseChartersService: svc({
+    listPairsMayPick: async (opts?: unknown) => {
+      pickerRead(opts);
+      return { pairs: pairs.current, capped: pairs.current.length >= ceiling.value };
+    },
+  }),
 }));
 vi.mock('@/server/services/lib/lookup-ceiling', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/services/lib/lookup-ceiling')>()),
@@ -477,5 +484,27 @@ describe('Edit page: only for a member who also holds items:read', () => {
     ctxHolder.current = { role, permissions: effectivePermissions(role, [], []) };
     render(await page());
     expect(formProps).toHaveBeenCalled();
+  });
+});
+
+/**
+ * The charter picker offers a member only the charters they may save under
+ * (WarehouseChartersService.listPairsMayPick). On an edit page the record's own
+ * warehouse and charter go with the read, so the stored charter stays visible
+ * and selected and a save never silently changes it.
+ */
+describe('Edit item page: the charter picker keeps the record\'s own charter', () => {
+  it('asks for the links with the record\'s own warehouse and charter to keep', async () => {
+    charterState.recordCharterId = '00000000-0000-4000-8000-0000000000c9';
+    render(await page());
+    expect(pickerRead).toHaveBeenCalledWith({
+      keep: { warehouseId: 'wh-1', charterId: '00000000-0000-4000-8000-0000000000c9' },
+    });
+  });
+
+  it('keeps nothing for a record with no charter', async () => {
+    charterState.recordCharterId = null;
+    render(await page());
+    expect(pickerRead).toHaveBeenCalledWith({ keep: { warehouseId: 'wh-1', charterId: null } });
   });
 });

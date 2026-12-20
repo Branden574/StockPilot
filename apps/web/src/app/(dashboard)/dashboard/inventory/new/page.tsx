@@ -108,7 +108,7 @@ export default async function NewItemPage() {
     tagsSvc.list(),
     warehousesSvc.listNames(),
     chartersSvc.list(),
-    whChartersSvc.listPairs(),
+    whChartersSvc.listPairsMayPick().then((r) => r.pairs),
     // Default warehouse + primary location to the user's most-recent
     // item so the form pre-fills the picker for users who always add
     // to the same warehouse. Scoped to product items (the books tab

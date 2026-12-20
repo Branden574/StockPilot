@@ -1,9 +1,12 @@
 import 'server-only';
 
+import { pairsMemberMayPick, type CharterChooser } from '@stockpilot/core';
+
 import { reportError } from '@/lib/error-reporter';
 
 import { audit } from './audit';
 import { ServiceError, withContext, type ServiceContext } from './context';
+import { charterRuleApplies, readOwnCharterAssignments } from './lib/charter-scope';
 import { readInActiveOrg } from './lib/in-active-org';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import {
@@ -75,6 +78,47 @@ export class WarehouseChartersService {
       });
     }
     return pairs;
+  }
+
+  /**
+   * The links an item form works from: listPairs, narrowed to the charters
+   * this person may save an item under (@stockpilot/core pairsMemberMayPick,
+   * the rule assertCanWorkInCharters applies on every save), so the form does
+   * not offer a charter the save would refuse. A manager, admin or owner
+   * works in every charter: nothing is read and nothing is narrowed. If the
+   * person's own assignments cannot be read, nothing is narrowed either: the
+   * save's own check still decides.
+   *
+   * `keep` is the record being edited: its own link stays, so its stored
+   * charter stays visible and selected. `capped` says whether the whole list
+   * stopped at the lookup ceiling (it is read before narrowing: the narrowed
+   * list is shorter, and the edit forms must still know the list was cut).
+   */
+  async listPairsMayPick(
+    opts: { keep?: { warehouseId: string | null; charterId: string | null } | null } = {},
+  ): Promise<{ pairs: WarehouseCharterPair[]; capped: boolean }> {
+    const all = await this.listPairs();
+    const capped = all.length >= LOOKUP_ROW_CEILING;
+    if (!charterRuleApplies(this.ctx)) return { pairs: all, capped };
+    const assignments = await readOwnCharterAssignments(this.ctx);
+    if (assignments === null) return { pairs: all, capped };
+    return {
+      pairs: pairsMemberMayPick(all, { role: this.ctx.role, assignments }, opts.keep ?? null),
+      capped,
+    };
+  }
+
+  /**
+   * Who is choosing, for a charter list that is not built from the links (the
+   * PO import's item-charter choice): the person's role and own warehouse
+   * assignments. Null when the charter rule does not apply to them (manager,
+   * admin, owner) or their assignments cannot be read: the form then offers
+   * every charter and the save's own check decides.
+   */
+  async charterChooser(): Promise<CharterChooser | null> {
+    if (!charterRuleApplies(this.ctx)) return null;
+    const assignments = await readOwnCharterAssignments(this.ctx);
+    return assignments === null ? null : { role: this.ctx.role, assignments };
   }
 
   /**

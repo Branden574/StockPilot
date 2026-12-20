@@ -65,7 +65,7 @@ export default async function BulkIsbnImportPage() {
   const [warehouses, charters, warehouseCharters] = await Promise.all([
     warehousesSvc.listNames(),
     chartersSvc.list(),
-    whChartersSvc.listPairs(),
+    whChartersSvc.listPairsMayPick().then((r) => r.pairs),
   ]);
 
   const term = resolveTerminology(

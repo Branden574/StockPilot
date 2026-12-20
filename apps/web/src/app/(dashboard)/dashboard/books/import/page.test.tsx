@@ -61,7 +61,10 @@ vi.mock('@/server/services/charters', () => ({
   ChartersService: { forCurrentUser: async () => ({ list: async () => [] }) },
 }));
 vi.mock('@/server/services/warehouse-charters', () => ({
-  WarehouseChartersService: { forCurrentUser: async () => ({ listPairs: async () => [] }) },
+  // Re-pinned by fix/charter-picker-s10
+  WarehouseChartersService: {
+    forCurrentUser: async () => ({ listPairsMayPick: async () => ({ pairs: [], capped: false }) }),
+  },
 }));
 
 const formProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
