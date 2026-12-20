@@ -83,7 +83,8 @@ begin;
 -- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
 -- Re-pinned by 0613: the plan counts INV-60 and INV-60b.
 -- Re-pinned by 0623: the plan counts INV-64 and INV-64b.
-select plan(108);
+select plan(110);
+-- Re-pinned by db/factor-confirm-follows-permission: the plan counts INV-65 and INV-65b.
 -- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag, so the file raises it once for its transaction (as the placing function does in the product); and the flag allowlist M gains the placing function's stockpilot.order_create.
 do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
 -- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: INV-50, INV-57 and INV-57b hold the state the migration 0629 leaves (no INSERT rule and no INSERT or UPDATE privilege on the attachment tables for the API roles).
@@ -4287,6 +4288,56 @@ select is(
   'false',
   'INV-64b control: a video rule without the path terms is seen as missing them'
 );
+
+-- INV-65. A factor becomes verified only with the server's permission (0637,
+-- 0638): the gate function is SECURITY DEFINER with an empty search_path, no
+-- API role, no PUBLIC entry and not the auth server's role can execute it, it
+-- raises 42501 with the hint and catches nothing; one enabled BEFORE UPDATE OF
+-- status row trigger on auth.mfa_factors calls it, with a condition that names
+-- the verified status; the permission table keeps row level security on (not
+-- forced) with no policy, gives anon, authenticated and PUBLIC nothing, and
+-- gives service_role SELECT, INSERT and DELETE only.
+select is(
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname = 'tg_factor_confirm_permission'
+      and p.prosecdef and p.proconfig = array['search_path=""']
+      and p.prosrc ~ 'errcode = ''42501''' and p.prosrc ~ 'hint = ''factor_confirm_permission''' and p.prosrc !~ 'exception when'
+      and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('service_role', p.oid, 'execute') and not has_function_privilege('supabase_auth_admin', p.oid, 'execute')
+      and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0))
+  || '|' ||
+  (select count(*)::text from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+    where t.tgrelid = 'auth.mfa_factors'::regclass and not t.tgisinternal and p.proname = 'tg_factor_confirm_permission'
+      and t.tgname = 'trg_aa_factor_confirm_permission' and t.tgenabled = 'O' and t.tgtype = 19
+      and pg_get_triggerdef(t.oid) like '%BEFORE UPDATE OF status ON auth.mfa_factors FOR EACH ROW WHEN %''verified''::text%')
+  || '|' ||
+  (select c.relrowsecurity::text || ':' || c.relforcerowsecurity::text || ':' || (select count(*)::text from pg_policy pol where pol.polrelid = c.oid)
+          || ':' || (select count(*)::text from pg_class c2 cross join lateral aclexplode(coalesce(c2.relacl, acldefault('r', c2.relowner))) a
+                      where c2.oid = c.oid and a.grantee <> c2.relowner
+                        and not (a.grantee = 'service_role'::regrole and a.privilege_type in ('SELECT', 'INSERT', 'DELETE')))
+     from pg_class c where c.oid = 'public.factor_confirm_permissions'::regclass)
+  || '|' || (has_table_privilege('service_role', 'public.factor_confirm_permissions', 'INSERT')
+             and has_table_privilege('service_role', 'public.factor_confirm_permissions', 'DELETE')
+             and has_table_privilege('service_role', 'public.factor_confirm_permissions', 'SELECT'))::text,
+  '1|1|true:false:0:0|true',
+  'INV-65: the factor gate is definer with an empty search_path, executable by no one, refuses with 42501 and catches nothing; one enabled BEFORE UPDATE OF status trigger on auth.mfa_factors calls it on a change to verified; the permission table has row security on, no policy, and only service_role SELECT, INSERT and DELETE'
+);
+
+-- INV-65b. VACUITY + MUTATION CONTROL for INV-65: a planted SELECT grant to
+-- authenticated on the permission table, a gate body without its refusal and
+-- a trigger made inert (WHEN false) are each seen by the same reads. Each is
+-- undone at once.
+grant select on table public.factor_confirm_permissions to authenticated;
+create or replace trigger trg_aa_factor_confirm_permission before update of status on auth.mfa_factors for each row when (false) execute function public.tg_factor_confirm_permission();
+select is(
+  has_table_privilege('authenticated', 'public.factor_confirm_permissions', 'SELECT')::text
+  || '|' || (replace(pg_get_functiondef('public.tg_factor_confirm_permission()'::regprocedure), 'if v_n = 0 then', 'if false then') !~ 'if v_n = 0 then')::text
+  || '|' || (select (pg_get_triggerdef(t.oid) like '%''verified''::text%')::text from pg_trigger t where t.tgname = 'trg_aa_factor_confirm_permission' and not t.tgisinternal),
+  'true|true|false',
+  'INV-65b control: a planted SELECT grant to authenticated, a gate without its refusal and a trigger made inert are each seen'
+);
+revoke select on table public.factor_confirm_permissions from authenticated;
+create or replace trigger trg_aa_factor_confirm_permission before update of status on auth.mfa_factors for each row when (old.status::text is distinct from new.status::text and new.status::text = 'verified') execute function public.tg_factor_confirm_permission();
 
 select * from finish();
 rollback;

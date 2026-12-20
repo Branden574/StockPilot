@@ -2461,6 +2461,8 @@ PGTAP_TESTS=(
   # untouched. The lock footprint is
   # scripts/db-concurrency/0636_migration_lock_footprint.sh.
   supabase/tests/0636_an_order_with_a_rental_item_is_not_approved_or_held.test.sql
+  supabase/tests/0637_factor_confirm_permissions_table.test.sql
+  supabase/tests/0638_factor_confirm_follows_permission.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
