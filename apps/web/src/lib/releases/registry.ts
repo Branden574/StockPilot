@@ -327,7 +327,11 @@ export const RELEASES: Release[] = [
     // published at 2026-12-15T18:33:00Z, directly below this one, above the assign delivery list release, so the placeholder is that same minute.
     // Moved again by whatsnew/authenticator-change-emails (2026-12-15; was: '2026-12-15T18:33:00Z'): the authenticator change emails release is
     // published at 2026-12-15T21:56:00Z, directly below this one, above the tracking page return button release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T21:56:00Z',
+    // Moved again by docs/whats-new-purchase-order-status (2026-12-19; was: '2026-12-15T21:56:00Z'): the purchase order status release is
+    // published at 2026-12-19T09:00:00Z, directly below this one, above the authenticator change emails release, so the placeholder is that same minute. STAND-IN MINUTE: the release is not live yet; the reviewer replaces it with the real minute at release.
+    // Moved again by docs/whats-new-purchase-order-status (2026-12-19; was: '2026-12-19T09:00:00Z'): the purchase order status release is
+    // published at 2026-12-19T18:10:00Z (the real minute: migration 0633 went live 2026-12-19T18:09:56Z), directly below this one, above the authenticator change emails release, so the placeholder is that same minute.
+    publishedAt: '2026-12-19T18:10:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -412,6 +416,40 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-19T18:10:00Z, the first whole minute after the database change of pull request #1243 (migration 0633) went live (2026-12-19T18:09:56Z). The Liquid Glass placeholder above takes the same minute. Web registry only; the phone app only shows the status the server gives it.
+  // Where each sentence comes from (supabase/migrations/0633_purchase_order_status_line_by_line.sql, function recompute_po_status):
+  // - 'fully received only when every line has been received in full': the function reports 'received' only when no line has quantity_received below quantity_ordered (v_any_short false) and something has been received (header, WHAT CHANGES).
+  // - 'if any line is still short, partially received': any short line with a positive received total gives 'partially_received' (the final else branch).
+  // - 'a line received past its ordered quantity counts as complete': header, WHAT CHANGES ("A line received past its ordered quantity counts as complete"); the comparison is quantity_received < quantity_ordered per line.
+  // - 'an order already shown as fully received stays as it is until something is received or reversed on it': header, WHAT DOES NOT CHANGE ("Orders already 'received' are untouched: nothing is recalculated until the next receipt or reversal on that order").
+  // - 'an order with nothing received works as before': the nothing-received branch is unchanged (header, WHAT DOES NOT CHANGE).
+  // - deliberately NOT mentioned (internal): the function name, the totals, the lock timeout, the pgTAP test.
+  // - audience: purchase_orders:read and the purchase_orders module, as the receive screen entry of the phone receive lines release has it.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'purchase-order-received-line-by-line-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'A purchase order shows as fully received only when every line is complete',
+    summary:
+      'A purchase order now shows as fully received only when every one of its lines has been received in full. If any line is still short, the order shows as partially received.',
+    publishedAt: '2026-12-19T18:10:00Z',
+    entries: [
+      {
+        id: 'purchase-order-received-only-when-every-line-is',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'A purchase order is fully received only when every line is complete',
+        whatChanged:
+          'The status of a purchase order is now decided line by line. The order shows as fully received only when every line has been received in full. If any line is still short, the order shows as partially received, even when another line was received over its ordered amount. A line received over its ordered amount counts as complete.',
+        whyItMatters: 'A short line is no longer hidden by extra units on another line, so the order stays open until every line is complete.',
+        howItAffectsYou:
+          'An order that was already fully received keeps that status until something is received or reversed on it. An order with nothing received works as before.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
       },
     ],
   },
