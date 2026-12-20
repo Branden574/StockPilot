@@ -26,6 +26,7 @@
 
 begin;
 select plan(59);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: organization B's fixture item carried no warehouse, which no record may; organization B gets a warehouse and the item is placed in it. Every assertion is unchanged.
 
 \set orgA    '\'03600000-0000-0000-0000-00000000000a\''
 \set orgB    '\'03600000-0000-0000-0000-00000000000b\''
@@ -85,8 +86,10 @@ insert into public.suppliers (id, organization_id, name) values
 
 insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, status, item_type) values
   (:itemA, :orgA, :whA, 'P0360-A', 'PO item A', 'active', 'product');
-insert into public.inventory_items (id, organization_id, sku, name, status, item_type) values
-  (:itemB, :orgB, 'P0360-B', 'PO item B', 'active', 'product');
+insert into public.warehouses (id, organization_id, name, code, status) values
+  ('03600000-0000-0000-0000-0000000000d9', :orgB, 'PO WH B 0360', 'P0360B', 'active');
+insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, status, item_type) values
+  (:itemB, :orgB, '03600000-0000-0000-0000-0000000000d9', 'P0360-B', 'PO item B', 'active', 'product');
 
 insert into public.purchase_orders (id, organization_id, po_number, status, supplier_id, subtotal, total) values
   (:poSmall, :orgA, 'PO-0360-S', 'draft',     :supA, 100, 100),

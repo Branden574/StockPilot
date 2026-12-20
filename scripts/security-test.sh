@@ -2410,6 +2410,51 @@ PGTAP_TESTS=(
   # grants, definer, search path, the migration's own preflight and post-check
   # replayed, and mutation controls.
   supabase/tests/0628_members_without_authenticator_list.test.sql
+
+  # The rows of po_attachments and order_request_attachments are inserted by the
+  # server only (0629): the member insert rule of each table and the INSERT
+  # privilege of the signed-in role are removed; reading and deleting with the
+  # member's own client, the session rule and the service role's privileges are
+  # as before; anon holds nothing on po_attachments and no signed-in role may
+  # update a row. The file replays the preflight, lock prelude and post-check
+  # from the recorded statements and kills its mutation controls. The lock
+  # footprint is scripts/db-concurrency/0629_migration_lock_footprint.sh.
+  supabase/tests/0629_attachment_rows_are_inserted_by_the_server_only.test.sql
+
+  # A quick stock adjustment carrying an operation id is applied once (0630,
+  # F11-4): stock_operations (own rows, flag-gated insert, no update or delete),
+  # adjust_stock_once (replay, conflict with no detail, isolation between
+  # members and organizations, refusals leave no record), stock_operation_status
+  # (exact answers), the 400-day retention (service_role only), the migration's
+  # own preflight and post-check replayed, and public.adjust_stock unchanged.
+  # The real-session proofs are scripts/db-concurrency/0630_adjust_once_races.sh
+  # and 0630_migration_lock_footprint.sh.
+  supabase/tests/0630_stock_operations_quick_adjust_once.test.sql
+
+  # Every inventory record keeps a warehouse (0632): inventory_items.warehouse_id
+  # is NOT NULL, the reference to warehouses refuses the delete of a warehouse
+  # that still holds a record (no action, same name, validated), the charter
+  # reference is unchanged, an organization delete and an account delete still
+  # pass, and the migration's own preflight and post-check are replayed.
+  supabase/tests/0632_every_record_keeps_a_warehouse.test.sql
+
+  # An order is created only through the placing function (0635): an order
+  # header or line inserted by a signed-in or signed-out role is accepted only
+  # while the placing function (or, for a line, the add-lines function) holds
+  # its transaction-bound flag; the service role, the owner and the definer
+  # functions pass; the public link's eligible list holds no rental item or kit.
+  # The real-session proof of the file's lock footprint is
+  # scripts/db-concurrency/0635_migration_lock_footprint.sh.
+  supabase/tests/0635_orders_are_created_through_the_placing_function.test.sql
+
+  # An order with a rental item is not approved or held (0636): an order that
+  # has a rental line does not move into approved or pick_slip_generated, and a
+  # stock hold for an order is never for a rental item, for every role with no
+  # exemption; each refusal names only the item id; other status moves,
+  # Rentals' own holds and ordinary orders (replacement orders included) are
+  # untouched. The lock footprint is
+  # scripts/db-concurrency/0636_migration_lock_footprint.sh.
+  supabase/tests/0636_an_order_with_a_rental_item_is_not_approved_or_held.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

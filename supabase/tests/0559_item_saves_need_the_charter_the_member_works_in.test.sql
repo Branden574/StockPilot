@@ -32,6 +32,7 @@
 
 begin;
 select plan(57);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the fixture held I559-N, a chartered record with no warehouse that nobody could read; no record may lack a warehouse now, so it is gone (Z1 counts five rows, not six), the shapes with no warehouse (6 and 14) are still refused by the rule where it refuses them and now meet the column (23502) where the rule lets them through (K1-K7, R1-R3, F1-F3 and the mutants X1, X3, X4: only positions 6 and 14 change, every other position and every E is as before), and R12 pins the refusal of such an insert instead of an update that reached nothing. Who reads or writes what with a warehouse is unchanged. The plan is unchanged.
 -- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
 create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -67,7 +68,6 @@ end $s6p$;
 \set iG    '\'05590000-0000-4000-8000-000000000101\''
 \set iC1   '\'05590000-0000-4000-8000-000000000102\''
 \set iC2   '\'05590000-0000-4000-8000-000000000103\''
-\set iN    '\'05590000-0000-4000-8000-000000000104\''
 
 -- ── Fixture ─────────────────────────────────────────────────────────────────
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -121,8 +121,7 @@ insert into public.user_permission_overrides (organization_id, user_id, permissi
 insert into public.inventory_items (id, organization_id, warehouse_id, charter_id, sku, name, quantity_on_hand, status, item_type) values
   (:iG,  :orgA, :whA, null,   'I559-G',  'Generic cable',    0, 'active', 'asset'),
   (:iC1, :orgA, :whA, :chA1,  'I559-C1', 'Charter one cable', 0, 'active', 'asset'),
-  (:iC2, :orgA, :whA, :chA2,  'I559-C2', 'Charter two cable', 0, 'active', 'asset'),
-  (:iN,  :orgA, null, :chA1,  'I559-N',  'No warehouse cable', 0, 'active', 'asset');
+  (:iC2, :orgA, :whA, :chA2,  'I559-C2', 'Charter two cable', 0, 'active', 'asset');
 
 -- Kits: one whose part is under charter 1 and one whose part is under charter 2.
 insert into public.organization_modules (organization_id, module_id, tier, enabled) values
@@ -413,19 +412,19 @@ create function pg_temp.ninth() returns text language sql as $$ select $n$( inve
 -- ═══ PART K: kept working ═══════════════════════════════════════════════════
 -- Shapes: 1 ins c1 ret / 2 ins c2 ret / 3 ins generic ret / 4 ins c2 / 5 ins c1 / 6 ins c1 no warehouse
 --         7 upd c1 name / 8 c1 -> c2 / 9 generic -> c2 / 10 generic -> c1 / 11 c1 -> generic / 12 upd c2 name / 13 upd generic name
-select is(pg_temp.shapes('authenticated', :u_own), '1/1/1/1/1/1/1/1/1/1/1/1/1/1',
-  'K1: the owner lands every save shape, under any charter, with or without a warehouse (a chartered row with no warehouse included)');
-select is(pg_temp.shapes('authenticated', :u_ad), '1/1/1/1/1/1/1/1/1/1/1/1/1/1',
+select is(pg_temp.shapes('authenticated', :u_own), '1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint/1/1/1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'K1: the owner lands every save shape that names a warehouse, under any charter; the two shapes with no warehouse (6 and 14) pass the rule and are refused by the column (23502)');
+select is(pg_temp.shapes('authenticated', :u_ad), '1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint/1/1/1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
   'K2: an admin lands every save shape');
-select is(pg_temp.shapes('authenticated', :u_mg), '1/1/1/1/1/1/1/1/1/1/1/1/1/1',
-  'K3: a manager lands every save shape (the manager term; a chartered row with no warehouse included)');
-select is(pg_temp.shapes('authenticated', :u_liv), '1/1/1/1/1/1/1/1/1/1/1/1/1/1',
+select is(pg_temp.shapes('authenticated', :u_mg), '1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint/1/1/1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'K3: a manager lands every save shape that names a warehouse (the manager term lets the chartered row with no warehouse through the rule; the column refuses it, 23502)');
+select is(pg_temp.shapes('authenticated', :u_liv), '1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint/1/1/1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
   'K4: a live Act-as owner seat lands every save shape');
-select is(pg_temp.shapes('authenticated', :u_sw), '1/1/1/1/1/E/1/1/1/1/1/1/1/1',
-  'K5: staff assigned to the whole warehouse land every shape under every charter of it and generic; only the chartered row with no warehouse is refused');
-select is(pg_temp.shapes('authenticated', :u_sc), '1/E/1/E/1/E/1/E/E/1/1/0/1/1',
+select is(pg_temp.shapes('authenticated', :u_sw), '1/1/1/1/1/E/1/1/1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'K5: staff assigned to the whole warehouse land every shape under every charter of it and generic; only the chartered row with no warehouse is refused by the rule, and the generic row with no warehouse by the column (23502)');
+select is(pg_temp.shapes('authenticated', :u_sc), '1/E/1/E/1/E/1/E/E/1/1/0/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
   'K6: staff assigned to one charter land that charter and generic stock (insert, edit, move into it, take it to generic); another charter of the warehouse is refused (insert and update, with and without RETURNING), a move into it is refused, and an item of it is not readable (0 rows)');
-select is(pg_temp.shapes('service_role', null), '1/1/1/1/1/1/1/1/1/1/1/1/1/1',
+select is(pg_temp.shapes('service_role', null), '1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint/1/1/1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
   'K7: the service role lands every save shape');
 -- The real flows.
 select is(
@@ -469,11 +468,11 @@ select is(
   'K10: an update that reads no column moves every item of the warehouse into a charter, for staff assigned to the whole warehouse, a manager and the service role');
 
 -- ═══ PART R: refused ════════════════════════════════════════════════════════
-select is(pg_temp.shapes('authenticated', :u_sn), 'E/E/E/E/E/E/0/0/0/0/0/0/0/1',
-  'R1: staff with no assignment at all save no chartered row and no row in a warehouse (the warehouse term, unchanged), and no item is readable, so updates change 0 rows; generic stock with no warehouse is not a charter question and still lands');
-select is(pg_temp.shapes('authenticated', :u_sx), 'E/E/E/E/E/E/0/0/0/0/0/0/0/1',
+select is(pg_temp.shapes('authenticated', :u_sn), 'E/E/E/E/E/E/0/0/0/0/0/0/0/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'R1: staff with no assignment at all save no chartered row and no row in a warehouse (the warehouse term, unchanged), and no item is readable, so updates change 0 rows; generic stock with no warehouse is not a charter question for the rule and is refused by the column (23502)');
+select is(pg_temp.shapes('authenticated', :u_sx), 'E/E/E/E/E/E/0/0/0/0/0/0/0/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
   'R2: staff assigned to another warehouse of the organization save nothing in this one');
-select is(pg_temp.shapes('authenticated', :u_vw), 'E/E/E/E/E/E/0/0/0/0/0/0/0/1',
+select is(pg_temp.shapes('authenticated', :u_vw), 'E/E/E/E/E/E/0/0/0/0/0/0/0/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
   'R3: a viewer holding items:create and items:update is refused (the warehouse term: a viewer holds no write)');
 select is(pg_temp.shapes('authenticated', :u_dis), 'E/E/E/E/E/E/0/0/0/0/0/0/0/E',
   'R4: a disabled account saves nothing');
@@ -502,11 +501,14 @@ select is(
   'ERR:42501:That warehouse is not part of this organization. / ERR:42501:new row violates row-level security policy for table "inventory_items"',
   'R11: a row naming another organization''s warehouse or charter stays refused (the earlier terms are kept)');
 select is(
-  pg_temp.att('authenticated', :u_sc, $q$update public.inventory_items set name = 'Renamed' where id = '05590000-0000-4000-8000-000000000104'$q$)
-  || ' / ' || pg_temp.att('authenticated', :u_sw, $q$update public.inventory_items set name = 'Renamed' where id = '05590000-0000-4000-8000-000000000104'$q$)
-  || ' / ' || pg_temp.att('authenticated', :u_mg, $q$update public.inventory_items set name = 'Renamed' where id = '05590000-0000-4000-8000-000000000104'$q$),
-  'ok:0 / ok:0 / ok:0',
-  'R12: an item with no warehouse is read by nobody through the Data API, a manager included (select rule unchanged), so no update reaches it');
+  pg_temp.att('authenticated', :u_sc, $q$insert into public.inventory_items (organization_id, warehouse_id, charter_id, sku, name, quantity_on_hand, status, item_type)
+      values ('05590000-0000-4000-8000-00000000000a', null, '05590000-0000-4000-8000-0000000000f1', 'I559-N', 'No warehouse cable', 0, 'active', 'asset')$q$)
+  || ' / ' || pg_temp.att('authenticated', :u_sw, $q$insert into public.inventory_items (organization_id, warehouse_id, charter_id, sku, name, quantity_on_hand, status, item_type)
+      values ('05590000-0000-4000-8000-00000000000a', null, '05590000-0000-4000-8000-0000000000f1', 'I559-N', 'No warehouse cable', 0, 'active', 'asset')$q$)
+  || ' / ' || pg_temp.att('authenticated', :u_mg, $q$insert into public.inventory_items (organization_id, warehouse_id, charter_id, sku, name, quantity_on_hand, status, item_type)
+      values ('05590000-0000-4000-8000-00000000000a', null, '05590000-0000-4000-8000-0000000000f1', 'I559-N', 'No warehouse cable', 0, 'active', 'asset')$q$),
+  'ERR:42501:new row violates row-level security policy for table "inventory_items" / ERR:42501:new row violates row-level security policy for table "inventory_items" / ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'R12: a chartered row with no warehouse (the one nobody could read) cannot be made: the charter-only and whole-warehouse staff are refused by the rule, a manager by the column (23502)');
 
 select is(
   pg_temp.bulk('authenticated', :u_sc, null, '05590000-0000-4000-8000-0000000000f2')
@@ -516,11 +518,11 @@ select is(
   'R13: an update that reads no column and sets another charter is refused to the charter-only member for the rows it reaches in a charter they do not work in (the whole statement fails); into their own charter it lands; with no assignment it reaches nothing');
 
 -- ═══ PART F: the all-warehouses flag ════════════════════════════════════════
-select is(pg_temp.shapes('authenticated', :u_sf), '1/1/1/1/1/E/1/1/1/1/1/1/1/1',
+select is(pg_temp.shapes('authenticated', :u_sf), '1/1/1/1/1/E/1/1/1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
   'F1: a flagged member holds the flag''s whole-warehouse rows and so saves under every charter of the warehouse (as staff assigned to the whole warehouse)');
-select is(pg_temp.shapes('authenticated', :u_sf0), 'E/E/E/E/E/E/0/0/0/0/0/0/0/1',
-  'F2: the flag with no assignment row at the warehouse saves nothing in it, chartered or generic (the warehouse term has never read the flag); only generic stock with no warehouse lands');
-select is(pg_temp.shapes('authenticated', :u_sfc), '1/E/1/E/1/E/1/E/E/1/1/0/1/1',
+select is(pg_temp.shapes('authenticated', :u_sf0), 'E/E/E/E/E/E/0/0/0/0/0/0/0/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'F2: the flag with no assignment row at the warehouse saves nothing in it, chartered or generic (the warehouse term has never read the flag); generic stock with no warehouse passes the rule and is refused by the column (23502)');
+select is(pg_temp.shapes('authenticated', :u_sfc), '1/E/1/E/1/E/1/E/E/1/1/0/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
   'F3: the flag with a row for one charter only is held to that charter (the rows decide, not the flag)');
 
 -- ═══ PART S: reads are unchanged ════════════════════════════════════════════
@@ -543,7 +545,7 @@ select is(pg_temp.visible(:u_sc), 'I559-C1,I559-G,I559-K1',
 select is(pg_temp.visible(:u_sw), 'I559-C1,I559-C2,I559-G,I559-K1,I559-K2',
   'S2: a whole-warehouse member reads every charter of it');
 select is(pg_temp.visible(:u_mg), 'I559-C1,I559-C2,I559-G,I559-K1,I559-K2',
-  'S3: a manager reads every item that has a warehouse; the item with no warehouse is read by nobody (inventory_items_select tests the warehouse, and null is in no set)');
+  'S3: a manager reads every item (every record has a warehouse)');
 
 -- ═══ PART T: the rules, the helpers, triggers, grants, comments ═════════════
 select is(pg_temp.pols(),
@@ -679,8 +681,8 @@ select is(
 -- Each mutant is built in an undone block on the state after the migration.
 select is(
   pg_temp.shapes_after(pg_temp.rules_with('true', pg_temp.ninth()), 'authenticated', :u_sc),
-  '1/E/1/1/1/1/1/E/E/1/1/0/1/1',
-  'X1: a mutant without the ninth term in the insert rule lets the charter-only member insert under another charter without RETURNING, and a chartered row with no warehouse (shapes 4 and 6 land): the term is what refuses');
+  '1/E/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint/1/E/E/1/1/0/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'X1: a mutant without the ninth term in the insert rule lets the charter-only member insert under another charter without RETURNING, and a chartered row with no warehouse that the rule then lets through to the column (shape 4 lands; shape 6 meets 23502): the term is what refuses');
 select is(
   pg_temp.att_after(pg_temp.rules_with(pg_temp.ninth(), 'true') || $d$;delete from public.inventory_items where id = '05590000-0000-4000-8000-000000000104'$d$, 'authenticated', :u_sc,
     $q$update public.inventory_items set charter_id = '05590000-0000-4000-8000-0000000000f2' where true$q$),
@@ -691,15 +693,15 @@ select is(
     $n$( inventory_items.charter_id is null or public.user_can_access_inventory(auth.uid(), inventory_items.warehouse_id, inventory_items.charter_id, 'write') )$n$,
     $n$( inventory_items.charter_id is null or public.user_can_access_inventory(auth.uid(), inventory_items.warehouse_id, inventory_items.charter_id, 'write') )$n$),
     'authenticated', :u_mg),
-  '1/1/1/1/1/E/1/1/1/1/1/1/1/1',
-  'X3: a mutant without the manager term refuses a manager''s chartered row with no warehouse (shape 6): the term is what holds managers free');
+  '1/1/1/1/1/E/1/1/1/1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'X3: a mutant without the manager term refuses a manager''s chartered row with no warehouse (shape 6) by the rule, where the real rule lets it through to the column (23502): the term is what holds managers free');
 select is(
   pg_temp.shapes_after(pg_temp.rules_with(
     $n$( inventory_items.charter_id is null or ( select public.has_org_role(inventory_items.organization_id, 'manager') )
          or public.user_can_access_warehouse(auth.uid(), inventory_items.warehouse_id, 'write') )$n$,
     pg_temp.ninth()),
     'authenticated', :u_sc),
-  '1/E/1/1/1/E/1/E/E/1/1/0/1/1',
+  '1/E/1/1/1/E/1/E/E/1/1/0/1/ERR:23502:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
   'X4: a mutant that asks only the warehouse (not the charter) of the insert rule lets the charter-only member insert under another charter without RETURNING (shape 4): the charter term is what refuses');
 select is(
   pg_temp.att_after(pg_temp.rules_with(pg_temp.ninth(), 'true', pg_temp.ninth()) || $d$;delete from public.inventory_items where id = '05590000-0000-4000-8000-000000000104'$d$, 'authenticated', :u_sc,
@@ -727,7 +729,7 @@ select is(
   (select count(*)::text from public.inventory_items where organization_id in (:orgA, :orgB))
   || '/' || (select count(*)::text from public.inventory_items where name like 'Renamed%')
   || '/' || (select count(*)::text from public.inventory_items where sku like 'I559-NEW' or sku like 'I559-DUP%' or sku like 'I559-OPEN' or sku = 'I559-X'),
-  '6/0/0',
+  '5/0/0',
   'Z1: the undone attempts changed no row');
 
 select * from finish();
