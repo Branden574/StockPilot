@@ -5,6 +5,7 @@ import {
   lineNeedsMappingConfirmation,
   poImportUploaderLabel,
   resolveOrgTimezone,
+  type CharterScopeAssignment,
   type Role,
 } from '@stockpilot/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -90,10 +91,13 @@ import { readOrgTimeZone } from '@/lib/order-readiness';
 import { formatPoImportDate } from '@/lib/org-zone-times';
 import { readPoImportUploaders } from '@/lib/po-import-uploaders';
 import { nextKnownOrgZone, type KnownOrgZone } from '@/lib/receive-overdue';
+import { chartersForNewItem } from '@/lib/new-item-charters';
+import { readOwnCharterAssignments } from '@/lib/own-charter-assignments';
 import { supabase } from '@/lib/supabase';
 import { FONT, SHADOW } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
+import { useAuth } from '@/lib/auth-context';
 import { useRole } from '@/lib/use-role';
 import { useTheme } from '@/lib/use-theme';
 
@@ -1383,8 +1387,39 @@ function ApproveSheetContent({
   // itemCharterId is tri-state, matching approvePoImportSchema.itemCharterId:
   // undefined = keep every item's current charter (the default — approve()
   // touches no ownership), null = explicitly Generic, uuid = that charter.
-  const [itemCharterId, setItemCharterId] = React.useState<string | null | undefined>(undefined);
+  const [pickedItemCharterId, setItemCharterId] = React.useState<string | null | undefined>(
+    undefined,
+  );
   const [billToCharterId, setBillToCharterId] = React.useState<string | null>(null);
+  // The ownership list offers only the charters this member may save items
+  // under in the chosen warehouse (chartersForNewItem). The bill-to list below
+  // is billing only and writes no item, so it keeps every charter.
+  const { user: signedInUser } = useAuth();
+  const { role: memberRole } = useRole();
+  const signedInUserId = signedInUser?.id ?? null;
+  const [ownAssignments, setOwnAssignments] = React.useState<CharterScopeAssignment[] | null>(null);
+  React.useEffect(() => {
+    if (!visible || !signedInUserId) return;
+    let cancelled = false;
+    void readOwnCharterAssignments(supabase, signedInUserId).then((rows) => {
+      if (!cancelled) setOwnAssignments(rows);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, signedInUserId]);
+  const itemCharters = React.useMemo(
+    () =>
+      chartersForNewItem({ charters, role: memberRole, assignments: ownAssignments, warehouseId }),
+    [charters, memberRole, ownAssignments, warehouseId],
+  );
+  // A warehouse change that leaves the picked charter unoffered goes back to
+  // "Keep as-is" (no ownership change): what the list shows and what is sent
+  // is this one value, never a charter the list does not offer.
+  const itemCharterId =
+    pickedItemCharterId && !itemCharters.some((ch) => ch.id === pickedItemCharterId)
+      ? undefined
+      : pickedItemCharterId;
   const [expectedAtText, setExpectedAtText] = React.useState('');
   // The PO number the purchase order gets. Empty means a generated number.
   const [poNumberText, setPoNumberText] = React.useState(defaultPoNumber ?? '');
@@ -1755,7 +1790,7 @@ function ApproveSheetContent({
                       active={itemCharterId === null}
                       onPress={() => setItemCharterId(null)}
                     />
-                    {charters.map((ch) => (
+                    {itemCharters.map((ch) => (
                       <Chip
                         key={ch.id}
                         label={ch.name}
