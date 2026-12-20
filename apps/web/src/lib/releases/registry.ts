@@ -327,7 +327,13 @@ export const RELEASES: Release[] = [
     // published at 2026-12-15T18:33:00Z, directly below this one, above the assign delivery list release, so the placeholder is that same minute.
     // Moved again by whatsnew/authenticator-change-emails (2026-12-15; was: '2026-12-15T18:33:00Z'): the authenticator change emails release is
     // published at 2026-12-15T21:56:00Z, directly below this one, above the tracking page return button release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T21:56:00Z',
+    // Moved again by docs/whats-new-purchase-order-status (2026-12-19; was: '2026-12-15T21:56:00Z'): the purchase order status release is
+    // published at 2026-12-19T09:00:00Z, directly below this one, above the authenticator change emails release, so the placeholder is that same minute. STAND-IN MINUTE: the release is not live yet; the reviewer replaces it with the real minute at release.
+    // Moved again by docs/whats-new-public-order-lists-rentals (2026-12-19; was: '2026-12-19T09:00:00Z'): the public order lists and rental items release is
+    // published at 2026-12-19T09:30:00Z, directly below this one, above the purchase order status release, so the placeholder is that same minute. STAND-IN MINUTE: the release is not live yet; the reviewer replaces it with the real minute at release.
+    // Moved again by docs/whats-new-public-order-lists-rentals (2026-12-19; was: '2026-12-19T09:30:00Z'): the public order lists and rental items release is
+    // published at 2026-12-19T18:32:00Z (the real minute: migration 0636 went live 2026-12-19T18:31:02Z), directly below this one, above the purchase order status release, so the placeholder is that same minute.
+    publishedAt: '2026-12-19T18:32:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -412,6 +418,74 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-19T18:32:00Z, the first whole minute after the database changes of pull requests #1245 (migration 0635, live 2026-12-19T18:23:53Z) and #1246 (migration 0636, live 2026-12-19T18:31:02Z) went live. The Liquid Glass placeholder above takes the same minute. Web registry only.
+  // Where each sentence comes from (supabase/migrations/0635_orders_are_created_through_the_placing_function.sql and 0636_an_order_with_a_rental_item_is_not_approved_or_held.sql, and apps/web/src/server/services/order-rental-refusal.ts); only the rule a person meets is written:
+  // - 'the item lists on public order pages no longer include kits or rental items': 0635 rule 4, the public link's eligible-item list (public_link_eligible_items) never contains a rental item or a kit (the two added predicates on is_rental and is_bundle).
+  // - 'cannot be approved or given a pick slip': 0636 rule 1, an order with a line whose item is a rental item does not move into approved or pick_slip_generated; the rule is on the data and has no exemption for any role.
+  // - the quoted words: order-rental-refusal.ts, the 'order' screen: "<item name> is a rental item and can't be on an order." followed by NEXT_STEP.order, "Remove it from the order, then try again." The item name is the one the person sees on the order; the entry quotes the words after it.
+  // - 'remove that item from the order and approve again': the same NEXT_STEP.order sentence, on the order's own screen where a line can be removed.
+  // - 'Rental items are lent out from Rentals': 0636 WHY (a rental item belongs to Rentals and is lent out and taken back there).
+  // - deliberately NOT mentioned (internal): the triggers, the hold refusal for an order, the hints and details, the other rules of 0635, how an order could be made before, and any way round the rules.
+  // - audience: orders:approve (the people who approve orders and give pick slips) or public_links:manage (the people who manage public order links), as the earlier entries have them.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'public-order-lists-and-rental-orders-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Public order pages leave out kits and rental items, and an order with a rental item cannot be approved',
+    summary:
+      'The item lists on public order pages no longer include kits or rental items. An order that contains a rental item cannot be approved or given a pick slip.',
+    publishedAt: '2026-12-19T18:32:00Z',
+    entries: [
+      {
+        id: 'public-order-lists-and-orders-with-rental-items',
+        category: 'improved',
+        area: 'Orders',
+        title: 'Public order pages leave out kits and rental items, and an order with a rental item cannot be approved',
+        whatChanged:
+          'The item lists on public order pages no longer include kits or rental items. An order that contains a rental item cannot be approved or given a pick slip. The message names the item and says it "is a rental item and can\'t be on an order. Remove it from the order, then try again."',
+        whyItMatters: 'Rental items are lent out from Rentals, and a kit is not an order item, so neither is offered on a public order page or approved on an order.',
+        howItAffectsYou:
+          'Public order pages list neither kits nor rental items. Approving an order, or giving it a pick slip, is refused for everyone while the order has a rental item.',
+        whatToDo: 'If an order is refused for a rental item, remove that item from the order and approve again. Rental items are lent out from Rentals.',
+        audience: { anyPermission: ['orders:approve', 'public_links:manage'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-19T18:10:00Z, the first whole minute after the database change of pull request #1243 (migration 0633) went live (2026-12-19T18:09:56Z). Web registry only; the phone app only shows the status the server gives it.
+  // Where each sentence comes from (supabase/migrations/0633_purchase_order_status_line_by_line.sql, function recompute_po_status):
+  // - 'fully received only when every line has been received in full': the function reports 'received' only when no line has quantity_received below quantity_ordered (v_any_short false) and something has been received (header, WHAT CHANGES).
+  // - 'if any line is still short, partially received': any short line with a positive received total gives 'partially_received' (the final else branch).
+  // - 'a line received past its ordered quantity counts as complete': header, WHAT CHANGES ("A line received past its ordered quantity counts as complete"); the comparison is quantity_received < quantity_ordered per line.
+  // - 'an order already shown as fully received stays as it is until something is received or reversed on it': header, WHAT DOES NOT CHANGE ("Orders already 'received' are untouched: nothing is recalculated until the next receipt or reversal on that order").
+  // - 'an order with nothing received works as before': the nothing-received branch is unchanged (header, WHAT DOES NOT CHANGE).
+  // - deliberately NOT mentioned (internal): the function name, the totals, the lock timeout, the pgTAP test.
+  // - audience: purchase_orders:read and the purchase_orders module, as the receive screen entry of the phone receive lines release has it.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'purchase-order-received-line-by-line-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'A purchase order shows as fully received only when every line is complete',
+    summary:
+      'A purchase order now shows as fully received only when every one of its lines has been received in full. If any line is still short, the order shows as partially received.',
+    publishedAt: '2026-12-19T18:10:00Z',
+    entries: [
+      {
+        id: 'purchase-order-received-only-when-every-line-is',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'A purchase order is fully received only when every line is complete',
+        whatChanged:
+          'The status of a purchase order is now decided line by line. The order shows as fully received only when every line has been received in full. If any line is still short, the order shows as partially received, even when another line was received over its ordered amount. A line received over its ordered amount counts as complete.',
+        whyItMatters: 'A short line is no longer hidden by extra units on another line, so the order stays open until every line is complete.',
+        howItAffectsYou:
+          'An order that was already fully received keeps that status until something is received or reversed on it. An order with nothing received works as before.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
       },
     ],
   },
