@@ -21,6 +21,9 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import * as React from 'react';
 
+import { PagedReadFooter, usePagedRead } from './use-paged-read';
+import type { PagedReadInfo } from '@/lib/inventory/keyset-read';
+
 import {
   BooksGlassColumnsMenu,
   booksGlassColumnsHook,
@@ -565,6 +568,9 @@ export interface InventoryTableProps {
       in behind it. Ignored in instant mode and while a server-mode search is
       on screen. Absent: fixed server slices (over the cap). */
   plannedPage?: PlannedServerPage | null;
+  /** F11-6 step b: the list is past the web cap and was read in pages. `items` is its first page; "Load more"
+   *  asks for the rest (use-paged-read.tsx). Null/absent: every list at or under the cap, unchanged. */
+  pagedRead?: PagedReadInfo | null;
   /** Server-computed count of ACTIVE items awaiting their first receipt
       (migration 0277) for this view — the badge on the "Expected" chip.
       Instant mode ignores it and derives the count from the full
@@ -822,7 +828,7 @@ function InstantDatasetAdopter({
 }
 
 export function InventoryTable({
-  items,
+  items: itemsProp,
   lookups,
   categories = [],
   locations = [],
@@ -848,7 +854,7 @@ export function InventoryTable({
   onScanRequest,
   page = 1,
   pageSize = 50,
-  trends,
+  trends: trendsProp,
   savedViews = [],
   savedViewScope,
   activeWarehouseId = null,
@@ -859,11 +865,17 @@ export function InventoryTable({
   instantPromise,
   firstPage,
   plannedPage,
+  pagedRead = null,
   expectedCount = 0,
   productGroupUnits,
   initialView = 'table',
   emptyNote = null,
 }: InventoryTableProps) {
+  // F11-6 step b: a list past the web cap is read in pages ("load more"); the rows and trends are then the
+  // pages loaded so far. With no pagedRead (every list at or under the cap) they are the props, untouched.
+  const paged = usePagedRead(pagedRead, itemsProp, trendsProp);
+  const items = paged.rows;
+  const trends = paged.trends;
   // Performance marker (lib/perf/marks.ts): "the list is useful". A mount-only
   // effect, so it fires when the INITIAL rows render — the cached page-1
   // payload on the default view — and NOT again when the streamed
@@ -1821,11 +1833,14 @@ export function InventoryTable({
   // page long and would offer a Next that lands on an empty page; the
   // planned first page brings the same page count (and has no pager once
   // stranded, see above).
-  const showPagination = instantMode
-    ? (instantView?.pageCount ?? 1) > 1
-    : planned
-      ? planned.pageCount > 1 && !plannedPageStranded
-      : !q.trim() && total > pageSize;
+  // A list past the web cap is read in pages with "load more" (F11-6 step b): no numbered pager then.
+  const showPagination = paged.active
+    ? false
+    : instantMode
+      ? (instantView?.pageCount ?? 1) > 1
+      : planned
+        ? planned.pageCount > 1 && !plannedPageStranded
+        : !q.trim() && total > pageSize;
 
   // A SEARCH HIT READS AS ITS RECORD'S ROWS ON THE PAGE (CRATE-SEARCH-RACK).
   // The Items list draws one line per rack: the page expands each record by its
@@ -3864,7 +3879,7 @@ export function InventoryTable({
             header row, as the Grid's empty area does. */}
         {listView !== 'grid' && displayed.length === 0 ? noMatchLine : null}
 
-        {showPagination || (plannedPageStranded && pageRange) || canCreate ? (
+        {showPagination || paged.active || (plannedPageStranded && pageRange) || canCreate ? (
           <div
             className="border-border flex flex-wrap items-center justify-between gap-3 border-t px-4 py-2.5"
             data-glass="items-pager"
@@ -3874,7 +3889,9 @@ export function InventoryTable({
                 paginated views are bookmarkable + shareable. Server mode also
                 hides during an active search; instant mode paginates search
                 results locally (see top-pagination comment). */}
-            {showPagination ? (
+            {paged.active ? (
+              <PagedReadFooter paged={paged} />
+            ) : showPagination ? (
               <Pagination
                 page={effectivePage}
                 pageSize={pageSize}

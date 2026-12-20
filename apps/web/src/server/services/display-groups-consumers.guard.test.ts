@@ -82,6 +82,8 @@ const ALLOWED: Record<'web' | 'mobile' | 'core', Record<string, string>> = {
     'server/services/lib/display-groups.ts': 'the membership readers',
     'server/services/lib/planned-page.ts':
       "the staff Items and Books pages' planned page keeps a display group whole (Phase 2)",
+    'server/services/lib/keyset-page.ts':
+      "the paged list read past the web cap reads each page's membership so a group's header and its rows draw as on a planned page",
   },
   mobile: {
     'app/(drawer)/(tabs)/books.tsx': 'the Books list shows groups',
@@ -106,6 +108,7 @@ const ALLOWED: Record<'web' | 'mobile' | 'core', Record<string, string>> = {
     'inventory/display-units.ts': 'the one display rule (headers and chips)',
     'inventory/display-units.fixture.ts': "the display rule's shared parity fixture",
     'inventory/grouping-contract.ts': 'the grouping contract and words',
+    'inventory/unit-key-corpus.ts': "the paged list read's unit key corpus: the key the database function and the web both give a unit",
   },
 };
 
