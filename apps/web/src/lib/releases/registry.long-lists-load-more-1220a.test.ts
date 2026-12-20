@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-phone-reinstall-sign-in
 
 /**
  * Added by docs/whats-new-long-lists-load-more (2026-12-20): the release
@@ -31,13 +32,13 @@ describe('the long lists load more release: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the public order lists release, at its minute, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(ID);
-    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(RELEASES[2]!.id).toBe(ID);
+    expect(RELEASES[3]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(rel().publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(RELEASES[1]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -57,16 +58,16 @@ describe('the long lists load more release: who is told what', () => {
     expect(entryIdsFor(viewer('staff', ['items:read'], ['books']))).toEqual([ENTRY]);
     expect(entryIdsFor(viewer('staff', ['orders:request'], ['orders']))).toEqual([]);
     expect(entryIdsFor(viewer('viewer', [], []))).toEqual([]);
-    expect(buildReleaseList(RELEASES, viewer('manager', ['items:read'], []), [], null).latestUnread?.id).toBe(ID);
+    expect(buildReleaseList(RELEASES, viewer('manager', ['items:read'], []), [], null).latestUnread?.id).toBe('phone-reinstall-asks-for-sign-in-2026-12');
   });
 
   it('leaves the public order lists release as the newest notice for a reader who may not read items', () => {
     const v = viewer('manager', ['orders:approve'], ['orders']);
-    expect(buildReleaseList(RELEASES, v, [], null).latestUnread?.id).toBe(PREVIOUS);
+    expect(buildReleaseList(RELEASES, v, [], null).latestUnread?.id).toBe('phone-reinstall-asks-for-sign-in-2026-12');
   });
 
   it('leads the key the version route serves', () => {
-    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`phone-reinstall-asks-for-sign-in-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
   });
 });

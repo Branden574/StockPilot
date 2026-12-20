@@ -335,7 +335,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-19T18:32:00Z (the real minute: migration 0636 went live 2026-12-19T18:31:02Z), directly below this one, above the purchase order status release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-long-lists-load-more (2026-12-20; was: '2026-12-19T18:32:00Z'): the long Items and Books lists release is
     // published at 2026-12-20T18:25:00Z, directly below this one, above the public order lists and rental items release, so the placeholder is that same minute. The minute is the first whole minute after pull request #1249 (squash b324bbe523) went live at 2026-12-20T18:24:43Z.
-    publishedAt: '2026-12-20T18:25:00Z',
+    // Moved again by docs/whats-new-phone-reinstall-sign-in (2026-12-20; was: '2026-12-20T18:25:00Z'): the phone reinstall sign-in release is
+    // published at the minute below, directly below this one, above the long Items and Books lists release, so the placeholder is that same minute. The minute is the first whole minute after the phone update went live at 2026-12-20T20:51:55Z.
+    publishedAt: '2026-12-20T20:52:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -420,6 +422,38 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-20T20:52:00Z: the real minute, the first whole minute after the phone update went live at 2026-12-20T20:51:55Z (runtime 1.5.0, from main 1007150c15, pull request #1253). The Liquid Glass placeholder above takes the same minute. The update is JS only: the runtime stays 1.5.0.
+  // Where each sentence comes from (apps/mobile at 1007150c15, which holds pull request #1253; plain description in DK sec-1212/s156/r2-body.md, draft in DK sec-1215/s156-r2-whatsnew-draft.md):
+  // - 'after StockPilot is deleted from the phone and installed again, the app asks you to sign in': src/lib/install-marker.ts lines 148-189 (checkInstallationAtStart and runStartCheck): a start with no installation record and a stored sign-in removes the stored sign-in (lines 168-175) and ends it for that phone only (line 176-182 and src/lib/end-stored-session.ts lines 1-5, scope local); src/lib/supabase.ts lines 145-175 (the check and what it removes) and 177-190 (the storage the client reads waits for the check), so the app opens at the sign-in screen. Why a reinstall shows no record: install-marker.ts lines 3-11 (the record lives in the app's own storage, which goes away with the app; the sign-in is kept in the Keychain, which does not).
+  // - 'A phone that has not opened StockPilot since before the mid-December update is asked to sign in once': install-marker.ts lines 49-52 and 54-66 (the record is written by the start check and, in the earlier 2026-12-14 update, at every start: that update's call is removed from app/_layout.tsx, lines 25 and 43-45 of the old file); a phone that never opened that update has a stored sign-in and no record, so the same rule (lines 163-175) asks it to sign in once, and the record is then written (lines 191-196), so it is asked only once.
+  // - 'Your workspace choice is kept': supabase.ts lines 145 and 163-167 remove only the sign-in entries (SESSION_KEY_SUFFIXES: the sign-in, its code verifier and its user); the choices are kept under the 'workspace.' prefix (src/lib/account-eviction.ts lines 186-193), which the check never touches; install-marker.ts lines 16-18 says the record key is outside that prefix.
+  // - 'A normal start is unchanged': install-marker.ts line 160 (a record that is there returns 'kept' and changes nothing), and lines 142-146 and 161-163, 185-188 (a read that is refused or does not answer changes nothing, so the person stays signed in and the check runs again at the next start).
+  // - 'Sign in as usual': the screen is the sign-in screen, app/(auth)/sign-in.tsx; this change adds no screen and no message (the diff touches no screen file).
+  // - audience: none on the entry or the release; everyone who uses the phone app, as the phone sync label and order load entries before it.
+  // - deliberately NOT mentioned (internal): the installation record, the stored sign-in's parts, the request that ends the sign-in for that phone, the timeouts.
+  {
+    id: 'phone-reinstall-asks-for-sign-in-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: a reinstalled app asks you to sign in again',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), after you delete StockPilot and install it again, the app asks you to sign in.',
+    publishedAt: '2026-12-20T20:52:00Z',
+    entries: [
+      {
+        id: 'phone-reinstall-asks-for-sign-in',
+        category: 'improved',
+        area: 'Security',
+        title: 'After the app is deleted and installed again, the phone asks you to sign in',
+        whatChanged:
+          'In the phone app, after StockPilot is deleted from the phone and installed again, the app now asks you to sign in. A phone that has not opened StockPilot since before the mid-December update is asked to sign in once.',
+        whyItMatters: 'A new install of the app starts at the sign-in screen, not as whoever was signed in before.',
+        howItAffectsYou:
+          'Your workspace choice is kept. A normal start, with no delete in between, is unchanged: you stay signed in.',
+        whatToDo: 'Sign in as usual.',
       },
     ],
   },
