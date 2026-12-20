@@ -333,7 +333,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-19T09:30:00Z, directly below this one, above the purchase order status release, so the placeholder is that same minute. STAND-IN MINUTE: the release is not live yet; the reviewer replaces it with the real minute at release.
     // Moved again by docs/whats-new-public-order-lists-rentals (2026-12-19; was: '2026-12-19T09:30:00Z'): the public order lists and rental items release is
     // published at 2026-12-19T18:32:00Z (the real minute: migration 0636 went live 2026-12-19T18:31:02Z), directly below this one, above the purchase order status release, so the placeholder is that same minute.
-    publishedAt: '2026-12-19T18:32:00Z',
+    // Moved again by docs/whats-new-long-lists-load-more (2026-12-20; was: '2026-12-19T18:32:00Z'): the long Items and Books lists release is
+    // published at 2026-12-20T18:25:00Z, directly below this one, above the public order lists and rental items release, so the placeholder is that same minute. The minute is the first whole minute after pull request #1249 (squash b324bbe523) went live at 2026-12-20T18:24:43Z.
+    publishedAt: '2026-12-20T18:25:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -418,6 +420,46 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-20T18:25:00Z (the first whole minute after pull request #1249, squash b324bbe523 on main, went live at 2026-12-20T18:24:43Z). The Liquid Glass placeholder above takes the same minute. Web registry only; the phone app is not changed.
+  // Where each sentence comes from (paths under apps/web/src; sources: DK sec-1215/keyset-web-user-facing.md, every line below read again in apps/web at b324bbe523):
+  // - 'more than 2,000 rows': lib/inventory/instant-mode.ts line 72 (INSTANT_MODE_MAX_ROWS = 2000); the Items page (app/(dashboard)/dashboard/inventory/page.tsx lines 963-975) and the Books page (app/(dashboard)/dashboard/books/page.tsx lines 745-757) read the paged first page only when the list is over that cap and the sort is one the paged read offers.
+  // - 'Last updated, Name, SKU or On hand, in either direction': lib/inventory/keyset-read.ts lines 31-39 (KEYSET_SORTS: updated, name, sku and qty, each _asc and _desc); the words are the sort menu's own, components/inventory/inventory-table.tsx lines 668-675 ('Last updated (newest)', 'Last updated (oldest)', 'Name (A to Z)' and (Z to A), 'SKU' both ways, 'On hand (high to low)' and (low to high)). The arrows of the menu are not written out.
+  // - 'Showing N of M': lib/inventory/keyset-read.ts line 131 (showingText), shown by components/inventory/use-paged-read.tsx line 158; N counts items, not rack lines (distinctItemCount, keyset-read.ts line 125, use-paged-read.tsx line 140).
+  // - 'a Load more button' and 'adds the next rows below the ones shown': use-paged-read.tsx lines 174-181 (the button, 'Loading...' while it works) and lines 81-122 (loadMore asks for the next page and appends it with appendDroppingSeen, line 110, defined at keyset-read.ts lines 117-121, which drops an item already on screen).
+  // - 'in place of numbered pages': components/inventory/inventory-table.tsx line 1837 (showPagination is false when paged.active) and lines 3892-3893 (PagedReadFooter shown instead of the Pagination).
+  // - 'That did not load. Try again.': use-paged-read.tsx lines 182-186, after a load that failed (the catch at lines 118-120 and the not-ok answer at line 101).
+  // - 'This list changed while you were reading it. Start again from the top.' and the button 'Start again from the top': keyset-read.ts lines 135-136 (KEYSET_START_AGAIN_TEXT); use-paged-read.tsx lines 165-170 (the sentence and the button); the button refreshes the page (startAgain, lines 123-125); shown after a refused request (status 400 or 503, lines 97-100).
+  // - the note about groups: keyset-read.ts lines 139-140 (KEYSET_PLAIN_NOTE) shown by use-paged-read.tsx lines 160-163 only in plain mode, which is a very long list (keyset-read.ts lines 8-10 and 138).
+  // - 'lists of 2,000 rows or fewer, and lists sorted by Created, keep their numbered pages': inventory-table.tsx line 1837 (showPagination unchanged when paged is not active); keyset-read.ts lines 29-30 (created and cost sorts are not offered and keep the fixed slices); the menu words 'Created (newest)' and 'Created (oldest)' are inventory-table.tsx lines 676-677. The Items page asks for the paged read only for the product list (inventory/page.tsx line 964, itemType === 'product'); the entry does not name that rule.
+  // - 'rows, filters, search and the value shown under the list read as before': keyset-web-user-facing.md item 3; the list's value footer is read as before (inventory/page.tsx lines 980-989, books/page.tsx lines 759-765).
+  // - 'the phone app is not changed': no file under apps/mobile uses the list page route or its database function (keyset-web-user-facing.md, Phone app).
+  // - audience: items:read, the permission both pages check before reading (inventory/page.tsx line 241, books/page.tsx line 199); the Books module is not named, because the Items page needs no module and the entry covers both lists.
+  // - deliberately NOT mentioned (internal): the database function, the request route and its rate limit, the cursor, the unit ceiling, the fall back to fixed slices when the read fails (nothing is shown), and that a row edited between two presses can move.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'long-lists-load-more-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Long Items and Books lists load more rows past 2,000',
+    summary:
+      'On the web, an Items or Books list of more than 2,000 rows now shows "Showing N of M" and a "Load more" button, so you can keep loading until every row is shown.',
+    publishedAt: '2026-12-20T18:25:00Z',
+    entries: [
+      {
+        id: 'items-and-books-long-lists-load-more',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'A long Items or Books list shows "Showing N of M" and a "Load more" button',
+        whatChanged:
+          'On the web, an Items or Books list of more than 2,000 rows, sorted by Last updated, Name, SKU or On hand in either direction, now ends with "Showing N of M" and a "Load more" button, in place of numbered pages. Each press of "Load more" adds the next rows below the ones shown, so every row can be reached. If a load fails, the page says "That did not load. Try again." If the list changed while you were reading it, it says "This list changed while you were reading it. Start again from the top." and shows a "Start again from the top" button.',
+        whyItMatters: 'You can keep loading until every row of a long list is shown, in the order you chose.',
+        howItAffectsYou:
+          'Lists of 2,000 rows or fewer, and lists sorted by Created, keep their numbered pages. Rows, filters, search and the value shown under the list read as before. On a very long list, a note says that groups are drawn only from the rows loaded so far, and that a group may gain more rows as you load more. The phone app is not changed.',
+        whatToDo: 'No action needed. Press "Load more" to see the next rows of a long list.',
+        audience: { anyPermission: ['items:read'] },
       },
     ],
   },
