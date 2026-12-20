@@ -30,6 +30,7 @@ import {
   parseRevealGroupParam,
   type InstantFirstPage,
   type PlannedServerPage,
+  INSTANT_MODE_MAX_ROWS,
 } from '@/lib/inventory/instant-mode';
 import {
   itemsTypeNarrowing,
@@ -61,6 +62,14 @@ import {
   readDisplayGroupsByItemIds,
 } from '@/server/services/lib/display-groups';
 import { planLivePage, readPlannedPage } from '@/server/services/lib/planned-page';
+import { tryKeysetFirstPage } from '@/server/services/lib/keyset-page';
+import {
+  isKeysetSort,
+  makePagedReadInfo,
+  type KeysetSort,
+  type PagedReadInfo,
+} from '@/lib/inventory/keyset-read';
+import { withContext } from '@/server/services/context';
 import { LocationsService } from '@/server/services/locations';
 import { getItemTrends } from '@/server/services/movements';
 import { SavedViewsService } from '@/server/services/saved-views';
@@ -363,6 +372,10 @@ type SectionData = {
   unlistedCharters: InventoryListLookups['unlistedCharters'];
   trends: Map<string, { qtySeries: number[]; moveSeries: number[] }>;
   placementMap: Map<string, InventoryPlacementLine[]>;
+  /** F11-6 step b: the list is past the web cap and its first page was read by the paged read. The rows are
+   *  already the table's rows (one per rack line); `items` is then empty. Absent at or under the cap, and when
+   *  the paged read is not available: those views read exactly as before. */
+  paged?: { rows: unknown[]; info: PagedReadInfo } | null;
   /** ACTIVE items awaiting first receipt (mig 0277) — the "Expected"
    *  chip's count badge (server mode; instant mode derives locally). */
   expectedCount: number;
@@ -827,6 +840,11 @@ async function inventoryTableSection({
       console.warn('[inventory page] cached default view unavailable, using live path:', err);
     }
   }
+  // F11-6 step b: the default Items view past the web cap is read in pages (the live branch below), not from the
+  // cached 30-row first slice. At or under the cap this never runs: the cached view is served as before.
+  if (data && data.total > INSTANT_MODE_MAX_ROWS && itemType === 'product' && isKeysetSort(parseSort(params.sort))) {
+    data = null;
+  }
 
   if (!data) {
     // LIVE (filtered) branch. Only rows + placement + images actually
@@ -922,6 +940,7 @@ async function inventoryTableSection({
       plannedPage,
       totals: planTotals,
       displayGroups: orgDisplayGroups,
+      overCap,
     } = await planLivePage({
       inventorySvc,
       viewFilters,
@@ -937,12 +956,37 @@ async function inventoryTableSection({
       revealGroupId: parseRevealGroupParam(params.group),
     });
 
+    // F11-6 step b: the Items view is past the web cap (the plan answered "bigger than a plan covers", not a
+    // failed scan) in a sort the paged read offers: read its first page by the database function, with the
+    // member's own client. null when the function is missing or the read fails: the page keeps today's fixed
+    // slices, with one log line and nothing shown to the person.
+    const keyset =
+      overCap && itemType === 'product' && isKeysetSort(sort) && !plannedPage
+        ? await tryKeysetFirstPage({
+            getCtx: withContext,
+            inventorySvc,
+            imagesSvc,
+            viewFilters,
+            view: 'items',
+            sort,
+            logLabel: '[inventory page]',
+          })
+        : null;
+
     const [inventory, expectedCountLive, lookups, trendBuckets] = await Promise.all([
       plannedPage && planTotals
         ? tagged(
             'inventorySvc.list',
             readPlannedPage(inventorySvc, viewFilters, plannedPage.pageIds, planTotals),
           )
+        : keyset
+          ? // The rows are the paged read's; this one read is for the whole list's value footer only.
+            tagged(
+              'inventorySvc.list',
+              inventorySvc
+                .list({ ...viewFilters, limit: 1, offset: 0 })
+                .then((r) => ({ ...r, items: [] as typeof r.items, total: keyset.total })),
+            )
         : tagged(
             'inventorySvc.list',
             inventorySvc.list({
@@ -1055,9 +1099,34 @@ async function inventoryTableSection({
       trends,
       placementMap,
       expectedCount: expectedCountLive,
-      elsewhereUnavailable: inventory.elsewhereUnavailable,
+      elsewhereUnavailable: inventory.elsewhereUnavailable || (keyset?.elsewhereUnavailable ?? false),
       plannedPage,
+      paged: keyset
+        ? {
+            rows: keyset.rows,
+            info: makePagedReadInfo({
+              view: 'items',
+              sort: sort as KeysetSort,
+              answer: keyset,
+              warehouseId: warehouseFilter,
+              filters: {
+                q: viewFilters.q,
+                status: viewFilters.status,
+                stock: viewFilters.lowStock ? 'low' : viewFilters.outOfStock ? 'out' : null,
+                autoArchived: viewFilters.autoArchived,
+                expected: viewFilters.expected,
+                categoryIds: categoryIds.length ? categoryIds : undefined,
+                locationIds: locationIds.length ? locationIds : undefined,
+                charterIds: charterIds.length ? charterIds : undefined,
+                rack,
+              },
+            }),
+          }
+        : null,
     };
+    if (keyset) {
+      for (const [id, t] of Object.entries(keyset.trends)) data.trends.set(id, t);
+    }
   }
 
   const [savedViews, scope, noWarehouse] = await Promise.all([
@@ -1075,7 +1144,7 @@ async function inventoryTableSection({
   // member or viewer the stock in warehouses they cannot see is one more
   // row, counted and never named (0371), so an item's rows add up to its on
   // hand. See expandPlacementRows.
-  const placementRows = expandPlacementRows(itemsWithImages, placementMap);
+  const placementRows = (data.paged?.rows as typeof itemsWithImages | undefined) ?? expandPlacementRows(itemsWithImages, placementMap);
 
   const lookups = {
     categories: new Map(data.categories.map((c) => [c.id, { name: c.name, color: c.color }])),
@@ -1109,7 +1178,7 @@ async function inventoryTableSection({
   // gets undefined and stays byte-identical to today. undefined is passed
   // explicitly so the prop is inert.
   const instantPromise =
-    isDefaultView && useSharedCaches && itemType === 'product'
+    isDefaultView && useSharedCaches && itemType === 'product' && !data.paged
       ? buildInstantAdoptedPayload(sessionCtx.organizationId, warehouseFilter ?? ALL_WAREHOUSES_KEY)
       : undefined;
 
@@ -1159,7 +1228,8 @@ async function inventoryTableSection({
       savedViewScope="inventory"
       activeWarehouseId={warehouseFilter}
       currentUserId={sessionCtx.userId}
-      instantPromise={instantPromise}
+      instantPromise={data.paged ? undefined : instantPromise}
+      pagedRead={data.paged?.info ?? null}
       // The planned page 1's pager + footer numbers, for exactly the view
       // that streams the dataset behind its first paint (the cached default
       // view; null over the instant cap). Everyone else: server mode as before.

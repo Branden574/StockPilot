@@ -27,7 +27,10 @@ import {
   instantStateFromPageParams,
   parseRevealGroupParam,
   type PlannedServerPage,
+  INSTANT_MODE_MAX_ROWS,
 } from '@/lib/inventory/instant-mode';
+import { isKeysetSort, makePagedReadInfo, type KeysetSort, type PagedReadInfo } from '@/lib/inventory/keyset-read';
+import { tryKeysetFirstPage } from '@/server/services/lib/keyset-page';
 import { listFilterActive, otherWarehouseHintApplies } from '@/lib/inventory/list-filter-active';
 import {
   packInventoryClientRows,
@@ -356,6 +359,10 @@ type SectionData = {
    *  group-aware over the whole filtered view (Phase 2). null over the cap:
    *  fixed server slices. */
   plannedPage?: PlannedServerPage | null;
+  /** F11-6 step b: the list is past the web cap and its first page was read by the paged read; the rows are
+   *  already the table's rows and `items` is empty. Absent at or under the cap and when the paged read is not
+   *  available: those views read exactly as before. */
+  paged?: { rows: unknown[]; info: PagedReadInfo } | null;
 };
 
 /**
@@ -625,6 +632,11 @@ async function booksTableSection({
       console.warn('[books page] cached default view unavailable, using live path:', err);
     }
   }
+  // F11-6 step b: the default Books view past the web cap is read in pages (the live branch below), not from the
+  // cached 30-row first slice. At or under the cap this never runs.
+  if (data && data.total > INSTANT_MODE_MAX_ROWS && isKeysetSort(parseSort(params.sort))) {
+    data = null;
+  }
 
   if (!data) {
     // LIVE (filtered) branch — same hybrid as the Items page: rows +
@@ -712,6 +724,7 @@ async function booksTableSection({
       plannedPage,
       totals: planTotals,
       displayGroups: orgDisplayGroups,
+      overCap,
     } = await planLivePage({
       inventorySvc,
       viewFilters,
@@ -726,9 +739,30 @@ async function booksTableSection({
       revealGroupId: parseRevealGroupParam(params.group),
     });
 
+    // F11-6 step b: past the web cap (the plan answered "bigger than a plan covers", not a failed scan), in a sort
+    // the paged read offers: the first page comes from the database function, read with the member's own client.
+    // null when the function is missing or the read fails: fixed slices as before, one log line, nothing shown.
+    const keyset =
+      overCap && isKeysetSort(sort) && !plannedPage
+        ? await tryKeysetFirstPage({
+            getCtx: withContext,
+            inventorySvc,
+            imagesSvc,
+            viewFilters,
+            view: 'books',
+            sort,
+            logLabel: '[books page]',
+          })
+        : null;
+
     const [inventory, expectedCountLive, lookups, trendBuckets] = await Promise.all([
       plannedPage && planTotals
         ? readPlannedPage(inventorySvc, viewFilters, plannedPage.pageIds, planTotals)
+        : keyset
+          ? // The rows are the paged read's; this one read is for the whole list's value footer only.
+            inventorySvc
+              .list({ ...viewFilters, limit: 1, offset: 0 })
+              .then((r) => ({ ...r, items: [] as typeof r.items, total: keyset.total }))
         : inventorySvc.list({
             ...viewFilters,
             limit: PAGE_SIZE,
@@ -819,15 +853,41 @@ async function booksTableSection({
       ...lookups,
       trends,
       expectedCount: expectedCountLive,
-      elsewhereUnavailable: inventory.elsewhereUnavailable,
+      elsewhereUnavailable: inventory.elsewhereUnavailable || (keyset?.elsewhereUnavailable ?? false),
       plannedPage,
+      paged: keyset
+        ? {
+            rows: keyset.rows,
+            info: makePagedReadInfo({
+              view: 'books',
+              sort: sort as KeysetSort,
+              answer: keyset,
+              warehouseId: warehouseFilter,
+              filters: {
+                q: viewFilters.q,
+                status: viewFilters.status,
+                stock: viewFilters.lowStock ? 'low' : viewFilters.outOfStock ? 'out' : null,
+                autoArchived: viewFilters.autoArchived,
+                expected: viewFilters.expected,
+                categoryIds: categoryIds.length ? categoryIds : undefined,
+                locationIds: locationIds.length ? locationIds : undefined,
+                charterIds: charterIds.length ? charterIds : undefined,
+                rack,
+              },
+            }),
+          }
+        : null,
     };
+    if (keyset) {
+      for (const [id, t] of Object.entries(keyset.trends)) data.trends.set(id, t);
+    }
   }
 
   const savedViews = await savedViewsPromise;
   // Only the columns the table reads (lib/inventory/client-row.ts), the same
   // shape the instant dataset carries.
   const itemsWithImages = toInventoryClientRows(data.items);
+  const tableRows = (data.paged?.rows as typeof itemsWithImages | undefined) ?? itemsWithImages;
 
   const lookups = {
     categories: new Map(data.categories.map((c) => [c.id, { name: c.name, color: c.color }])),
@@ -848,7 +908,7 @@ async function booksTableSection({
 
   const table = (
     <BooksInventoryTable
-      items={itemsWithImages}
+      items={tableRows}
       total={data.total}
       valueOnHand={data.valueOnHand}
       lookups={lookups}
@@ -880,6 +940,7 @@ async function booksTableSection({
       activeWarehouseId={warehouseFilter}
       currentUserId={sessionCtx.userId}
       plannedPage={data.plannedPage ?? null}
+      pagedRead={data.paged?.info ?? null}
       expectedCount={data.expectedCount}
       initialView={initialView}
     />
