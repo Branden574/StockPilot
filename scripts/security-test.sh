@@ -4123,6 +4123,19 @@ WEB_TESTS=(
   src/server/security/passkeys.test.ts
   src/server/security/passkey-state.test.ts
   src/server/security/passkey-maintenance.test.ts
+  # The server's short-lived permission for confirming a factor: written
+  # with the factor id, the account id and a 90 second expiry, by delete then
+  # insert, only after every earlier check of the set-up and of both passkey
+  # first-time sites has passed, and removed after the answer; a failed write
+  # is a plain sentence (set-up) or a failed answer (passkeys) and the
+  # confirmation is not asked for; where the answer is for an existing
+  # factor nothing is written; the retention step removes rows a day past
+  # their expiry and tolerates a missing table. Each file carries the
+  # "Security invariant" marker.
+  src/server/security/factor-confirm-permission.test.ts
+  src/server/actions/mfa.set-up.permission.test.ts
+  src/server/security/passkeys.permission.test.ts
+  src/app/api/cron/security-events-retention/route.permissions.test.ts
   src/server/security/passkey-detector.test.ts
   src/server/security/second-step-methods.test.ts
   src/server/actions/mfa.unenroll-no-change.test.ts

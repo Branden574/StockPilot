@@ -103,6 +103,12 @@ vi.mock('@/lib/auth/verified-claims', () => ({
 vi.mock('next/headers', () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock('@/server/services/auth-audit', () => ({ emitAuthAudit: vi.fn(async () => {}) }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
+// Re-pinned by web/factor-confirm-permission: the permission module is mocked here; its own tests are factor-confirm-permission.test.ts and mfa.set-up.permission.test.ts.
+vi.mock('@/server/security/factor-confirm-permission', () => ({
+  allowFactorConfirm: vi.fn(async () => 'written'),
+  dropFactorConfirm: vi.fn(async () => undefined),
+  reportRefusedAfterPermission: vi.fn(async () => undefined),
+}));
 // Stage 4: the passkey reads answer as for an account whose passkeys are not
 // open (the stage 2 behaviour these tests pin); passkeys.test.ts covers them.
 vi.mock('@/server/security/passkeys', () => ({

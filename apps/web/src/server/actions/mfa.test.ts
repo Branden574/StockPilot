@@ -44,6 +44,12 @@ vi.mock('@/lib/auth/verified-claims', () => ({
 vi.mock('next/headers', () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock('@/server/services/auth-audit', () => ({ emitAuthAudit: vi.fn(async () => {}) }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
+// Re-pinned by web/factor-confirm-permission: the permission module is mocked here; its own tests are factor-confirm-permission.test.ts and mfa.set-up.permission.test.ts.
+vi.mock('@/server/security/factor-confirm-permission', () => ({
+  allowFactorConfirm: vi.fn(async () => 'written'),
+  dropFactorConfirm: vi.fn(async () => undefined),
+  reportRefusedAfterPermission: vi.fn(async () => undefined),
+}));
 
 // Dull values under neutral names (src/test/secret-shaped-fixtures.guard.test.ts).
 const ACCOUNT_VALUE = 'correct horse battery staple';
