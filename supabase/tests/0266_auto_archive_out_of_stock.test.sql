@@ -52,13 +52,16 @@
 begin;
 
 select plan(14);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the fixture item carried no warehouse, which no record may; the organization gets a warehouse and the item is placed in it. The assertions about quantity and auto-archive are unchanged.
 
 insert into public.organizations (id, name, slug)
   values ('00000000-0000-0000-0000-0000000000a1', 'pgtap-org', 'pgtap-auto-archive-org')
   on conflict do nothing;
 
-insert into public.inventory_items (id, organization_id, sku, name, quantity_on_hand, status)
-  values ('00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000a1','PGTAP-AUTO-ARCHIVE','pgtap-item',10,'active');
+insert into public.warehouses (id, organization_id, name, code, status)
+  values ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000a1','pgtap-warehouse','WH-PGTAP-AA','active');
+insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status)
+  values ('00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000000c1','PGTAP-AUTO-ARCHIVE','pgtap-item',10,'active');
 
 -- 1. Crossing to zero stamps zero_since.
 update public.inventory_items set quantity_on_hand = 0 where id='00000000-0000-0000-0000-0000000000b1';

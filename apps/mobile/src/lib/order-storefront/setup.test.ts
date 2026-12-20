@@ -11,6 +11,8 @@ import {
   earmarkLabel,
   initialShipFrom,
   matchRequesters,
+  PHOTO_VISIT_REREAD_MS,
+  photosDueOnVisit,
   photosNeedRefresh,
   quantityFromField,
   requesterListNote,
@@ -124,6 +126,18 @@ describe('freshness (never on a timer)', () => {
     expect(photosNeedRefresh({ signedAt, expiresAt }, t0 + 1000, true)).toBe(true);
     expect(photosNeedRefresh({ signedAt, expiresAt }, t0 + PHOTO_REFRESH_MS, false)).toBe(true);
     expect(photosNeedRefresh({ signedAt: 'x', expiresAt }, t0, false)).toBe(true);
+  });
+
+  it('a visit re-reads the photo map when this phone has not read it in the last minute, or has never read it', () => {
+    expect(PHOTO_VISIT_REREAD_MS).toBe(60_000);
+    const t = Date.parse('2026-10-04T12:00:00.000Z');
+    expect(photosDueOnVisit(null, t)).toBe(true);
+    expect(photosDueOnVisit(Number.NaN, t)).toBe(true);
+    expect(photosDueOnVisit(t, t)).toBe(false);
+    expect(photosDueOnVisit(t - 59_999, t)).toBe(false);
+    expect(photosDueOnVisit(t - 60_000, t)).toBe(true);
+    // A clock that went back is not a reason to read on every visit.
+    expect(photosDueOnVisit(t + 5_000, t)).toBe(false);
   });
 
   it('"9:41 AM" on the phone’s clock', () => {

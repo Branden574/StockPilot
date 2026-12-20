@@ -384,15 +384,17 @@ describe('expireOrgPublicCatalogs', () => {
 });
 
 describe('the model above is the predicate', () => {
+  // Re-pinned by db/order-entry-through-placing-functions: the function's current text is in 0635 (adds the rental and kit terms).
   it("0413's public_link_eligible_items has the conditions the model applies, and the page does not use the recently-hidden overlay", () => {
     const sql = readFileSync(
-      resolve(__dirname, '../../../../../supabase/migrations/0413_order_catalog_visibility.sql'),
+      resolve(
+        __dirname,
+        '../../../../../supabase/migrations/0635_orders_are_created_through_the_placing_function.sql',
+      ),
       'utf8',
     );
-    const fn = sql.slice(
-      sql.indexOf('CREATE OR REPLACE FUNCTION public.public_link_eligible_items('),
-      sql.indexOf('revoke all on function public.public_link_eligible_items'),
-    );
+    const fnStart = sql.indexOf('CREATE OR REPLACE FUNCTION public.public_link_eligible_items(');
+    const fn = sql.slice(fnStart, sql.indexOf('$function$;', fnStart));
     for (const condition of [
       'coalesce(e.max_qty_per_request, l.default_max_qty) as max_qty',
       "and i.public_visibility <> 'hidden'",
@@ -403,6 +405,8 @@ describe('the model above is the predicate', () => {
       'l.include_public_pool',
       "and i.public_visibility = 'public'",
       "and (i.category_id is null or c.public_visibility = 'public')",
+      'and not coalesce(i.is_rental, false)',
+      'and not coalesce(i.is_bundle, false)',
     ]) {
       expect(fn, condition).toContain(condition);
     }
@@ -413,7 +417,7 @@ describe('the model above is the predicate', () => {
 
   it('no migration after 0413 defines public_link_eligible_items again', () => {
     const dir = resolve(__dirname, '../../../../../supabase/migrations');
-    const pinned = 413;
+    const pinned = 635;
     const redefiners = readdirSync(dir)
       .filter((name) => name.endsWith('.sql') && Number.parseInt(name.slice(0, 4), 10) > pinned)
       .filter((name) =>

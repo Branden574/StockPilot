@@ -73,6 +73,18 @@ import { removedWorkspaceParkedMessage } from './removed-workspace-parking';
 import { liveOutboxScope } from './session-scope';
 import { setUpHoldIn } from './set-up-hold';
 import {
+  FULL_PULL_OWED_META_KEY,
+  pageOneCursor,
+  parseProgress,
+  progressUsable,
+  PULL_PROGRESS_META_KEY,
+  readLaterPage,
+  sameAccountAndWorkspace,
+  serializeProgress,
+  snapshotPath,
+  type PullProgress,
+} from './snapshot-paging';
+import {
   forgetRowRefusal,
   keptRefusalNoted,
   noteKeptRefusal,
@@ -191,6 +203,17 @@ interface SnapshotResponse {
    * from it was deactivated/archived and is deleted, even on a delta pull.
    */
   activeBundleIds?: string[];
+  /**
+   * Only on a request that asked for pages (itemsLimit): the last item id of
+   * this page, present only when more items remain. No cursor means the items
+   * are complete (snapshot-paging.ts).
+   */
+  itemsNextCursor?: string;
+  /**
+   * Only on a request that asked for pages: `removedItemIds` is not the
+   * complete list of removals. The next pull is a full one.
+   */
+  removedCut?: boolean;
 }
 
 /**
@@ -503,14 +526,60 @@ export async function pullSnapshot(
     force = true;
   }
 
+  // The server said its list of removed items was not complete (removedCut):
+  // this pull is a full one, and the flag stays until a full pull completes.
+  if (!force && ((await getMeta(FULL_PULL_OWED_META_KEY)) ?? '') !== '') {
+    force = true;
+  }
+
   // Noted before the cursor is read and before api() reads the workspace
   // header: any cache wipe asked for after this point (a workspace switch or
   // repair, a sign-out) makes this answer stale. See db.ts cacheGeneration.
   const generationAtRequest = currentCacheGeneration();
+  // The workspace this pull is for, read beside the generation: the record of
+  // a pull of several pages names it, and its later pages are asked for under it.
+  const liveOrgId = (await liveOutboxScope()).orgId;
+  // Once the generation moves (a wipe was asked for), the pull stops writing
+  // and lets its transaction COMMIT what already ran: the wipe is queued right
+  // behind this transaction and clears those rows. A ROLLBACK would also undo
+  // plain writes other flows made on the shared connection meanwhile (the
+  // outbox rejection at account eviction, a receipt queued offline).
+  //
+  // The same once the signed-in account changes (epochAtStart above). No wipe
+  // is queued behind it then, and none is needed: what already ran is this
+  // account's own rows, still recorded as its cache, so the next account's
+  // first sync, which waits for this one (syncNow), resets them, and the same
+  // account signing in again keeps them.
+  let stale = false;
+  const moved = () =>
+    (stale ||= currentCacheGeneration() !== generationAtRequest || accountEpoch() !== epochAtStart);
+
+  // A pull of several pages that stopped part way (snapshot-paging.ts): this
+  // device's own, for this account and workspace, and young enough, it is
+  // CONTINUED from the page after the last one written, with its stamp and its
+  // cursor, whatever a delta would have asked. This takes precedence over
+  // starting a delta. Any other record is dropped here and the pull is decided
+  // as it always was.
+  const savedProgressRaw = await getMeta(PULL_PROGRESS_META_KEY);
+  if (savedProgressRaw) {
+    const saved = parseProgress(savedProgressRaw);
+    const usable =
+      saved !== null &&
+      progressUsable(saved, {
+        userId: liveUserId,
+        orgId: liveOrgId,
+        generation: generationAtRequest,
+        epoch: epochAtStart,
+        now: Date.now(),
+      });
+    if (usable) {
+      return continuePagedPull(await getDb(), saved, savedProgressRaw, moved);
+    }
+    await dropPullProgress(await getDb(), moved);
+  }
+
   const since = force ? null : await getMeta('last_synced_at');
-  const path = since
-    ? `/api/v1/mobile/snapshot?since=${encodeURIComponent(since)}`
-    : '/api/v1/mobile/snapshot';
+  const path = snapshotPath(since, null);
 
   let snap: SnapshotResponse;
   try {
@@ -531,22 +600,22 @@ export async function pullSnapshot(
     return null;
   }
 
+  // More pages follow only when the answer says so. An answer with no cursor
+  // is complete, and is applied as it always was. A cursor that is not an id
+  // is an answer this phone cannot trust to be complete: none of it is
+  // applied (a sweep on a partial page would delete what is still there).
+  const pageOne = pageOneCursor(snap);
+  if (pageOne.kind === 'invalid') {
+    console.warn('[sync] snapshot answer named a next page this phone cannot read; it was discarded');
+    return null;
+  }
+  const pagedFrom = pageOne.kind === 'more' ? pageOne.cursor : null;
+  // The pull's progress record, when it has more pages: written with page
+  // one's rows, in the same transaction.
+  let progress: PullProgress | null = null;
+
   const db = await getDb();
   const now = Date.now();
-  // Once the generation moves (a wipe was asked for), the pull stops writing
-  // and lets its transaction COMMIT what already ran: the wipe is queued right
-  // behind this transaction and clears those rows. A ROLLBACK would also undo
-  // plain writes other flows made on the shared connection meanwhile (the
-  // outbox rejection at account eviction, a receipt queued offline).
-  //
-  // The same once the signed-in account changes (epochAtStart above). No wipe
-  // is queued behind it then, and none is needed: what already ran is this
-  // account's own rows, still recorded as its cache, so the next account's
-  // first sync, which waits for this one (syncNow), resets them, and the same
-  // account signing in again keeps them.
-  let stale = false;
-  const moved = () =>
-    (stale ||= currentCacheGeneration() !== generationAtRequest || accountEpoch() !== epochAtStart);
   let modulesChanged = false;
   let permissionsChanged = false;
   let scopeChanged = false;
@@ -599,26 +668,7 @@ export async function pullSnapshot(
     }
 
     // Items (upsert on id)
-    for (const i of snap.items) {
-      if (moved()) return;
-      await db.runAsync(
-        `insert or replace into items
-         (id, sku, name, barcode, quantity_on_hand, unit_cost,
-          warehouse_id, item_type, last_synced_at)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          i.id,
-          i.sku,
-          i.name,
-          i.barcode ?? null,
-          i.quantityOnHand,
-          i.unitCost,
-          i.warehouseId,
-          i.itemType,
-          now,
-        ],
-      );
-    }
+    if (!(await writeItems(db, snap.items, now, moved))) return;
 
     // POs + lines (replace on PO id)
     for (const p of snap.openPOs) {
@@ -783,35 +833,53 @@ export async function pullSnapshot(
     }
 
     // Full pull: everything the server returned was just stamped with `now`,
-    // so an older stamp means "the server no longer lists this row".
-    if (since === null) {
-      // items are fetched with fetchAllRows server-side (paged past the
-      // PostgREST 1000-row cap), so an items payload is never truncated.
-      await db.runAsync(STALE_ITEMS_SWEEP_SQL, [now]);
+    // so an older stamp means "the server no longer lists this row". A pull of
+    // more pages does this once, after its last page (continuePagedPull): the
+    // later pages' rows are not here yet.
+    if (since === null && pagedFrom === null) {
       // bundles are ONE query with no explicit limit: at exactly max_rows we
       // cannot tell a complete set from a truncated page, and sweeping a
       // truncated page would delete live bundles on every full pull.
-      if (snap.bundles.length < POSTGREST_MAX_ROWS && !Array.isArray(snap.activeBundleIds)) {
-        await db.runAsync(STALE_BUNDLE_COMPONENTS_SWEEP_SQL, [now]);
-        await db.runAsync(STALE_BUNDLES_SWEEP_SQL, [now]);
-      }
-      // A cache adopted with no owner recorded: of the rows it found, only
-      // what this pull returned (stamped again above) and the counts this
-      // account still has an unsent entry for stay, whatever the guards above
-      // kept (see "Unconfirmed rows"). No-ops on a cache no adopt marked.
-      if (moved()) return;
-      await db.runAsync(UNCONFIRMED_PO_LINES_DELETE_SQL);
-      await db.runAsync(UNCONFIRMED_POS_DELETE_SQL);
-      await db.runAsync(UNCONFIRMED_COUNT_LINES_DELETE_SQL, [liveUserId]);
-      await db.runAsync(UNCONFIRMED_COUNTS_DELETE_SQL, [liveUserId]);
-      await db.runAsync(UNCONFIRMED_BUNDLE_COMPONENTS_DELETE_SQL);
-      await db.runAsync(UNCONFIRMED_BUNDLES_DELETE_SQL);
+      const sweepBundles =
+        snap.bundles.length < POSTGREST_MAX_ROWS && !Array.isArray(snap.activeBundleIds);
+      if (!(await fullPullEndSteps(db, now, sweepBundles, liveUserId, moved))) return;
     }
 
     if (moved()) return;
-    // The cursor, modules, permissions and warehouse scope are part of the
-    // same answer, so they are written only when the rows were.
-    await setMeta('last_synced_at', snap.serverTime);
+    // The server said its removal list was cut: the next pull is a full one.
+    // Set with this answer's own writes. A full pull needs no such flag (it
+    // reads everything), and clears one that is set once it has completed.
+    if (snap.removedCut === true && since !== null) {
+      await setMeta(FULL_PULL_OWED_META_KEY, '1');
+    }
+    if (pagedFrom !== null) {
+      // More pages follow: the cursor is written with the last of them, from
+      // this answer's serverTime, and this record says where to go on.
+      progress = {
+        v: 1,
+        t0: snap.serverTime,
+        stamp: now,
+        afterId: pagedFrom,
+        userId: liveUserId,
+        orgId: liveOrgId,
+        generation: generationAtRequest,
+        epoch: epochAtStart,
+        startedAt: now,
+        mode: since === null ? 'full' : 'delta',
+        since,
+        sweepBundles:
+          since === null &&
+          snap.bundles.length < POSTGREST_MAX_ROWS &&
+          !Array.isArray(snap.activeBundleIds),
+        stored: snap.items.length,
+      };
+      await setMeta(PULL_PROGRESS_META_KEY, serializeProgress(progress));
+    } else {
+      // The cursor, modules, permissions and warehouse scope are part of the
+      // same answer, so they are written only when the rows were.
+      await setMeta('last_synced_at', snap.serverTime);
+      if (since === null) await clearFullPullOwed();
+    }
     // ...and so is whose answer it was (cache-owner.ts). The reset and the
     // adopt above already recorded it before the request was sent, with any
     // photo clear still owed beside it, which this leaves as it is.
@@ -889,12 +957,214 @@ export async function pullSnapshot(
   void rereadFailedEffectivePermissions();
   if (scopeChanged) refreshWarehouseScope();
 
-  return {
+  const summary = {
     items: snap.items.length,
     pos: snap.openPOs.length,
     counts: snap.openCycleCounts.length,
     bundles: snap.bundles.length,
   };
+  // The answer carried a next page: page one is in (above), and the rest
+  // follow, one transaction each, behind this same pull (syncNow's drain waits).
+  const firstPage = progress as PullProgress | null;
+  if (firstPage === null) return summary;
+  return continuePagedPull(db, firstPage, serializeProgress(firstPage), moved, summary);
+}
+
+type Db = Awaited<ReturnType<typeof getDb>>;
+type PullSummary = { items: number; pos: number; counts: number; bundles: number };
+
+/** An empty record reads as none (db.ts has no delete helper the pull can use). */
+async function dropPullProgress(db: Db, moved: () => boolean): Promise<void> {
+  await withDbTransaction(db, async () => {
+    if (moved()) return;
+    await setMeta(PULL_PROGRESS_META_KEY, '');
+  });
+}
+
+async function clearFullPullOwed(): Promise<void> {
+  if (((await getMeta(FULL_PULL_OWED_META_KEY)) ?? '') !== '') {
+    await setMeta(FULL_PULL_OWED_META_KEY, '');
+  }
+}
+
+/** Upsert a page's items under the pull's stamp; false when the pull has moved (stop). */
+async function writeItems(
+  db: Db,
+  items: SnapshotResponse['items'],
+  stamp: number,
+  moved: () => boolean,
+): Promise<boolean> {
+  for (const i of items) {
+    if (moved()) return false;
+    await db.runAsync(
+      `insert or replace into items
+       (id, sku, name, barcode, quantity_on_hand, unit_cost,
+        warehouse_id, item_type, last_synced_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        i.id,
+        i.sku,
+        i.name,
+        i.barcode ?? null,
+        i.quantityOnHand,
+        i.unitCost,
+        i.warehouseId,
+        i.itemType,
+        stamp,
+      ],
+    );
+  }
+  return true;
+}
+
+/**
+ * What a FULL pull deletes once every row it returned is in: the items, and
+ * the kits when the answer allowed it, that carry an older stamp, and the rows
+ * an adopted cache marked that the pull did not return. False when the pull
+ * has moved (stop). Run by the one-answer pull, and by the last page of a
+ * pull of several: never before.
+ */
+async function fullPullEndSteps(
+  db: Db,
+  stamp: number,
+  sweepBundles: boolean,
+  userId: string | null,
+  moved: () => boolean,
+): Promise<boolean> {
+  // items are fetched with fetchAllRows server-side (paged past the
+  // PostgREST 1000-row cap), so an items payload is never truncated.
+  await db.runAsync(STALE_ITEMS_SWEEP_SQL, [stamp]);
+  if (sweepBundles) {
+    await db.runAsync(STALE_BUNDLE_COMPONENTS_SWEEP_SQL, [stamp]);
+    await db.runAsync(STALE_BUNDLES_SWEEP_SQL, [stamp]);
+  }
+  // A cache adopted with no owner recorded: of the rows it found, only
+  // what this pull returned (stamped again above) and the counts this
+  // account still has an unsent entry for stay, whatever the guards above
+  // kept (see "Unconfirmed rows"). No-ops on a cache no adopt marked.
+  if (moved()) return false;
+  await db.runAsync(UNCONFIRMED_PO_LINES_DELETE_SQL);
+  await db.runAsync(UNCONFIRMED_POS_DELETE_SQL);
+  await db.runAsync(UNCONFIRMED_COUNT_LINES_DELETE_SQL, [userId]);
+  await db.runAsync(UNCONFIRMED_COUNTS_DELETE_SQL, [userId]);
+  await db.runAsync(UNCONFIRMED_BUNDLE_COMPONENTS_DELETE_SQL);
+  await db.runAsync(UNCONFIRMED_BUNDLES_DELETE_SQL);
+  return true;
+}
+
+/**
+ * Pages two and after of a paged pull, from the record: each its own
+ * transaction, its items written with the pull's stamp and the record moved on.
+ * The last page's transaction runs the end steps of its kind (a full pull's
+ * sweep and unconfirmed-row deletes), writes the cursor (page one's
+ * serverTime) and empties the record. Nothing destructive and no cursor write
+ * happens before it, so a pull that stops leaves the old cache plus fresher
+ * rows, and the record for the next pull to continue (snapshot-paging.ts).
+ *
+ * Stops, leaving the record: a page that fails or times out (a 429 included),
+ * a workspace or account that is not the record's, the cursor or the record
+ * changed under it. Stops and drops it: an answer that is not a later page.
+ * A wipe or an account change (moved) stops it as it stops any pull; the wipe
+ * clears the record (db.ts).
+ *
+ * Returns the pull's summary, or null as pullSnapshot does when it did not finish.
+ */
+async function continuePagedPull(
+  db: Db,
+  start: PullProgress,
+  startRaw: string,
+  moved: () => boolean,
+  base?: PullSummary,
+): Promise<PullSummary | null> {
+  let rec = start;
+  let raw = startRaw;
+  const full = rec.mode === 'full';
+  for (;;) {
+    if (moved()) return discardedByWipe();
+    // The same account and workspace as page one, or this is not its pull.
+    const live = await liveOutboxScope();
+    // The holds of the top of pullSnapshot, again: a pull of many pages
+    // runs for a long time. No request, no write, the record stays; the
+    // next pull's holds decide.
+    if (live.stepUpOwed) return null;
+    if (setUpHoldIn(live.userId)) return null;
+    if (!sameAccountAndWorkspace(rec, live)) {
+      console.warn('[sync] the account or workspace changed between snapshot pages; the pull was left for the next one');
+      return null;
+    }
+    let page: SnapshotResponse;
+    try {
+      page = await api<SnapshotResponse>(snapshotPath(rec.since, rec.afterId), {
+        ...(rec.userId ? { asUserId: rec.userId } : {}),
+        ...(rec.orgId ? { orgId: rec.orgId } : {}),
+      });
+      adjustSendGate.serverAnswered();
+    } catch (e) {
+      if (wasAnswered(e)) adjustSendGate.serverAnswered();
+      else adjustSendGate.noAnswer();
+      console.warn('[sync] snapshot page failed', e);
+      return null;
+    }
+    const verdict = readLaterPage(page, rec.afterId);
+    if (verdict.kind === 'not-a-page') {
+      // An older server answering the whole snapshot again, or an answer
+      // out of order: nothing of it is applied, the record goes, and the
+      // next tick starts clean.
+      console.warn('[sync] a snapshot page was not the next page; the pull was dropped');
+      await dropPullProgress(db, moved);
+      return null;
+    }
+    const last = verdict.next === null;
+    const next: PullProgress = last
+      ? rec
+      : { ...rec, afterId: verdict.next as string, stored: rec.stored + page.items.length };
+    let applied = false;
+    await withDbTransaction(db, async () => {
+      if (moved()) return;
+      // The record this pull is continuing is still there, and for a delta
+      // the cursor it asked from has not moved: a wipe clears both.
+      if ((await getMeta(PULL_PROGRESS_META_KEY)) !== raw) return;
+      if (rec.mode === 'delta' && (await getMeta('last_synced_at')) !== rec.since) return;
+      if (!(await writeItems(db, page.items, rec.stamp, moved))) return;
+      if (page.removedCut === true && rec.mode === 'delta') {
+        await setMeta(FULL_PULL_OWED_META_KEY, '1');
+      }
+      if (!last) {
+        if (moved()) return;
+        await setMeta(PULL_PROGRESS_META_KEY, serializeProgress(next));
+        applied = true;
+        return;
+      }
+      if (full && !(await fullPullEndSteps(db, rec.stamp, rec.sweepBundles, rec.userId, moved))) {
+        return;
+      }
+      if (moved()) return;
+      await setMeta('last_synced_at', rec.t0);
+      if (full) await clearFullPullOwed();
+      await setMeta(PULL_PROGRESS_META_KEY, '');
+      applied = true;
+    });
+    if (!applied) return moved() ? discardedByWipe() : null;
+    if (last) {
+      return {
+        items: rec.stored + page.items.length,
+        pos: base?.pos ?? 0,
+        counts: base?.counts ?? 0,
+        bundles: base?.bundles ?? 0,
+      };
+    }
+    rec = next;
+    raw = serializeProgress(next);
+  }
+}
+
+function discardedByWipe(): null {
+  // The switch, repair or sign-out that wiped the cache, or the account
+  // that signed in, gets a fresh pull: syncNow chains one after this sync.
+  console.warn(
+    '[sync] the cache was wiped, or the account changed, while the snapshot was loading; it was discarded',
+  );
+  return null;
 }
 
 export async function drainQueue(): Promise<{

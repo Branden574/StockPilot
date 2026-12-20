@@ -4,7 +4,7 @@ import { effectivePermissions } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { EXPORT_FORBIDDEN_COPY, EXPORT_READ_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
-import { buildInventoryExportRows, INVENTORY_EXPORT_HEADERS } from '@/lib/inventory-export';
+import { openLegacyInventoryCsvRead, INVENTORY_EXPORT_HEADERS } from '@/lib/inventory-export';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
 import { ServiceError } from '@/server/services/context';
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
@@ -40,12 +40,14 @@ vi.mock('@/lib/auth/api-context', () => ({ withApiContext: vi.fn() }));
 vi.mock('@/lib/export-rate-limit', () => ({
   exportRateLimited: vi.fn().mockResolvedValue(null),
 }));
+vi.mock('@/server/services/audit', () => ({ audit: vi.fn(async () => undefined) }));
+// Re-pinned by F11-8: the route reads through openLegacyInventoryCsvRead (page by page).
 vi.mock('@/lib/warehouse-filter', () => ({
   getActiveWarehouseFilterFor: vi.fn().mockResolvedValue(null),
 }));
 vi.mock('@/lib/inventory-export', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/inventory-export')>();
-  return { ...actual, buildInventoryExportRows: vi.fn() };
+  return { ...actual, openLegacyInventoryCsvRead: vi.fn() };
 });
 
 import { GET } from './route';
@@ -92,16 +94,17 @@ function buildRequest(query = ''): Request {
 
 /** The `filters` object the route handed buildInventoryExportRows. */
 function lastFilters() {
-  const call = vi.mocked(buildInventoryExportRows).mock.calls.at(-1);
+  const call = vi.mocked(openLegacyInventoryCsvRead).mock.calls.at(-1);
   return (call?.[1] as { filters?: { warehouseId?: string | null } } | undefined)?.filters;
 }
 
 beforeEach(() => {
   vi.mocked(getActiveWarehouseFilterFor).mockResolvedValue(null);
   vi.mocked(withApiContext).mockResolvedValue(buildCtx('admin'));
-  vi.mocked(buildInventoryExportRows).mockResolvedValue({
+  vi.mocked(openLegacyInventoryCsvRead).mockResolvedValue({
     headers: [...INVENTORY_EXPORT_HEADERS],
-    rows: [ROW],
+    firstPage: { rows: [ROW], next: null },
+    readPage: async () => ({ rows: [], next: null }),
     total: 1,
     truncated: false,
     slug: 'inventory',
@@ -144,7 +147,7 @@ describe('GET /api/inventory/export.csv — the Items page permission too', () =
       const res = await GET(buildRequest());
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ error: 'forbidden', message: EXPORT_READ_FORBIDDEN_COPY });
-      expect(buildInventoryExportRows).not.toHaveBeenCalled();
+      expect(openLegacyInventoryCsvRead).not.toHaveBeenCalled();
     },
   );
 
@@ -178,9 +181,10 @@ describe('GET /api/inventory/export.csv — column and charter fidelity', () => 
   });
 
   it('renders a failed charter LOOKUP as blank, never "Generic" (the honesty line)', async () => {
-    vi.mocked(buildInventoryExportRows).mockResolvedValueOnce({
+    vi.mocked(openLegacyInventoryCsvRead).mockResolvedValueOnce({
       headers: [...INVENTORY_EXPORT_HEADERS],
-      rows: [{ ...ROW, charter: '' }],
+      firstPage: { rows: [{ ...ROW, charter: '' }], next: null },
+      readPage: async () => ({ rows: [], next: null }),
       total: 1,
       truncated: false,
       slug: 'inventory',
@@ -229,12 +233,12 @@ describe('GET /api/inventory/export.csv — ?warehouseId scoping', () => {
   });
 
   it('refuses a non-uuid ?warehouseId with 400 rather than silently exporting everything', async () => {
-    const before = vi.mocked(buildInventoryExportRows).mock.calls.length;
+    const before = vi.mocked(openLegacyInventoryCsvRead).mock.calls.length;
     const res = await GET(buildRequest('?warehouseId=north'));
     expect(res.status).toBe(400);
     // Refuse, never fall back to "no filter" — a silent fallback is exactly
     // how the caller ends up promising one warehouse and shipping all of them.
-    expect(vi.mocked(buildInventoryExportRows).mock.calls.length).toBe(before);
+    expect(vi.mocked(openLegacyInventoryCsvRead).mock.calls.length).toBe(before);
   });
 
   it('treats an empty ?warehouseId= as absent, not as invalid', async () => {
@@ -262,7 +266,7 @@ describe('GET /api/inventory/export.csv — ?warehouseId scoping', () => {
  */
 describe('GET /api/inventory/export.csv — ServiceError status mapping (SP-110)', () => {
   it('maps module_disabled to 403, not 500', async () => {
-    vi.mocked(buildInventoryExportRows).mockRejectedValueOnce(
+    vi.mocked(openLegacyInventoryCsvRead).mockRejectedValueOnce(
       new ServiceError('module_disabled', 'Module not enabled for this organization: inventory'),
     );
     const res = await GET(buildRequest());
@@ -271,7 +275,7 @@ describe('GET /api/inventory/export.csv — ServiceError status mapping (SP-110)
   });
 
   it('maps validation_error to 400, not 500', async () => {
-    vi.mocked(buildInventoryExportRows).mockRejectedValueOnce(
+    vi.mocked(openLegacyInventoryCsvRead).mockRejectedValueOnce(
       new ServiceError('validation_error', 'bad filter'),
     );
     const res = await GET(buildRequest());
@@ -280,7 +284,7 @@ describe('GET /api/inventory/export.csv — ServiceError status mapping (SP-110)
   });
 
   it('maps not_found to 404, not 500', async () => {
-    vi.mocked(buildInventoryExportRows).mockRejectedValueOnce(
+    vi.mocked(openLegacyInventoryCsvRead).mockRejectedValueOnce(
       new ServiceError('not_found', 'gone'),
     );
     const res = await GET(buildRequest());
@@ -288,7 +292,7 @@ describe('GET /api/inventory/export.csv — ServiceError status mapping (SP-110)
   });
 
   it('still returns 500 for internal_error (no over-correction)', async () => {
-    vi.mocked(buildInventoryExportRows).mockRejectedValueOnce(
+    vi.mocked(openLegacyInventoryCsvRead).mockRejectedValueOnce(
       new ServiceError('internal_error', 'boom'),
     );
     const res = await GET(buildRequest());

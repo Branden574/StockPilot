@@ -63,6 +63,8 @@ describe('rows the database writes itself', () => {
     ['auth_user.password.changed', 'Password changed'],
     ['auth_factor.enrolled', 'Authenticator added'],
     ['auth_factor.unenrolled', 'Authenticator removed'],
+    ['auth_factor.added_unrecorded', 'Authenticator added, no set-up record'],
+    ['auth_factor.change_handled', 'Authenticator change handled'],
     ['schedule_event.row.created', 'Schedule event added'],
     ['schedule_event.row.changed', 'Schedule event changed'],
     ['schedule_event.row.deleted', 'Schedule event removed'],

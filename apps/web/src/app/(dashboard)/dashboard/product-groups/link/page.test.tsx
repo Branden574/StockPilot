@@ -38,7 +38,9 @@ const { suggestFamilies, listForPicker, reviewProps } = vi.hoisted(() => ({
   listForPicker: vi.fn(async () => ({ groups: [{ id: 'g-1', name: 'Pegasus' }], truncated: true })),
   reviewProps: vi.fn(),
 }));
-vi.mock('@/server/services/product-group-linking', () => ({ suggestFamilies }));
+vi.mock('@/server/services/product-group-linking', () => ({
+  suggestFamiliesScanned: suggestFamilies,
+}));
 vi.mock('@/server/services/product-groups', () => ({
   ProductGroupsService: class {
     listForPicker = listForPicker;
@@ -56,13 +58,17 @@ vi.mock('@/components/dashboard/module-not-enabled', () => ({
 
 import ProductGroupLinkPage, { metadata } from './page';
 
+// Re-pinned by fix/lists-say-when-they-are-cut: the page reads suggestFamiliesScanned, which answers the suggestions and whether the scan was cut.
 beforeEach(() => {
   vi.clearAllMocks();
   ctxHolder.current = { role: 'manager' };
   ctxHolder.moduleOn = true;
-  suggestFamilies.mockResolvedValue([
-    { styleKey: 's-1', baseName: 'Pegasus', members: [], caveats: [], confidence: 'medium' },
-  ]);
+  suggestFamilies.mockResolvedValue({
+    suggestions: [
+      { styleKey: 's-1', baseName: 'Pegasus', members: [], caveats: [], confidence: 'medium' },
+    ],
+    scanCut: false,
+  });
 });
 
 describe('Review product families page', () => {
@@ -90,8 +96,25 @@ describe('Review product families page', () => {
     );
   });
 
+  it('says the suggestions came from the first 1,000 ungrouped items only when they did', async () => {
+    const withCut = (scanCut: boolean) =>
+      suggestFamilies.mockResolvedValue({
+        suggestions: [
+          { styleKey: 's-1', baseName: 'Pegasus', members: [], caveats: [], confidence: 'medium' },
+        ],
+        scanCut,
+      });
+    withCut(true);
+    const { unmount } = render(await ProductGroupLinkPage());
+    expect(screen.getByText(/worked out from the first 1,000 ungrouped items/)).toBeInTheDocument();
+    unmount();
+    withCut(false);
+    render(await ProductGroupLinkPage());
+    expect(screen.queryByText(/worked out from the first 1,000/)).not.toBeInTheDocument();
+  });
+
   it('shows its empty state when there is nothing to review', async () => {
-    suggestFamilies.mockResolvedValue([]);
+    suggestFamilies.mockResolvedValue({ suggestions: [], scanCut: false });
     render(await ProductGroupLinkPage());
     expect(screen.getByText('No families to review')).toBeInTheDocument();
     expect(screen.queryByTestId('review')).not.toBeInTheDocument();

@@ -695,6 +695,30 @@ describe('the Schedule entry', () => {
     expect(reportError).not.toHaveBeenCalled();
   });
 
+  it('the entry move names the order\'s organization as well as the entry', async () => {
+    const old = orderScheduleEventDetails({ id: ORDER, orderNumber: 16, neededBy: '2026-10-01T21:00:00Z' }, LA);
+    const { admin, svc } = build({
+      order: { data: orderRow({ needed_by: null }), error: null },
+      rpc: { data: answer({ previous: null, eventId: null, eventUpdated: false, eventStatus: null }), error: null },
+      admin: missingEvent({
+        'schedule_events.insert': { data: null, error: { message: 'duplicate key', code: '23505' } },
+        'schedule_events.select': {
+          data: eventRow({
+            starts_at: '2026-10-01T21:00:00+00:00',
+            ends_at: '2026-10-01T22:30:00+00:00',
+            details: old,
+          }),
+          error: null,
+        },
+        'schedule_events.update': { data: { id: 'ev-9' }, error: null },
+      }),
+    });
+    await svc.reviseNeededBy(input({ expectedNeededBy: null }));
+    expect(admin.chainArgs.get('schedule_events.update')).toEqual(
+      expect.arrayContaining([['organization_id', 'org-test']]),
+    );
+  });
+
   it('an entry at another date that cannot be moved (someone moved it again) is reported and said', async () => {
     const { svc } = build({
       order: { data: orderRow({ needed_by: null }), error: null },

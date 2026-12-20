@@ -42,6 +42,7 @@
 begin;
 
 select plan(16);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the fixture item carried no warehouse, which no record may; the organization gets a warehouse and the item is placed in it. Every assertion is unchanged.
 
 \set org    '\'a0323000-0000-0000-0000-000000000001\''
 \set usr    '\'a0323000-0000-0000-0000-0000000000a1\''
@@ -58,8 +59,10 @@ insert into public.organizations (id, name, slug) values
 insert into public.organization_members (organization_id, user_id, role, accepted_at) values
   (:org, :usr, 'admin', now());
 
-insert into public.inventory_items (id, organization_id, sku, name) values
-  (:item, :org, 'SPS-0323-001', 'Storage Path Shape Item');
+insert into public.warehouses (id, organization_id, name, code, status) values
+  ('a0323000-0000-0000-0000-0000000000d1', :org, 'Storage Path Shape Warehouse', 'WH-SPS0323', 'active');
+insert into public.inventory_items (id, organization_id, warehouse_id, sku, name) values
+  (:item, :org, 'a0323000-0000-0000-0000-0000000000d1', 'SPS-0323-001', 'Storage Path Shape Item');
 
 insert into public.purchase_orders (id, organization_id, po_number) values
   (:po, :org, 'PO-0323-001');

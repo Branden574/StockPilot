@@ -6,7 +6,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { secretsEqual } from '@/lib/secrets-equal';
 import { sha256Hex } from '@/lib/token-hash';
-import { readOrderSecrets, resolveReturnToken } from '@/server/lib/order-secrets';
+import { ensureReturnToken, readOrderSecrets, resolveReturnToken } from '@/server/lib/order-secrets';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -223,9 +223,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // link on the tracking page. Only when the order is terminal-fulfilled —
   // 'completed', or the legacy 'delivered' status every other returns surface
   // also treats as returnable — with at least one fulfilled unit, a
-  // return_token was minted (0156 — happens on completion when the returns
-  // module is on), AND the org still has the module enabled (the portal 404s
-  // without it — never render a dead link). Only for a read authorized by the
+  // return link that exists or is created here (below), AND the org still has
+  // the module enabled (the portal 404s without it — never render a dead link). Only for a read authorized by the
   // request's OWN track token (what the status emails embed): the return
   // token files a return as the requester, while a catalog or link token is
   // shared by everyone the link reached and the order id and requester email
@@ -240,12 +239,18 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // `returnPathUnavailable` tells the page to say the link could not be
   // checked and to offer another try. Set only for the caller who would
   // otherwise get the link.
+  //
+  // An order handed over with Returns on and no stored link gets one here, for
+  // the same caller (the order's own track token), once every gate above and
+  // the module read below has passed: the link is created through
+  // order_return_token_ensure, which returns a live code unchanged, never
+  // replaces one, sends no email and claims no marker. When it cannot be
+  // created the link is left out and the page offers "Check again".
   let returnPath: string | null = null;
   let returnPathUnavailable = false;
   if (
     byOwnTrackToken &&
     (h.status === 'completed' || h.status === 'delivered') &&
-    returnToken &&
     lines.some((l) => l.quantityFulfilled > 0)
   ) {
     const { data: returnsMod, error: returnsModError } = await admin
@@ -256,7 +261,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       .eq('enabled', true)
       .maybeSingle();
     if (returnsModError) {
-      returnPathUnavailable = true;
+      // Told to the page only for an order that has a link to hand out.
+      if (returnToken) returnPathUnavailable = true;
       void reportError(new Error('public order-read: returns module state unreadable'), {
         tag: 'public.order-read.returns-module',
         level: 'warning',
@@ -265,12 +271,25 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         extra: { code: returnsModError.code ?? null },
       });
     } else if (returnsMod) {
-      // The link handed out is a live one (0552): the stored code while it
-      // opens, a new code when the stored one no longer does. Asked only
-      // here, for the order's own track token, module on, order handed over.
-      const live = await resolveReturnToken(admin, h.id);
-      if (live) returnPath = `/returns/request/${live}`;
-      else returnPathUnavailable = true;
+      let created = true;
+      if (!returnToken) {
+        created = (await ensureReturnToken(admin, h.id)) !== null;
+        if (!created) {
+          returnPathUnavailable = true;
+          void reportError(new Error('public order-read: return link could not be created'), {
+            tag: 'public.order-read.return-link-create',
+            level: 'warning',
+            organizationId: orgId,
+          });
+        }
+      }
+      if (created) {
+        // The link handed out is a live one (0552): the stored code while it
+        // opens, a new code when the stored one no longer does.
+        const live = await resolveReturnToken(admin, h.id);
+        if (live) returnPath = `/returns/request/${live}`;
+        else returnPathUnavailable = true;
+      }
     }
   }
 

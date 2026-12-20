@@ -2436,6 +2436,31 @@ PGTAP_TESTS=(
   # cursor replayed by another member.
   supabase/tests/0631_inventory_list_page_modes.test.sql
   supabase/tests/0631_unit_key_parity.test.sql
+
+  # Every inventory record keeps a warehouse (0632): inventory_items.warehouse_id
+  # is NOT NULL, the reference to warehouses refuses the delete of a warehouse
+  # that still holds a record (no action, same name, validated), the charter
+  # reference is unchanged, an organization delete and an account delete still
+  # pass, and the migration's own preflight and post-check are replayed.
+  supabase/tests/0632_every_record_keeps_a_warehouse.test.sql
+
+  # An order is created only through the placing function (0635): an order
+  # header or line inserted by a signed-in or signed-out role is accepted only
+  # while the placing function (or, for a line, the add-lines function) holds
+  # its transaction-bound flag; the service role, the owner and the definer
+  # functions pass; the public link's eligible list holds no rental item or kit.
+  # The real-session proof of the file's lock footprint is
+  # scripts/db-concurrency/0635_migration_lock_footprint.sh.
+  supabase/tests/0635_orders_are_created_through_the_placing_function.test.sql
+
+  # An order with a rental item is not approved or held (0636): an order that
+  # has a rental line does not move into approved or pick_slip_generated, and a
+  # stock hold for an order is never for a rental item, for every role with no
+  # exemption; each refusal names only the item id; other status moves,
+  # Rentals' own holds and ordinary orders (replacement orders included) are
+  # untouched. The lock footprint is
+  # scripts/db-concurrency/0636_migration_lock_footprint.sh.
+  supabase/tests/0636_an_order_with_a_rental_item_is_not_approved_or_held.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2796,6 +2821,10 @@ WEB_TESTS=(
   'src/app/(dashboard)/layout.authenticator-set-up.test.tsx'
   src/components/dashboard/access-unchecked-banner.test.tsx
   src/app/api/v1/mobile/snapshot/route.step-up.test.ts
+  # A later page of the phone's items (?itemsAfter) gets every refusal page one gets,
+  # the caller's warehouse scope and the since filter, and its own bucket keyed on
+  # the verified user.
+  src/app/api/v1/mobile/snapshot/route.items-paging.test.ts
   src/app/api/client-error/route.test.ts
   # A session that still owes its authenticator code gets no organization
   # context (docket S43c): requireOrgContext() sends it to /signin/mfa, so

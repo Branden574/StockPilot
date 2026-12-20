@@ -8,12 +8,21 @@ import { getWarehouseAccess, type WarehouseAccess } from '@/lib/auth/warehouse';
 import { buildWarehouseScope } from '@/lib/warehouse-scope';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { isModuleEnabled } from '@/server/services/context';
+import { ServiceError, isModuleEnabled, type ServiceContext } from '@/server/services/context';
 import { fetchAllRowsByIds, settleAsDataError } from '@/server/services/lib/fetch-by-ids';
-import { fetchAllRows } from '@/server/services/lib/paginate';
+import { PAGE_SIZE, fetchAllRows } from '@/server/services/lib/paginate';
+import { postgrestErrorText } from '@/server/services/lib/postgrest-error';
 import { ModulesUnavailableError, moduleSetUnreadable } from '@/lib/modules/module-state';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
+import { withEveryCountLine } from './cc-lines';
+import {
+  ITEMS_PAGES_RATE_LIMIT,
+  REMOVED_IDS_MAX,
+  parseItemsPaging,
+} from './items-paging';
+import { newRereadBudget } from './line-reread';
+import { withEveryPoLine } from './po-lines';
 
 /**
  * Funnels every supabase error in this route through reportError() and
@@ -72,6 +81,10 @@ function unwrap<T>(s: Settled<T>): T {
  * narrowed to NO warehouse. Only `data` and `error` are ever read from a
  * result in this route.
  */
+/** The most open purchase orders and in-progress counts one snapshot carries. */
+const SNAPSHOT_OPEN_PO_LIMIT = 200;
+const SNAPSHOT_OPEN_COUNT_LIMIT = 50;
+
 const NO_ROWS = { data: [] as never[], error: null };
 
 /**
@@ -137,6 +150,103 @@ function mayReadPurchaseOrders(ctx: ReadGateContext): boolean {
   return isModuleEnabled(ctx, 'purchase_orders') && can(ctx, 'purchase_orders:read');
 }
 
+type ItemRow = {
+  id: string;
+  sku: string | null;
+  name: string;
+  barcode: string | null;
+  quantity_on_hand: number;
+  unit_cost: number | null;
+  warehouse_id: string | null;
+  item_type: string;
+  is_bundle: boolean;
+  updated_at: string;
+};
+
+/**
+ * The items every items read of this route starts from, the whole-answer read
+ * and the paged ones alike: the organization's active, non-deleted, non-kit
+ * items. One place, so the two cannot drift apart.
+ */
+function itemsBase(ctx: ServiceContext) {
+  return ctx.supabase
+    .from('inventory_items')
+    .select(
+      `id, sku, name, barcode, quantity_on_hand, unit_cost, warehouse_id,
+             item_type, is_bundle, updated_at`,
+    )
+    .eq('organization_id', ctx.organizationId)
+    .is('deleted_at', null)
+    .eq('status', 'active')
+    .eq('is_bundle', false);
+}
+
+/** The caller's warehouses and the delta's cursor, applied to an items read. */
+function itemsScope<Q extends ReturnType<typeof itemsBase>>(
+  q: Q,
+  scopeIds: string[] | null,
+  since: string | null,
+): Q {
+  // in-list-bound: the caller's readable warehouses (an org's handful of sites)
+  if (scopeIds) q = q.in('warehouse_id', scopeIds) as Q;
+  if (since) q = q.gte('updated_at', since) as Q;
+  return q;
+}
+
+/** An items read's failure as a value: returned or thrown, it is the items read's. */
+const itemsFailed = (err: unknown) => ({
+  rows: null,
+  more: false,
+  err: { message: err instanceof Error ? err.message : String(err) },
+});
+
+/**
+ * One page of the caller's items, in id order, after `after` (the first page
+ * when null): at most `limit` rows, and whether more remain. Asks for one row
+ * past the page and sends none of it, so there is no count query, and an exact
+ * multiple of the page size says "complete". Each read of up to PAGE_SIZE rows
+ * starts after the last id held, never at an offset, so a row written or
+ * archived between two reads moves nothing.
+ */
+async function readItemsPage(
+  ctx: ServiceContext,
+  scopeIds: string[] | null,
+  since: string | null,
+  after: string | null,
+  limit: number,
+): Promise<{ rows: ItemRow[]; more: boolean; err: null }> {
+  const want = limit + 1;
+  const got: ItemRow[] = [];
+  let last = after;
+  while (got.length < want) {
+    const n = Math.min(PAGE_SIZE, want - got.length);
+    let q = itemsScope(itemsBase(ctx).order('id', { ascending: true }).limit(n), scopeIds, since);
+    if (last) q = q.gt('id', last);
+    const res = await q;
+    const { data, error } = res;
+    if (error) throw new ServiceError('internal_error', postgrestErrorText(error, res));
+    const page = (data ?? []) as unknown as ItemRow[];
+    for (const r of page) got.push(r);
+    if (page.length < n) break;
+    last = (page[page.length - 1] as ItemRow).id;
+  }
+  return { rows: got.slice(0, limit), more: got.length > limit, err: null };
+}
+
+/** An item as the phone is sent it. */
+const lastItemId = (read: { rows: ItemRow[] | null }) => read.rows?.[read.rows.length - 1]?.id ?? null;
+
+const itemWire = (i: ItemRow) => ({
+  id: i.id,
+  sku: i.sku,
+  name: i.name,
+  barcode: i.barcode,
+  quantityOnHand: Number(i.quantity_on_hand) || 0,
+  unitCost: Number(i.unit_cost) || 0,
+  warehouseId: i.warehouse_id,
+  itemType: i.item_type,
+});
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -175,6 +285,14 @@ export const GET = handler;
  * Query: ?since=<iso>
  *   • Items, warehouses, POs, cycle counts, bundles changed since `since`.
  *   • If `since` is missing or invalid, returns a full snapshot.
+ *
+ * Optional paging of the items (items-paging.ts; no phone sends it yet):
+ *   • ?itemsLimit=<n>: the whole answer, its items the first page in id order,
+ *     and `itemsNextCursor` (the page's last id) when more remain.
+ *   • ?itemsLimit=<n>&itemsAfter=<item id>: a later page: `serverTime`,
+ *     `items` after that id and `itemsNextCursor`, nothing else. Same checks
+ *     as page one, its own rate-limit bucket.
+ *   • Without itemsLimit the answer is exactly what it was before.
  *
  * Scope:
  *   • Warehouses + items + POs are filtered to the user's warehouse access.
@@ -249,6 +367,18 @@ async function snapshotGET(req: NextRequest) {
     });
   }
 
+  // The paging parameters (items-paging.ts). A request that carries neither is
+  // answered as it always was. A bad one is refused here, after sign-in and
+  // before any read or rate-limit slot, and the answer does not repeat it.
+  const paging = parseItemsPaging(new URL(req.url).searchParams);
+  if (paging.kind === 'invalid') {
+    return NextResponse.json({ error: 'bad_request', code: 'invalid_items_paging' }, { status: 400 });
+  }
+  // A later page (itemsAfter) is its own, much lighter read, so it has its own
+  // bucket, keyed the same way; page one and every request without the
+  // parameters keep the snapshot's own.
+  const laterPage = paging.kind === 'page' && paging.after !== null;
+
   // Manager-and-above see every warehouse because of their ROLE, and the
   // lookup is not made for them. getWarehouseAccess answers hasAllAccess =
   // true for them on the same isManagerOrAbove(role) test whatever its
@@ -287,7 +417,9 @@ async function snapshotGET(req: NextRequest) {
   // spend a real user's budget and stop that user's phone from syncing. And
   // no data read below starts until this says yes: the heavy reads are what
   // the limit exists to cap.
-  const rl = await checkRateLimit(`mobile-snapshot:user:${ctx.userId}`, 30, 60_000);
+  const rl = laterPage
+    ? await checkRateLimit(`mobile-snapshot-pages:user:${ctx.userId}`, ITEMS_PAGES_RATE_LIMIT, 60_000)
+    : await checkRateLimit(`mobile-snapshot:user:${ctx.userId}`, 30, 60_000);
   if (!rl.allowed) {
     const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
     return NextResponse.json(
@@ -378,6 +510,23 @@ async function snapshotGET(req: NextRequest) {
   // overlap this pull, never leave a gap after it.
   const serverTime = new Date().toISOString();
 
+  // A later page: the same sign-in, workspace, module, permission, warehouse
+  // and rate-limit decisions as above have all been made; what is left is its
+  // items, and nothing else is read or sent.
+  if (paging.kind === 'page' && paging.after !== null) {
+    if (seesNoWarehouse || !sendsItems) return NextResponse.json({ serverTime, items: [] });
+    const page = await readItemsPage(ctx, scopeIds, since, paging.after, paging.limit).catch(
+      itemsFailed,
+    );
+    if (page.err) return dbError(ctx, 'items', page.err);
+    const rows = page.rows ?? [];
+    return NextResponse.json({
+      serverTime,
+      items: rows.map(itemWire),
+      ...(page.more ? { itemsNextCursor: (rows[rows.length - 1] as ItemRow).id } : {}),
+    });
+  }
+
   // ── Every read goes out at once ─────────────────────────────────
   // Measured 2026-09-22: these ran one after another, so a stall at
   // Supabase's entry point on ANY of them was added to the phone's wait
@@ -419,45 +568,22 @@ async function snapshotGET(req: NextRequest) {
   // inventories. Use fetchAllRows to page through all matching rows.
   // Stable order on `id` guarantees pages don't overlap or skip rows
   // when records are written between page fetches.
-  type ItemRow = {
-    id: string;
-    sku: string | null;
-    name: string;
-    barcode: string | null;
-    quantity_on_hand: number;
-    unit_cost: number | null;
-    warehouse_id: string | null;
-    item_type: string;
-    is_bundle: boolean;
-    updated_at: string;
-  };
+  //
+  // A request that asks for pages (itemsLimit) reads the first page of them
+  // instead, by the same filters (itemsBase, itemsScope).
   const itemsP = seesNoWarehouse || !sendsItems
-    ? Promise.resolve({ rows: [] as ItemRow[], err: null })
-    : fetchAllRows<ItemRow>((from, to) => {
-        let q = ctx.supabase
-          .from('inventory_items')
-          .select(
-            `id, sku, name, barcode, quantity_on_hand, unit_cost, warehouse_id,
-             item_type, is_bundle, updated_at`,
-          )
-          .eq('organization_id', ctx.organizationId)
-          .is('deleted_at', null)
-          .eq('status', 'active')
-          .eq('is_bundle', false)
-          .order('id', { ascending: true })
-          .range(from, to);
-        // in-list-bound: the caller's readable warehouses (an org's handful of sites)
-        if (scopeIds) q = q.in('warehouse_id', scopeIds);
-        if (since) q = q.gte('updated_at', since);
+    ? Promise.resolve({ rows: [] as ItemRow[], more: false, err: null })
+    : paging.kind === 'page'
+      ? readItemsPage(ctx, scopeIds, since, null, paging.limit).catch(itemsFailed)
+      : fetchAllRows<ItemRow>((from, to) => {
+        let q = itemsBase(ctx).order('id', { ascending: true }).range(from, to);
+        q = itemsScope(q, scopeIds, since);
         return q;
       }).then(
-        (rows) => ({ rows, err: null }),
+        (rows) => ({ rows, more: false, err: null }),
         // Any failure, returned or thrown, is reported as the items read: the
         // same catch-all this read has always had.
-        (err: unknown) => ({
-          rows: null,
-          err: { message: err instanceof Error ? err.message : String(err) },
-        }),
+        itemsFailed,
       );
 
   // ── Open POs (and their lines) ──────────────────────────────────
@@ -481,7 +607,8 @@ async function snapshotGET(req: NextRequest) {
     .eq('organization_id', ctx.organizationId)
     .in('status', ['ordered', 'partially_received', 'draft'])
     .order('updated_at', { ascending: false })
-    .limit(200);
+    // One more than the 200 sent, to know whether the list is cut (openPOsCut).
+    .limit(SNAPSHOT_OPEN_PO_LIMIT + 1);
   // in-list-bound: the caller's readable warehouses (an org's handful of sites)
   if (scopeIds) poQ = poQ.in('destination.warehouse_id', scopeIds);
   if (since) poQ = poQ.gte('updated_at', since);
@@ -510,7 +637,9 @@ async function snapshotGET(req: NextRequest) {
       .eq('organization_id', ctx.organizationId)
       .eq('status', 'in_progress')
       .order('started_at', { ascending: false })
-      .limit(50);
+      // One more than the 50 sent, to know whether the list is cut
+      // (openCycleCountsCut).
+      .limit(SNAPSHOT_OPEN_COUNT_LIMIT + 1);
     // The count read rule as a filter (countScope): the caller's readable
     // warehouses, and a count with no header warehouse only when it is
     // assigned to them. Built only for a caller whose read is sent
@@ -625,22 +754,38 @@ async function snapshotGET(req: NextRequest) {
   // only. Sending it alongside the items read, instead of after every other
   // read, also narrows the window in which a row edited between the two
   // reads is reported as removed (it heals on the next pull either way).
+  //
+  // A request that asks for pages (itemsLimit) sends this read once its first
+  // page is in, and asks only for the ids up to the page's last one (a later
+  // page has not been delivered yet, so what it holds is not "removed"), and
+  // for at most REMOVED_IDS_MAX of them, so the list cannot grow with the
+  // organization. The ids it could not cover are told as `removedCut` below.
   const changedItemsP = since && sendsItems
     ? settle(
-        fetchAllRows<{ id: string }>((from, to) =>
-          ctx.supabase
-            .from('inventory_items')
-            .select('id')
-            .eq('organization_id', ctx.organizationId)
-            // is_bundle rows are a different species (a bundle's phantom
-            // stock row), excluded from `items` structurally rather than by
-            // lifecycle — they were never delivered, so reporting them as
-            // "removed" would be pure payload noise on every sync tick.
-            .eq('is_bundle', false)
-            .gte('updated_at', since)
-            .order('id', { ascending: true })
-            .range(from, to),
-        ),
+        (async () => {
+          // Paged: the page's last id when more pages follow, else no bound.
+          const firstPage = paging.kind === 'page' ? await itemsP : null;
+          const upTo = firstPage?.more ? lastItemId(firstPage) : null;
+          return fetchAllRows<{ id: string }>(
+            (from, to) => {
+              let cq = ctx.supabase
+                .from('inventory_items')
+                .select('id')
+                .eq('organization_id', ctx.organizationId)
+                // is_bundle rows are a different species (a bundle's phantom
+                // stock row), excluded from `items` structurally rather than by
+                // lifecycle — they were never delivered, so reporting them as
+                // "removed" would be pure payload noise on every sync tick.
+                .eq('is_bundle', false)
+                .gte('updated_at', since)
+                .order('id', { ascending: true })
+                .range(from, to);
+              if (upTo) cq = cq.lte('id', upTo);
+              return cq;
+            },
+            paging.kind === 'page' ? { cap: REMOVED_IDS_MAX + 1 } : {},
+          );
+        })(),
       )
     : null;
   // (b) The org's COMPLETE active-bundle id set, independent of `since`.
@@ -669,14 +814,40 @@ async function snapshotGET(req: NextRequest) {
   const { data: warehouses, error: whErr } = unwrap(await warehousesP);
   if (whErr) return dbError(ctx, 'warehouses', whErr);
 
-  const { rows: items, err: itemFetchErr } = await itemsP;
+  const { rows: items, more: itemsMore, err: itemFetchErr } = await itemsP;
   if (itemFetchErr) return dbError(ctx, 'items', itemFetchErr);
 
-  const { data: pos, error: poErr } = unwrap(await posP);
+  const { data: posRead, error: poErr } = unwrap(await posP);
   if (poErr) return dbError(ctx, 'pos', poErr);
+  // The cut flag counts ORDERS (one past the limit was asked for), never lines,
+  // so it is computed before any order's lines are re-read.
+  const openPOsCut = (posRead ?? []).length > SNAPSHOT_OPEN_PO_LIMIT;
+  const posSent = (posRead ?? []).slice(0, SNAPSHOT_OPEN_PO_LIMIT);
+  // An order of 1,000 lines or more may have come back cut: read it in full.
+  // The lines read again are limited for the whole answer (line-reread.ts):
+  // the orders are sent first, then the counts, and the budget is spent in
+  // that order.
+  const rereadBudget = newRereadBudget();
+  const poLines = await withEveryPoLine(
+    ctx,
+    posSent as unknown as Array<{ id: string; items?: unknown }>,
+    rereadBudget,
+  );
+  if (poLines.error) return dbError(ctx, 'po_lines', poLines.error);
+  const pos = poLines.pos as unknown as typeof posSent;
 
-  const { data: counts, error: ccErr } = unwrap(await countsP);
+  const { data: countsRead, error: ccErr } = unwrap(await countsP);
   if (ccErr) return dbError(ctx, 'cycle_counts', ccErr);
+  const openCycleCountsCut = (countsRead ?? []).length > SNAPSHOT_OPEN_COUNT_LIMIT;
+  const countsSent = (countsRead ?? []).slice(0, SNAPSHOT_OPEN_COUNT_LIMIT);
+  // A count of 1,000 lines or more may have come back cut: read it in full.
+  const countLines = await withEveryCountLine(
+    ctx,
+    countsSent as unknown as Array<{ id: string; lines?: unknown }>,
+    rereadBudget,
+  );
+  if (countLines.error) return dbError(ctx, 'cycle_count_lines', countLines.error);
+  const counts = countLines.counts as unknown as typeof countsSent;
 
   const bundleReads = unwrap(await bundlesP);
   if (!bundleReads.ok) return dbError(ctx, 'bundles', bundleReads.error);
@@ -737,11 +908,18 @@ async function snapshotGET(req: NextRequest) {
   // is invisible to this read too, so it is not reported. Closing that
   // needs a service-role read; the full-pull sweep still catches it.
   let removedItemIds: string[] | undefined;
+  let removedCut = false;
   if (changedItemsP) {
     const changed = await changedItemsP;
     if (changed.ok) {
       const delivered = new Set((items ?? []).map((i) => i.id));
-      removedItemIds = changed.value.map((r) => r.id).filter((id) => !delivered.has(id));
+      removedItemIds = changed.value
+        .slice(0, paging.kind === 'page' ? REMOVED_IDS_MAX : undefined)
+        .map((r) => r.id)
+        .filter((id) => !delivered.has(id));
+      // Only a request that asked for pages can be cut: with more pages to
+      // come, or a list past the cap, not every removal is listed.
+      removedCut = paging.kind === 'page' && (itemsMore || changed.value.length > REMOVED_IDS_MAX);
     } else {
       const err = changed.reason;
       void reportError(err instanceof Error ? err : new Error(String(err)), {
@@ -790,16 +968,7 @@ async function snapshotGET(req: NextRequest) {
       id: w.id,
       name: w.name,
     })),
-    items: (items ?? []).map((i) => ({
-      id: i.id,
-      sku: i.sku,
-      name: i.name,
-      barcode: i.barcode,
-      quantityOnHand: Number(i.quantity_on_hand) || 0,
-      unitCost: Number(i.unit_cost) || 0,
-      warehouseId: i.warehouse_id,
-      itemType: i.item_type,
-    })),
+    items: (items ?? []).map(itemWire),
     openPOs: (pos ?? []).map((p) => {
       const lines = ((p as { items?: unknown[] }).items ?? []) as Array<{
         id: string;
@@ -812,8 +981,13 @@ async function snapshotGET(req: NextRequest) {
       const destWarehouseId = Array.isArray(dest)
         ? (dest[0]?.warehouse_id ?? null)
         : (dest?.warehouse_id ?? null);
+      const cut = (p as { linesCut?: true; lineCount?: number });
       return {
         id: p.id,
+        // Only an order whose lines were not read in full carries these: its
+        // first 1,000 lines are all the phone is sent, and lineCount is how
+        // many it has.
+        ...(cut.linesCut ? { linesCut: true, lineCount: cut.lineCount } : {}),
         poNumber: p.po_number,
         status: p.status,
         expectedAt: p.expected_at,
@@ -827,6 +1001,11 @@ async function snapshotGET(req: NextRequest) {
         })),
       };
     }),
+    // True when more open purchase orders (200 sent) or in-progress counts
+    // (50 sent) match the caller's reads than the lists above carry. On a
+    // delta pull the purchase orders are the ones changed since the cursor.
+    openPOsCut,
+    openCycleCountsCut,
     openCycleCounts: (counts ?? []).map((c) => {
       const lines = ((c as { lines?: unknown[] }).lines ?? []) as Array<{
         id: string;
@@ -834,8 +1013,11 @@ async function snapshotGET(req: NextRequest) {
         expected_quantity: number;
         counted_quantity: number | null;
       }>;
+      const cut = (c as { linesCut?: true; lineCount?: number });
       return {
         id: c.id,
+        // As an order's: set only when the lines were not read in full.
+        ...(cut.linesCut ? { linesCut: true, lineCount: cut.lineCount } : {}),
         // The count's permanent reference (0358). The phone stores it beside
         // the header and renders it with formatCycleCountNumber.
         countNumber: (c as { count_number?: number | null }).count_number ?? null,
@@ -878,5 +1060,11 @@ async function snapshotGET(req: NextRequest) {
     // that is a real instruction, not a failure.
     ...(removedItemIds ? { removedItemIds } : {}),
     ...(activeBundleIds ? { activeBundleIds } : {}),
+    // Only a request that asked for pages (itemsLimit) can carry these two.
+    // itemsNextCursor: the last item id of this page, present only when more
+    // items remain; no cursor means the items are complete. removedCut: the
+    // removal list is not complete (see the removal read above).
+    ...(itemsMore ? { itemsNextCursor: lastItemId({ rows: items }) } : {}),
+    ...(removedCut ? { removedCut: true } : {}),
   });
 }

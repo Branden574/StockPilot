@@ -35,6 +35,7 @@
 begin;
 
 select plan(12);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the fixture item carried no warehouse, which no record may; the organization gets a warehouse and the item is placed in it. Every assertion is unchanged.
 
 \set org      '\'fd070000-0000-0000-0000-0000000000f1\''
 \set mgr_id   '\'fd070000-0000-0000-0000-0000000000c1\''
@@ -60,8 +61,10 @@ insert into public.organizations (id, name, slug) values
 insert into public.organization_members (organization_id, user_id, role, accepted_at) values
   (:org, :mgr_id, 'manager', now());
 
-insert into public.inventory_items (id, organization_id, sku, name) values
-  (:item1, :org, 'MNS-1', 'MNS Item 1');
+insert into public.warehouses (id, organization_id, name, code, status) values
+  ('fd070000-0000-0000-0000-0000000000d1', :org, 'MNS Warehouse', 'WH-MNS', 'active');
+insert into public.inventory_items (id, organization_id, warehouse_id, sku, name) values
+  (:item1, :org, 'fd070000-0000-0000-0000-0000000000d1', 'MNS-1', 'MNS Item 1');
 
 insert into public.stock_movements
   (id, organization_id, item_id, movement_type, quantity_change,

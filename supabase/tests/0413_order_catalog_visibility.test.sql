@@ -79,6 +79,8 @@
 begin;
 
 select plan(87);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag; the file raises it once for its transaction, as the placing function does in the product.
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
 
 \set orgA    '\'04130000-0000-0000-0000-00000000000a\''
 \set orgB    '\'04130000-0000-0000-0000-00000000000b\''
