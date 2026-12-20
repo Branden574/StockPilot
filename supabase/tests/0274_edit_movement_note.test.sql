@@ -21,6 +21,7 @@
 begin;
 
 select plan(10);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the two fixture items carried no warehouse, which no record may; each organization gets a warehouse and its item is placed in it. Every assertion is unchanged.
 
 \set org1     '\'fe000000-0000-0000-0000-0000000000f1\''
 \set org2     '\'fe000000-0000-0000-0000-0000000000f2\''
@@ -53,9 +54,12 @@ insert into public.organization_members (organization_id, user_id, role, accepte
 -- None of the three are members of org2 (cross-org guard fixture).
 
 -- Items (minimal — all other columns default). item1 in org1, item2 in org2.
-insert into public.inventory_items (id, organization_id, sku, name) values
-  (:item1, :org1, 'MNE-1', 'MNE Item 1'),
-  (:item2, :org2, 'MNE-2', 'MNE Item 2 (other org)');
+insert into public.warehouses (id, organization_id, name, code, status) values
+  ('fe000000-0000-0000-0000-0000000000d1', :org1, 'MNE Warehouse 1', 'WH-MNE1', 'active'),
+  ('fe000000-0000-0000-0000-0000000000d2', :org2, 'MNE Warehouse 2', 'WH-MNE2', 'active');
+insert into public.inventory_items (id, organization_id, warehouse_id, sku, name) values
+  (:item1, :org1, 'fe000000-0000-0000-0000-0000000000d1', 'MNE-1', 'MNE Item 1'),
+  (:item2, :org2, 'fe000000-0000-0000-0000-0000000000d2', 'MNE-2', 'MNE Item 2 (other org)');
 
 -- Ledger rows with EXPLICIT, known values so the immutability assertion can
 -- compare each non-notes column against a literal after the edits.

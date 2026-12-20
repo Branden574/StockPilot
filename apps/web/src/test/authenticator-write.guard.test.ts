@@ -323,11 +323,17 @@ const REVIEWED: Record<string, Reviewed> = {
       'Checks the authenticator code: the step that satisfies the policy. It writes its audit row.',
     writes: ['audit_logs.insert', 'audit_logs.upsert'],
   },
+  // Re-pinned by web/factor-confirm-permission: the three set-up rows that confirm a factor also write the app's permission table (insert, delete).
   'server/actions/mfa.ts#verifyEnrollmentAction': {
     kind: 'set-up',
     reason:
       'Confirms a first authenticator: exactly what the policy asks of a person who has none.',
-    writes: ['audit_logs.insert', 'audit_logs.upsert'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'factor_confirm_permissions.delete',
+      'factor_confirm_permissions.insert',
+    ],
   },
   'server/actions/mfa-recovery.ts#consumeMfaRecoveryCodeAction': {
     kind: 'set-up',
@@ -415,6 +421,8 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'auth.admin.mfa.deleteFactor',
+      'factor_confirm_permissions.delete',
+      'factor_confirm_permissions.insert',
       'rpc:passkey_mark_removed',
       'rpc:passkey_register',
       'rpc:take_passkey_challenge',
@@ -434,6 +442,8 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'auth.admin.mfa.deleteFactor',
+      'factor_confirm_permissions.delete',
+      'factor_confirm_permissions.insert',
       'member_passkeys.update',
       'rpc:passkey_replace_bridge',
       'rpc:take_passkey_challenge',
@@ -970,6 +980,20 @@ const REVIEWED: Record<string, Reviewed> = {
   // hands its input to its service, which asks checkPlatformAdmin({
   // requireStepUp: true }) first, then the membership in the organization and
   // the allowlist on Auth's own address, before its first write.
+  // Re-pinned by web/platform-account-recovery
+  'server/actions/platform/account-recovery.ts#recoverAccountAccessAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.mfa.deleteFactor',
+      'mfa_recovery_codes.delete',
+      'platform_admin_audit.insert',
+      'rpc:admin_revoke_user_sessions',
+      'rpc:passkey_remove_all',
+    ],
+  },
   'server/actions/platform/session-tools.ts#endMemberSessionAction': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
@@ -1249,6 +1273,19 @@ const REVIEWED: Record<string, Reviewed> = {
   },
   // The session tools' services (S5-R2b): each asks checkPlatformAdmin({
   // requireStepUp: true }) itself, first, so a caller cannot skip it.
+  'server/services/platform/account-recovery.ts#recoverAccountAccess': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.mfa.deleteFactor',
+      'mfa_recovery_codes.delete',
+      'platform_admin_audit.insert',
+      'rpc:admin_revoke_user_sessions',
+      'rpc:passkey_remove_all',
+    ],
+  },
   'server/services/platform/session-tools.ts#endOneMemberSession': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,

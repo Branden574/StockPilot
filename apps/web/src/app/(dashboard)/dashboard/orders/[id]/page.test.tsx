@@ -3998,3 +3998,50 @@ describe('orders/[id]: the record layout keeps every section (P4.B1)', () => {
     expect(charter.className).not.toMatch(/rounded-full/);
   });
 });
+
+describe('orders/[id]: the drivers the Assign delivery dialog offers', () => {
+  const member = (
+    id: string,
+    over: { driver?: boolean; expires?: string | null; disabledAt?: string | null } = {},
+  ) => ({
+    user_id: id,
+    is_delivery_driver: over.driver ?? false,
+    impersonation_expires_at: over.expires ?? null,
+    user: { id, full_name: `Member ${id}`, email: `${id}@example.test`, disabled_at: over.disabledAt ?? null },
+  });
+  const lastPanel = () =>
+    managerActionsProps.mock.calls.at(-1)?.[0] as { drivers?: Array<{ userId: string }> } | undefined;
+
+  function stagedForDelivery() {
+    ctxHolder.current = {
+      role: 'manager',
+      permissions: new Set(['orders:read', 'orders:approve', 'orders:assign_delivery']),
+    };
+    orderGet.mockResolvedValue(
+      detailFixture({ request: requestFixture({ status: 'staged_for_delivery' }), lines: [] }),
+    );
+  }
+
+  it('are the members assign_order_delivery accepts: a disabled member and a lapsed act-as seat are not offered', async () => {
+    stagedForDelivery();
+    memberRowsHolder.rows = [
+      member('b-ok', { driver: true }),
+      member('a-off', { driver: true, disabledAt: '2020-01-01T00:00:00.000Z' }),
+      member('c-lapsed', { driver: true, expires: '2020-01-01T00:00:00.000Z' }),
+      member('d-live', { driver: true, expires: '2999-01-01T00:00:00.000Z' }),
+    ];
+    await renderPage();
+    expect(lastPanel()?.drivers?.map((d) => d.userId)).toEqual(['b-ok', 'd-live']);
+  });
+
+  it('fall back to every active member when no active member is marked, sorted by name', async () => {
+    stagedForDelivery();
+    memberRowsHolder.rows = [
+      member('z'),
+      member('m-off', { driver: true, disabledAt: '2020-01-01T00:00:00.000Z' }),
+      member('a'),
+    ];
+    await renderPage();
+    expect(lastPanel()?.drivers?.map((d) => d.userId)).toEqual(['a', 'z']);
+  });
+});

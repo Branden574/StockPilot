@@ -7,6 +7,7 @@ import { resolveAiProvider } from '@/lib/ai/provider';
 import { normalizeApparelLineNames } from '@/lib/po-scan/apparel-names';
 import { dropDuplicateNewIsbnLines } from '@/lib/po-scan/dedupe';
 import { env } from '@/lib/env';
+import { MAX_SCAN_LINES } from '@/lib/po-scan/limits';
 import { ServiceError } from '@/server/services/context';
 
 /**
@@ -242,7 +243,7 @@ specific field empty and lower mappingConfidence rather than guessing.`;
  * Generous on purpose: the largest real document seen in production is well
  * under 200 lines, so these bound abuse without touching legitimate scans.
  */
-export const MAX_SCAN_LINES = 500;
+export { MAX_SCAN_LINES };
 export const MAX_SCAN_TEXT_LEN = 500;
 
 /** Trim, bound, and guarantee a string — never `String(x)` a non-string, which
@@ -267,6 +268,8 @@ export interface ExtractedPo {
   freight: number;
   grandTotal: number;
   overallConfidence: number;
+  /** Lines the document had past MAX_SCAN_LINES, left out. Set by the extractor only; absent when none. */
+  droppedLineCount?: number;
   lines: Array<{
     lineNumber: number;
     description: string;
@@ -416,9 +419,14 @@ export async function extractPoFromMedia(inputs: ScanInput[]): Promise<Extracted
   parsed.lines = Array.isArray(parsed.lines) ? parsed.lines : [];
   // Bound the line count BEFORE mapping: a document claiming ten thousand rows
   // must not cost ten thousand allocations, ten thousand INSERTs, or a review
-  // screen nobody can read. Truncation is silent to the model but visible to
-  // the reviewer, who still sees every line that survived.
+  // screen nobody can read. Truncation is silent to the model; the review page
+  // says it plainly (droppedLineCount, below).
+  // What was cut is COUNTED and kept with the import (parsed_json), so the
+  // review page can say so. The count is ours alone: a key of that name in the
+  // model's own output is removed first, so a document cannot write it.
+  delete (parsed as { droppedLineCount?: unknown }).droppedLineCount;
   if (parsed.lines.length > MAX_SCAN_LINES) {
+    parsed.droppedLineCount = parsed.lines.length - MAX_SCAN_LINES;
     parsed.lines = parsed.lines.slice(0, MAX_SCAN_LINES);
   }
   parsed.lines = parsed.lines.map((l, i) => ({

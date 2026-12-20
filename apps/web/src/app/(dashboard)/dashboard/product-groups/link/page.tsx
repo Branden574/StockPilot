@@ -10,9 +10,10 @@ import { PageHeader } from '@/components/patterns/page-header';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { requireOrgContext } from '@/lib/auth/session';
+import { FAMILY_SCAN_LIMIT_COPY } from '@/lib/list-limit-copy';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { withContext } from '@/server/services/context';
-import { suggestFamilies } from '@/server/services/product-group-linking';
+import { suggestFamiliesScanned } from '@/server/services/product-group-linking';
 import { ProductGroupsService } from '@/server/services/product-groups';
 
 export const metadata = { title: 'Review product families' };
@@ -51,8 +52,8 @@ export default async function ProductGroupLinkPage() {
   // reviewer no way to reach group 201, with nothing on screen saying so. This
   // read is paged and reports its (much higher) cap, and the picker discloses it
   // when it is ever hit (recurring bug pattern #18).
-  const [suggestions, picker] = await Promise.all([
-    suggestFamilies({ supabase: svcCtx.supabase, organizationId: svcCtx.organizationId }),
+  const [{ suggestions, scanCut }, picker] = await Promise.all([
+    suggestFamiliesScanned({ supabase: svcCtx.supabase, organizationId: svcCtx.organizationId }),
     svc.listForPicker(),
   ]);
 
@@ -76,6 +77,12 @@ export default async function ProductGroupLinkPage() {
           </Button>
         }
       />
+
+      {scanCut ? (
+        <p data-slot="scan-cut-note" className="text-muted-foreground text-[12.5px]">
+          {FAMILY_SCAN_LIMIT_COPY}
+        </p>
+      ) : null}
 
       {suggestions.length === 0 ? (
         <EmptyState

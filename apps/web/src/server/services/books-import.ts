@@ -21,7 +21,10 @@ import { PLANS, bookCoverPath, isbnSearchKeys, isUnlimited, type PlanId } from '
 import { assertPermission, ServiceError, type ServiceContext } from './context';
 import { assertCanWorkInCharters } from './lib/charter-scope';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
-import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
+import {
+  expireOrdersPhotoMapsAfterStreamableWrite,
+  invalidateInventoryListAfterWrite,
+} from './lib/inventory-list-cache';
 import { openItemStockOrThrow } from './opening-stock';
 
 // Hosts the book-lookup pipeline ever returns thumbnails from
@@ -195,6 +198,10 @@ async function rehostCover(
       }
       return null;
     }
+    // The cover is the book's main photo from now on: the organization's order
+    // photo maps show it from the next read. Through the streamed-writes helper
+    // because the assistant's import runs inside the chat stream.
+    expireOrdersPhotoMapsAfterStreamableWrite(ctx.organizationId, 'books.cover');
     // The stored cover (the bytes the check passed above, kept as the item's
     // photo), sent to the known-malware scanner after the response; record
     // only (stage 6e-2). Its address can come from the item's own fields, so

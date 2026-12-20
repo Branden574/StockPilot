@@ -55,6 +55,7 @@ import { defer } from '@/server/services/lib/defer';
 import { broadcastEndedSessions, listMySessionIds } from '@/server/services/sessions';
 
 import { recordSecurityEvent } from './events';
+import { allowFactorConfirm, dropFactorConfirm } from './factor-confirm-permission';
 import {
   challengeAndVerifyAs,
   enrolTotpAs,
@@ -1255,6 +1256,30 @@ async function answerBridge(
 }
 
 /**
+ * The answer for a bridge factor this request just enrolled (a first passkey,
+ * Finish setup): the server's permission for the factor is written first, and
+ * the bridge is answered only when it was (or when its table is not there);
+ * what is left of the permission goes after the answer. A permission that
+ * could not be written is a failed answer, which each site undoes as it
+ * undoes any failed answer. The sign-in and the password reset answer a
+ * factor that is already verified and call answerBridge as it is.
+ */
+async function answerNewBridge(
+  token: string,
+  userId: string,
+  factorId: string,
+  secret: string,
+): Promise<Result<{ session: RaisedSession }>> {
+  const permission = await allowFactorConfirm(userId, factorId);
+  if (permission === 'failed') {
+    return fail('internal_error', PASSKEY_WORDS.couldNotFinish, 'permission_not_written');
+  }
+  const answered = await answerBridge(token, userId, factorId, secret);
+  await dropFactorConfirm(factorId);
+  return answered;
+}
+
+/**
  * Rules 8 and 9: the returned token must be THIS session's, at aal2, or it is
  * signed out and refused (no cookie written). Then the cookies are written
  * once with the returned tokens, and read back.
@@ -2156,7 +2181,7 @@ export async function finishAddPasskey(input: {
     const raise = await recordRaise(userId, held.claims.sessionId, 'add');
     raiseId = raise.ok ? raise.raiseId : null;
     const answered = raise.ok
-      ? await answerBridge(held.token, userId, enrolled.factorId, enrolled.secret)
+      ? await answerNewBridge(held.token, userId, enrolled.factorId, enrolled.secret)
       : raise;
     const adopted = answered.ok ? await adoptRaisedSession(held, answered.session) : answered;
     if (!adopted.ok) {
@@ -2234,7 +2259,7 @@ export async function finishPasskeySetup(input: {
   }
   const raise = await recordRaise(userId, held.claims.sessionId, 'finish_setup');
   const answered = raise.ok
-    ? await answerBridge(held.token, userId, made.factorId, made.secret)
+    ? await answerNewBridge(held.token, userId, made.factorId, made.secret)
     : raise;
   const adopted = answered.ok ? await adoptRaisedSession(held, answered.session) : answered;
   if (!adopted.ok) {

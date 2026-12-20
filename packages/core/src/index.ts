@@ -89,6 +89,7 @@ export * from './orders/storefront/recent';
 export * from './orders/delivery-request-recipients';
 export * from './orders/delivery-request';
 export * from './orders/delivery-request-input';
+export * from './people/authenticator-set-up';
 export * from './people/deleted-user';
 export * from './orders/requester-identity';
 export * from './orders/delivery-driver';

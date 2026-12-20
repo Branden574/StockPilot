@@ -62,6 +62,7 @@
 # Usage: bash scripts/db-concurrency/0388_requester_delete_race.sh
 
 set -uo pipefail
+# Re-pinned by db/order-entry-through-placing-functions: the sessions that call create_order_request as a signed-in role raise the order-create flag with the transaction's own id, as the placing function does.
 
 CONTAINER="${CONTAINER:-supabase_db_stockpilot}"
 PSQL=(docker exec -i "$CONTAINER" psql -U postgres -X -q -v ON_ERROR_STOP=1 -At)
@@ -299,6 +300,7 @@ begin;
 set local role authenticated;
 set local "request.jwt.claim.role" to 'authenticated';
 set local "request.jwt.claim.sub" to '$REQ2';
+select set_config('stockpilot.order_create', pg_current_xact_id()::text, true);
 select 'B=' || r.order_number from public.create_order_request(
   jsonb_build_object('organization_id', '$ORG', 'warehouse_id', '$WH', 'requester_user_id', '$REQ2', 'fulfillment_type', 'pickup'),
   jsonb_build_array(jsonb_build_object('item_id', '$ITEM', 'quantity', 1))) r;
@@ -490,6 +492,7 @@ NMAX="$(q "select coalesce(max(order_number), 0) from public.order_requests wher
 set application_name to '0388-race-4-A';
 begin;
 $(as_mgr)
+select set_config('stockpilot.order_create', pg_current_xact_id()::text, true);
 select 'A=' || r.order_number from public.create_order_request(
   jsonb_build_object('organization_id', '$ORG', 'warehouse_id', '$WH', 'requester_user_id', '$MGR', 'fulfillment_type', 'pickup'),
   jsonb_build_array(jsonb_build_object('item_id', '$ITEM', 'quantity', 1))) r;
@@ -503,6 +506,7 @@ T0=$(now_ms)
 "${PSQL[@]}" -v VERBOSITY=verbose > "$TMP/4.B.out" 2>&1 <<SQL
 begin;
 $(as_mgr)
+select set_config('stockpilot.order_create', pg_current_xact_id()::text, true);
 select 'B=' || r.order_number from public.create_order_request(
   jsonb_build_object('organization_id', '$ORG', 'warehouse_id', '$WH', 'requester_user_id', '$MGR', 'fulfillment_type', 'pickup'),
   jsonb_build_array(jsonb_build_object('item_id', '$ITEM', 'quantity', 1))) r;

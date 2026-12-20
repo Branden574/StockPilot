@@ -48,6 +48,7 @@
 begin;
 
 select plan(53);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the negative-quantity insert named no warehouse and now meets the empty-warehouse refusal first (23502); it names the organization's warehouse so the refusal pinned is still the negative quantity (23514).
 
 \set orgA     '\'03220000-0000-0000-0000-000000000001\''
 \set orgB     '\'03220000-0000-0000-0000-000000000002\''
@@ -251,8 +252,8 @@ select throws_ok(
 );
 select throws_ok(
   format($$insert into public.inventory_items
-            (organization_id, sku, name, quantity_on_hand, status, tracking_type)
-          values (%L, 'WC0322-NEG', 'Negative on insert', -1, 'active', 'none')$$, :orgA),
+            (organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type)
+          values (%L, %L, 'WC0322-NEG', 'Negative on insert', -1, 'active', 'none')$$, :orgA, :whA1),
   '23514',
   null,
   'MED-11 attack: a negative quantity_on_hand INSERT is refused'

@@ -25,6 +25,7 @@
 begin;
 
 select plan(63);
+-- Re-pinned by db/factor-confirm-follows-permission: the state before the migration also lacks the new gate trigger, and a factor moved to verified needs a permission row first.
 -- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
 create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -135,6 +136,7 @@ create function pg_temp.pre_state() returns text language sql as $$
       || 'drop trigger trg_zz_record_factor_added on auth.mfa_factors;'
       || 'drop trigger trg_zz_record_factor_verified on auth.mfa_factors;'
       || 'drop trigger trg_zz_record_factor_removed on auth.mfa_factors;'
+      || 'drop trigger trg_aa_factor_confirm_permission on auth.mfa_factors;'
       || 'drop function public.tg_record_password_change(); drop function public.tg_record_factor_change();'
 $$;
 create function pg_temp.others() returns text language sql stable as $$
@@ -142,7 +144,7 @@ create function pg_temp.others() returns text language sql stable as $$
     from pg_trigger t join pg_class c on c.oid = t.tgrelid
    where c.oid in ('auth.users'::regclass, 'auth.mfa_factors'::regclass) and not t.tgisinternal
      and t.tgname not in ('trg_zz_record_password_change', 'trg_zz_record_factor_added',
-                          'trg_zz_record_factor_verified', 'trg_zz_record_factor_removed')
+                          'trg_zz_record_factor_verified', 'trg_zz_record_factor_removed', 'trg_aa_factor_confirm_permission')
 $$;
 create function pg_temp.locks_after(p_sql text) returns text language plpgsql as $$
 declare v text;
@@ -220,6 +222,7 @@ insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, s
 select is(pg_temp.n('auth\_factor.%', :u5), 0::bigint, 'F1: a factor inserted unverified (a started set-up) writes nothing');
 update auth.mfa_factors set friendly_name = 's92 one b', updated_at = now() where id = '92000000-0000-0000-0000-0000000000f1';
 select is(pg_temp.n('auth\_factor.%', :u5), 0::bigint, 'F2: another column of an unverified factor writes nothing');
+insert into public.factor_confirm_permissions (factor_id, user_id, expires_at) values ('92000000-0000-0000-0000-0000000000f1', :u5, now() + interval '1 minute');
 update auth.mfa_factors set status = 'verified' where id = '92000000-0000-0000-0000-0000000000f1';
 select is(pg_temp.rows('auth\_factor.%', :u5),
   '92000000-0000-0000-0000-0000000000a5|92000000-0000-0000-0000-00000000000a|auth_factor.enrolled|92000000-0000-0000-0000-0000000000a5|direct|totp',
@@ -270,6 +273,7 @@ select is(
   'X1: with the audit write failing (a check on audit_logs), a password change still lands and no new row is written');
 select is(
   pg_temp.run($q$insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret, created_at, updated_at) values ('92000000-0000-0000-0000-0000000000f5', '92000000-0000-0000-0000-0000000000a2', 's92 five', 'totp', 'unverified', 'S92-secret-five', now(), now());
+                 insert into public.factor_confirm_permissions (factor_id, user_id, expires_at) values ('92000000-0000-0000-0000-0000000000f5', '92000000-0000-0000-0000-0000000000a2', now() + interval '1 minute');
                  update auth.mfa_factors set status = 'verified' where id = '92000000-0000-0000-0000-0000000000f5'$q$,
     $p$select (select status::text from auth.mfa_factors where id = '92000000-0000-0000-0000-0000000000f5') || ':' || pg_temp.n('auth\_factor.%', '92000000-0000-0000-0000-0000000000a2')::text$p$,
     $q$alter table public.audit_logs add constraint s92_x check (event not like 'auth\_%') not valid$q$),
@@ -278,7 +282,8 @@ select is(
 select is(
   pg_temp.run($q$delete from auth.mfa_factors where id = '92000000-0000-0000-0000-0000000000f3'$q$,
     $p$select (select count(*)::text from auth.mfa_factors where id = '92000000-0000-0000-0000-0000000000f3')$p$,
-    $q$update auth.mfa_factors set status = 'verified' where id = '92000000-0000-0000-0000-0000000000f3';
+    $q$insert into public.factor_confirm_permissions (factor_id, user_id, expires_at) values ('92000000-0000-0000-0000-0000000000f3', '92000000-0000-0000-0000-0000000000a5', now() + interval '1 minute');
+       update auth.mfa_factors set status = 'verified' where id = '92000000-0000-0000-0000-0000000000f3';
        alter table public.audit_logs add constraint s92_x check (event not like 'auth\_%') not valid$q$),
   '0',
   'X3: with the audit write failing, deleting a verified factor still works');
@@ -291,7 +296,8 @@ select is(
 select is(
   pg_temp.run($q$update auth.mfa_factors set status = 'verified' where id = '92000000-0000-0000-0000-0000000000f3'$q$,
     $p$select (select status::text from auth.mfa_factors where id = '92000000-0000-0000-0000-0000000000f3')$p$,
-    $q$update auth.mfa_factors set status = 'unverified' where id = '92000000-0000-0000-0000-0000000000f3';
+    $q$insert into public.factor_confirm_permissions (factor_id, user_id, expires_at) values ('92000000-0000-0000-0000-0000000000f3', '92000000-0000-0000-0000-0000000000a5', now() + interval '1 minute');
+       update auth.mfa_factors set status = 'unverified' where id = '92000000-0000-0000-0000-0000000000f3';
        create or replace function public._account_audit_organization(p_user uuid) returns uuid language plpgsql security definer set search_path = '' as $f$ begin raise exception 'broken' using errcode = 'XX000'; end $f$$q$),
   'verified',
   'X5: with the organization helper failing, a factor becoming verified still lands');
@@ -407,15 +413,15 @@ select is(
   '55000:s92_preflight: / 55000:s92_preflight:',
   'Q9: an audit_logs that is forced or has an insert rule stops the preflight');
 select is(
-  pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', pg_temp.others(), true)$q$),
+  pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', 'mfa_factors:trg_aa_factor_confirm_permission:19:O ' || pg_temp.others(), true)$q$),
   'ok',
   'Q10: the post-check passes on the migrated state, given the census the preflight saw');
 select is(
   left(pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', 'x', true)$q$), 20) || ' / '
-  || left(pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', pg_temp.others(), true)$q$, 'users:trg_zz_record_password_change:17:O', 'users:trg_zz_record_password_change:17:D'), 20) || ' / '
-  || left(pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', pg_temp.others(), true); alter function public.tg_record_factor_change() set search_path = public$q$), 20) || ' / '
-  || left(pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', pg_temp.others(), true); grant execute on function public.tg_record_password_change() to authenticated$q$), 20) || ' / '
-  || left(pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', pg_temp.others(), true); create or replace trigger trg_zz_record_factor_removed after delete on auth.mfa_factors for each row execute function public.tg_record_factor_change()$q$), 20),
+  || left(pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', 'mfa_factors:trg_aa_factor_confirm_permission:19:O ' || pg_temp.others(), true)$q$, 'users:trg_zz_record_password_change:17:O', 'users:trg_zz_record_password_change:17:D'), 20) || ' / '
+  || left(pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', 'mfa_factors:trg_aa_factor_confirm_permission:19:O ' || pg_temp.others(), true); alter function public.tg_record_factor_change() set search_path = public$q$), 20) || ' / '
+  || left(pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', 'mfa_factors:trg_aa_factor_confirm_permission:19:O ' || pg_temp.others(), true); grant execute on function public.tg_record_password_change() to authenticated$q$), 20) || ' / '
+  || left(pg_temp.try_block('$s92_post$', $q$select set_config('s92.census', 'mfa_factors:trg_aa_factor_confirm_permission:19:O ' || pg_temp.others(), true); create or replace trigger trg_zz_record_factor_removed after delete on auth.mfa_factors for each row execute function public.tg_record_factor_change()$q$), 20),
   '55000:s92_postcheck: / 55000:s92_postcheck: / 55000:s92_postcheck: / 55000:s92_postcheck: / 55000:s92_postcheck:',
   'Q11: a changed census, a recording trigger in another state, a changed function setting, an executable recorder and a trigger without its condition each stop the post-check');
 select is(
@@ -447,6 +453,7 @@ select is(
   pg_temp.run($q$update auth.mfa_factors set status = 'verified' where id = '92000000-0000-0000-0000-0000000000f5'$q$,
     $p$select status::text from auth.mfa_factors where id = '92000000-0000-0000-0000-0000000000f5'$p$,
     $q$insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret, created_at, updated_at) values ('92000000-0000-0000-0000-0000000000f5', '92000000-0000-0000-0000-0000000000a2', 's92 five', 'totp', 'unverified', 'S92-secret-five', now(), now());
+       insert into public.factor_confirm_permissions (factor_id, user_id, expires_at) values ('92000000-0000-0000-0000-0000000000f5', '92000000-0000-0000-0000-0000000000a2', now() + interval '1 minute');
        do $d$ begin execute replace(pg_get_functiondef('public.tg_record_factor_change()'::regprocedure), 'when others then', 'when no_data_found then'); end $d$;
        alter table public.audit_logs add constraint s92_x check (event not like 'auth\_%') not valid$q$),
   '23514|new row for relation "audit_logs" violates check constraint "s92_x"',

@@ -50,6 +50,9 @@ export interface LivePagePlan {
    *  ungrouped). Null: more than one request's worth and no plan, so the page
    *  reads its own records' (readDisplayGroupsByItemIds). */
   displayGroups: Map<string, DisplayGroupRef> | null;
+  /** The view is past the cap the plan covers (listPlanRows answered null): not a failed scan. Only then may the
+   *  page read the list in pages (F11-6 step b); a failed scan keeps the fixed slices as before. */
+  overCap: boolean;
 }
 
 export async function planLivePage(args: {
@@ -70,10 +73,12 @@ export async function planLivePage(args: {
   revealGroupId?: string | null;
 }): Promise<LivePagePlan> {
   const tag = args.tag ?? untagged;
+  let scanFailed = false;
   const [planRows, orgGroups] = await Promise.all([
     tag('inventorySvc.listPlanRows', args.inventorySvc.listPlanRows(args.viewFilters)).catch(
       (err: unknown) => {
         console.warn(`${args.logLabel} page plan unavailable, using fixed pages:`, err);
+        scanFailed = true;
         return null;
       },
     ),
@@ -82,7 +87,9 @@ export async function planLivePage(args: {
       readDisplayGroupsForOrgAsMember(args.client, args.organizationId),
     ),
   ]);
-  if (!planRows) return { plannedPage: null, totals: null, displayGroups: orgGroups };
+  if (!planRows) {
+    return { plannedPage: null, totals: null, displayGroups: orgGroups, overCap: !scanFailed };
+  }
   // More memberships than one request carries: the plan needs only its view's.
   const displayGroups =
     orgGroups ??
@@ -111,6 +118,7 @@ export async function planLivePage(args: {
     plannedPage,
     totals: { total: planRows.total, valueOnHand: planRows.valueOnHand },
     displayGroups,
+    overCap: false,
   };
 }
 

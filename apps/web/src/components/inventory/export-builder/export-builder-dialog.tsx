@@ -43,6 +43,7 @@ import {
 } from '@/server/actions/export-presets';
 
 import { ExportBuilderFields } from './export-builder-fields';
+import { exportFileRows, exportLimitNote, exportOrderNote, formatCount } from '@/lib/exports/export-limits';
 import { ExportBuilderPreview } from './export-builder-preview';
 import { presetsFor, type ExportPreset } from './export-builder-presets';
 import {
@@ -153,6 +154,7 @@ export function ExportBuilderDialog({
     itemType,
     ...(scope === 'selected' ? { ids: selectedIds ?? [] } : {}),
     ...(scope === 'filtered' ? { filters } : {}),
+    ...(scope === 'selected' && filters?.sort ? { filters: { sort: filters.sort } } : {}),
   } satisfies ExportPreviewRequest);
   // Bumped by Try again after a failed preview.
   const [previewAttempt, setPreviewAttempt] = React.useState(0);
@@ -200,6 +202,15 @@ export function ExportBuilderDialog({
   const [fieldsResetKey, setFieldsResetKey] = React.useState(0);
 
   const rowCount = preview?.total ?? rowCountHint;
+  const limitNote = preview
+    ? exportLimitNote({
+        format: state.format,
+        scope,
+        total: preview.total,
+        noun: itemTypeKind === 'book' ? 'books' : 'items',
+      })
+    : null;
+  const orderNote = preview ? exportOrderNote({ format: state.format, total: preview.total }) : null;
   const validation = validateExportBuilder(state);
 
   // Focus restore on close (Brief 26): the trigger is always a plain button
@@ -386,8 +397,14 @@ export function ExportBuilderDialog({
     }
   }
 
+  // Aborts the request of the export that is running (Cancel, or the dialog going away).
+  const abortRef = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => abortRef.current?.abort(), []);
+
   async function runExport() {
     if (busy || !validation.ok) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError(null);
     setFieldsResetKey((k) => k + 1);
@@ -406,10 +423,12 @@ export function ExportBuilderDialog({
               ? activePreset.name
               : null,
         }),
-        { onStage: setStage },
+        { onStage: setStage, signal: controller.signal },
       );
       onOpenChange(false);
     } catch (e) {
+      // Cancel: the request was stopped on purpose. Nothing was saved, nothing to say.
+      if (controller.signal.aborted) return;
       // Inside the dialog, never a toast that disappears with the settings.
       // A request that got no answer says so (B107); an answer keeps the
       // export's own words (download-export.ts errorFromResponse).
@@ -421,6 +440,7 @@ export function ExportBuilderDialog({
             : 'Export failed. Please try again.',
       );
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
       setStage(null);
     }
@@ -428,16 +448,29 @@ export function ExportBuilderDialog({
 
   const stageLabel =
     stage === 'preparing'
-      ? `Preparing ${rowCount ?? ''} ${itemTypeKind === 'book' ? 'books' : 'items'}…`.replace(
+      ? `Preparing ${rowCount == null ? '' : formatCount(exportFileRows(state.format, rowCount))} ${itemTypeKind === 'book' ? 'books' : 'items'}…`.replace(
           '  ',
           ' ',
         )
       : stage === 'downloading'
-        ? 'Downloading…'
+        ? (preview?.total ?? rowCount ?? 0) > 10_000
+          ? 'Downloading… large files can take a minute.'
+          : 'Downloading…'
         : null;
 
   return (
-    <Dialog open={open} onOpenChange={busy ? () => {} : onOpenChange}>
+    <Dialog
+      open={open}
+      // While a download runs, the X, Escape and a click outside do what Cancel
+      // does: stop the request and stay in the dialog. Otherwise they close it.
+      onOpenChange={(next) => {
+        if (busy) {
+          if (!next) abortRef.current?.abort();
+          return;
+        }
+        onOpenChange(next);
+      }}
+    >
       <DialogContent
         className="flex max-h-[92vh] w-[min(1180px,96vw)] max-w-[min(1180px,96vw)] flex-col gap-4 overflow-y-auto"
         onOpenAutoFocus={() => {
@@ -490,6 +523,13 @@ export function ExportBuilderDialog({
             </button>
           ))}
         </div>
+
+        {limitNote || orderNote ? (
+          <div className="flex flex-col gap-1 text-[13px] text-[var(--ed-ink-2)]">
+            {limitNote ? <p role="status">{limitNote}</p> : null}
+            {orderNote ? <p>{orderNote}</p> : null}
+          </div>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
           <Select
@@ -878,12 +918,15 @@ export function ExportBuilderDialog({
         {stageLabel ? (
           <p role="status" aria-live="polite" className="text-muted-foreground text-[13px]">
             {stageLabel}
-            {state.fieldKeys.includes('image') ? ' Cover images make this slower.' : ''}
+            {state.fieldKeys.includes('image') && state.format !== 'csv' ? ' Cover images make this slower.' : ''}
           </p>
         ) : null}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+          <Button
+            variant="outline"
+            onClick={() => (busy ? abortRef.current?.abort() : onOpenChange(false))}
+          >
             Cancel
           </Button>
           <Button onClick={runExport} disabled={busy || !validation.ok}>

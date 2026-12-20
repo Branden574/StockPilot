@@ -12,6 +12,11 @@ import { assertCurrentAal2, ServiceError, withContext } from '@/server/services/
 import { dispatchEvent } from '@/server/services/integration-events';
 import { SESSION_CHANGED } from '@/server/services/step-up-held';
 import { passkeyStepFor, servingPasskeyIds } from '@/server/security/passkeys';
+import {
+  allowFactorConfirm,
+  dropFactorConfirm,
+  reportRefusedAfterPermission,
+} from '@/server/security/factor-confirm-permission';
 import { appRemovalVerdict, LAST_METHOD_WORDS } from '@/server/security/second-step-methods';
 import {
   checkMfaCode,
@@ -94,8 +99,22 @@ function mfaCodeFailure(
   return err('internal_error', MFA_CODE_NOT_CHECKED);
 }
 
+/**
+ * The sign-in service failed on its own side: an answer this code does not
+ * know, or a 5xx (the SDK names a 5xx a retryable fetch error and gives its
+ * status; an answer that never came has no status). A wrong code is neither.
+ */
+function answeredOnItsOwnSide(error: GoTrueError): boolean {
+  const outcome = classifyMfaCodeError(error);
+  if (outcome === 'unchecked') return true;
+  return outcome === 'no_answer' && typeof error.status === 'number' && error.status >= 500;
+}
+
 /** The set-up could not confirm the session's account before the code was checked. */
 const SETUP_SESSION_UNCONFIRMED = 'Could not confirm your sign-in just now. Try again in a moment.';
+/** The set-up's permission could not be written, so the confirmation was not asked for. */
+const SETUP_NOT_WRITTEN =
+  'Could not finish setting up your authenticator just now. Try again in a minute.';
 /**
  * The set-up's code was accepted, then the session's account could not be
  * confirmed: the authenticator may be on, and the page shows it after a reload.
@@ -313,12 +332,27 @@ export async function verifyEnrollmentAction(input: {
     if (chErr || !challenge) {
       return mfaCodeFailure('challenge', chErr, 'actions.mfa.verify_enrollment');
     }
+    // The server's permission for this factor, written only now: every check
+    // above has passed and the challenge is started. Without it (a failed
+    // write) the confirmation is not asked for; where the table is not there
+    // the confirmation goes on as before.
+    const permission = await allowFactorConfirm(session.userId, parsed.data.factorId);
+    if (permission === 'failed') {
+      return err('internal_error', SETUP_NOT_WRITTEN);
+    }
     const { error: vErr } = await supabase.auth.mfa.verify({
       factorId: parsed.data.factorId,
       challengeId: challenge.id,
       code: parsed.data.code,
     });
+    // What is left of the permission goes, whatever the answer was.
+    await dropFactorConfirm(parsed.data.factorId);
     if (vErr) {
+      // The service failing on its side after the permission was written is
+      // not a wrong code: reported once an hour per account, counts only.
+      if (permission === 'written' && answeredOnItsOwnSide(vErr)) {
+        await reportRefusedAfterPermission(session.userId, 'set_up');
+      }
       // A security event for a set-up code the sign-in service judged wrong
       // (recordRefusedSetUpCode says why, and never throws): the answer
       // below is the same whatever happens there.

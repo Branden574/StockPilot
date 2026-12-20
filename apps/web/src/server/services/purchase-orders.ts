@@ -28,6 +28,9 @@ import {
   writeInIdBatches,
 } from './lib/fetch-by-ids';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
+import { fetchAllRowsKeyset } from './lib/keyset-rows';
+import { ListReadError } from './lib/list-rows';
+import { PAGE_SIZE } from './lib/paginate';
 import { whereOrderableItem, whereReorderCandidate } from './lib/orderable-items';
 import { orgTimeZoneFor } from './lib/org-time-zone';
 import { fetchAllRows } from './lib/paginate';
@@ -738,7 +741,55 @@ export class PurchaseOrdersService {
     };
   }
 
-  async get(id: string) {
+  /**
+   * EVERY line of one purchase order. The data API answers at most 1,000 rows
+   * to one read (max_rows, supabase/config.toml), and this read used to ask
+   * once and ignore its error: an order of 1,001 or more lines showed 1,000 of
+   * them on the detail page and the PDF, and the edit page saved the draft
+   * back from that list, which deletes the rest (save_purchase_order_draft
+   * replaces every line).
+   *
+   * An order that fits (fewer than 1,000 lines) is read once, exactly as
+   * before. A full first answer may be cut, so the order is then read again
+   * page by page, keyset on the line's id (the table's primary key; it has no
+   * line number). A failed read, or a page that is not a list, is an error,
+   * never a short list shown as the whole order.
+   */
+  private async readAllLines(id: string): Promise<Array<Record<string, unknown>>> {
+    const columns = 'id, item_id, quantity_ordered, quantity_received, unit_cost, line_total';
+    const base = () =>
+      this.ctx.supabase
+        .from('purchase_order_items')
+        .select(columns)
+        .eq('purchase_order_id', id)
+        .eq('organization_id', this.ctx.organizationId);
+    const first = await base();
+    if (first.error) throw new ServiceError('internal_error', postgrestErrorText(first.error, first));
+    if (!Array.isArray(first.data)) {
+      throw new ServiceError(
+        'internal_error',
+        new ListReadError('purchase_order_items', first.status ?? null).message,
+      );
+    }
+    if (first.data.length < PAGE_SIZE) return first.data as unknown as Array<Record<string, unknown>>;
+    return fetchAllRowsKeyset<Record<string, unknown>>(
+      'id',
+      (after) => {
+        const q = base();
+        return (after === null ? q : q.gt('id', after)).order('id', { ascending: true }).limit(PAGE_SIZE);
+      },
+      'purchase_order_items',
+    ) as Promise<Array<Record<string, unknown>>>;
+  }
+
+  /**
+   * The purchase order's header row, with every check get() makes (module,
+   * read permission, organization, warehouse access) and none of its lines.
+   * For a caller that changes or checks the header (rename, notes, status,
+   * the edit pre-check): it has no use for the lines, and a failed or very
+   * large lines read must not stop a rename.
+   */
+  private async getHeader(id: string) {
     assertModuleEnabled(this.ctx, 'purchase_orders');
     // Permission gate — `get()` is reused by the detail page, the PDF
     // route, and bulk actions, so the cheapest place to enforce read is
@@ -762,11 +813,12 @@ export class PurchaseOrdersService {
       }
     }
 
-    const { data: lines } = await this.ctx.supabase
-      .from('purchase_order_items')
-      .select('id, item_id, quantity_ordered, quantity_received, unit_cost, line_total')
-      .eq('purchase_order_id', id)
-      .eq('organization_id', this.ctx.organizationId);
+    return po;
+  }
+
+  async get(id: string) {
+    const po = await this.getHeader(id);
+    const lines = await this.readAllLines(id);
 
     // Keep the raw row shape (callers downstream — detail page, PDF
     // route — read snake_case fields off these lines), and tack
@@ -780,7 +832,7 @@ export class PurchaseOrdersService {
       unit_cost: number;
       line_total: number;
     };
-    const rawLines = (lines ?? []) as RawLine[];
+    const rawLines = lines as RawLine[];
 
     // Batch-fetch primary thumbnails for the line items so the detail
     // page can render real photos. Single `item_images IN (...)` +
@@ -1332,7 +1384,7 @@ export class PurchaseOrdersService {
     assertPermission(this.ctx, 'purchase_orders:manage');
 
     // Fetch the current PO (org-scoped, permission-gated).
-    const { po } = await this.get(id);
+    const po = await this.getHeader(id);
     await this.assertPoWritable(po); // the destination it has now (the new one: below)
     const currentStatus = (po as { status?: string }).status ?? '';
     if (currentStatus !== 'draft') {
@@ -1513,7 +1565,7 @@ export class PurchaseOrdersService {
     if (!trimmed) throw new ServiceError('validation_error', 'Enter a PO number.');
     if (trimmed.length > 100) throw new ServiceError('validation_error', 'PO number is too long.');
 
-    const { po } = await this.get(id);
+    const po = await this.getHeader(id);
     await this.assertPoWritable(po);
     const currentStatus = (po as { status?: string }).status ?? '';
     const currentNumber = (po as { po_number?: string }).po_number ?? '';
@@ -1581,7 +1633,7 @@ export class PurchaseOrdersService {
     // get() enforces org scope + warehouse read access; throws not_found if the
     // caller can't see this PO. Reused so notes editing can't reach another
     // org's (or an inaccessible warehouse's) PO.
-    const { po } = await this.get(id);
+    const po = await this.getHeader(id);
     await this.assertPoWritable(po);
     const before = (po as { notes?: string | null }).notes ?? null;
     const nextNotes = trimmed.length > 0 ? trimmed : null;

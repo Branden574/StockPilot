@@ -28,7 +28,11 @@ const SRC = join(__dirname, '..', '..');
 // bare `void` INSERT held nothing once the 429 was sent. Its trip row now goes
 // through insertAuditRowReported, which keeps the INSERT alive past the
 // response.
-const ALLOWED = new Map<string, string>([['server/services/audit.ts', 'the audit writer itself']]);
+// Re-pinned by web/authenticator-change-mails
+const ALLOWED = new Map<string, string>([
+  ['server/services/audit.ts', 'the audit writer itself'],
+  ['server/security/authenticator-change-mails.ts', 'writes rows under made ids (the primary key is its once-only guard) and reads and reports the INSERT error'],
+]);
 
 /** A write verb on the audit_logs builder, across line breaks and whitespace. */
 const AUDIT_WRITE = /from\(\s*['"`]audit_logs['"`]\s*\)\s*\.\s*(insert|upsert|update|delete)\s*\(/;

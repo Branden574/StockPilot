@@ -7,6 +7,7 @@ import { uncheckedAccessResult } from '@/server/lib/action-error-result';
 import { revalidateInventoryListForCurrentOrg } from '@/server/loaders/inventory-list';
 import { ServiceError } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
+import { expireOrdersPhotoMapsForCurrentOrg } from '@/server/services/lib/orders-photo-map-expiry';
 
 import {
   duplicateItemSchema,
@@ -36,6 +37,8 @@ export async function duplicateItemAction(input: DuplicateItemInput): Promise<
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/inventory');
     await revalidateInventoryListForCurrentOrg();
+    // The copy has the original's photo rows: its card shows them, not a glyph.
+    await expireOrdersPhotoMapsForCurrentOrg('inventory.duplicate_item');
     revalidatePath('/dashboard/books');
     revalidatePath(`/dashboard/inventory/${parsed.data.originalId}`);
     // The copy exists either way. When its stock did not reach the rack the

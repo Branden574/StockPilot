@@ -4,6 +4,7 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { runAutoResponsePurge } from '@/server/security/auto-response/upkeep';
+import { sweepFactorConfirmPermissions } from '@/server/security/factor-confirm-permission';
 import { runPasskeyMaintenance } from '@/server/security/passkey-maintenance';
 import { runHeldUploadsRetention } from '@/server/services/platform/held-uploads';
 import { secretsEqual } from '@/server/services/lib/system-context';
@@ -182,6 +183,12 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * 500. It is awaited after the security alerts, so its summary line comes
  * after theirs.
  *
+ * PERMISSIONS (server/security/factor-confirm-permission.ts) also run beside
+ * the loops, started after the secret check: the rows of the table the server
+ * writes before a confirmation, a day past their expiry, go. A table that is
+ * not there is tolerated and any other failure is reported inside; neither
+ * changes this job's answer, and it does not depend on the passkey upkeep.
+ *
  * Auth: Bearer ${CRON_SECRET}, compared in constant time, FAIL-CLOSED when
  * CRON_SECRET is unset (as purge-ai-chat-history): an unauthenticated GET must
  * never reach the service-role client.
@@ -200,6 +207,7 @@ export async function GET(req: Request) {
   const heldUploadsStep = runHeldUploadsRetention();
   const autoResponseStep = runAutoResponsePurge();
   const uploadScansStep = purgeUploadScans();
+  const factorPermissionsStep = sweepFactorConfirmPermissions().catch(() => null);
   const started = Date.now();
   let deleted = 0;
   let hashesCleared = 0;
@@ -306,6 +314,10 @@ export async function GET(req: Request) {
   if (heldUploads !== null) {
     console.info(`[${TAG}]`, JSON.stringify({ table: 'held_uploads', ...heldUploads }));
   }
+  // The server's short-lived permissions a day past their expiry: started
+  // beside the loops above, contained (it never changes this answer), and
+  // independent of the passkey upkeep.
+  await factorPermissionsStep;
   // Part 5, stage 5: automatic response's purge, started beside the loops above.
   const autoResponse = await autoResponseStep;
   console.info(`[${TAG}]`, JSON.stringify({ table: 'platform_auto_responses', ...autoResponse }));

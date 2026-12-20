@@ -77,6 +77,8 @@
 begin;
 
 select plan(53);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag, so the file raises it once for its transaction (as the placing function does in the product); and the Z4 trigger census gains the two entry gates (one row on each table).
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -1046,16 +1048,17 @@ select is(
   -- trg_order_requests_signature_image_capture, an UPDATE OF
   -- signature_data_url, signed_at trigger; place_order_request inserts orders
   -- and never updates one, so it never fires for the 0391 writers.
-  'notifications:trg_notifications_dispatch_push,order_request_lines:trg_zz_order_request_lines_guard,'
+  'notifications:trg_notifications_dispatch_push,order_request_lines:trg_aa_order_request_lines_entry_gate,order_request_lines:trg_zz_order_request_lines_guard,'
   'order_request_lines:trg_zz_order_request_lines_replacement_guard,'
   'order_request_lines:trg_zz_order_request_lines_zz_order_visibility,'
   'order_request_lines:trg_zz_order_request_lines_zz_order_visibility_upd,'
-  'order_requests:order_requests_set_updated_at,order_requests:trg_assign_order_request_number,order_requests:trg_order_requests_notify,'
+  'order_requests:order_requests_set_updated_at,order_requests:trg_aa_order_requests_entry_gate,order_requests:trg_assign_order_request_number,order_requests:trg_order_requests_notify,'
   'order_requests:trg_order_requests_notify_replacement,'
   'order_requests:trg_order_requests_requester_deleted,order_requests:trg_order_requests_signature_image_capture,'
   'order_requests:trg_order_requests_validate_transition,'
   'order_requests:trg_order_requests_workflow_guard,order_requests:trg_order_requests_zz_replacement_header,'
-  'order_requests:trg_order_requests_zz_replacement_status,'
+  -- Re-pinned by db/order-rental-line-refusals: the approval rule for rental lines is one more trigger on order_requests, sorting after the replacement status guard.
+  'order_requests:trg_order_requests_zz_replacement_status,order_requests:trg_order_requests_zzz_rental_line_refusal,'
   'order_requests:trg_zz_order_requests_insert_guard,'
   'order_requests:trg_zz_order_requests_replacement_link_ins,order_requests:trg_zz_order_requests_replacement_link_upd',
   'Z4: the triggers on order_requests (7, plus 0396''s five for replacements and 0414''s image capture), order_request_lines (1, plus 0396''s replacement guard and 0413''s two visibility gate triggers) and notifications (1) are as pinned, and order_submissions has none');

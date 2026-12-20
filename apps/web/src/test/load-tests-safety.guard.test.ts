@@ -791,3 +791,45 @@ describe('load tests: the session cookie is the one @supabase/ssr reads', () => 
     expect(back?.user.user_metadata.full_name).toHaveLength(6000);
   });
 });
+
+describe('load-tests: the cadence workload keeps the same limits', () => {
+  const read = (...p: string[]) => fs.readFileSync(path.join(K6, ...p), 'utf8');
+
+  it('the cadence and burst scenarios exist and use the shared guard', () => {
+    for (const f of ['11-cadence-workload.js', '12-burst-workload.js']) {
+      const src = read('scenarios', f);
+      expect(src).toContain("import { localTarget } from '../lib/safety.js'");
+      expect(src).toContain('localTarget(__ENV');
+      expect(src).toMatch(/export function handleSummary\(data\) \{\s*return summarize\(data\);/);
+    }
+  });
+
+  it('the burst file sets its defaults before the workload module reads the environment', () => {
+    const src = read('scenarios', '12-burst-workload.js');
+    expect(src.indexOf("'../lib/burst.js'")).toBeGreaterThan(-1);
+    expect(src.indexOf("'../lib/burst.js'")).toBeLessThan(src.indexOf("'../lib/workload.js'"));
+  });
+
+  it('lib/cadence.js is plain arithmetic: it imports nothing', () => {
+    const src = read('lib', 'cadence.js');
+    expect(src).not.toMatch(/^\s*import\s/m);
+    expect(src).not.toMatch(/\brequire\(/);
+  });
+
+  it('run-scale.mjs offers --steps as a mode apart from --ladder', () => {
+    const src = read('run-scale.mjs');
+    expect(src).toContain('--steps and --ladder are two modes');
+    expect(src).toContain("scenarios/12-burst-workload.js");
+  });
+
+  it('explain.mjs reaches the database only through the harness psql helper', () => {
+    const src = read('tools', 'explain.mjs');
+    expect(src).toContain("from './local.mjs'");
+    expect(src).not.toMatch(/child_process|node:net|node:http|\bfetch\(/);
+  });
+
+  it('the README warns that November actors are not people at one action per 30 s', () => {
+    const src = fs.readFileSync(path.join(REPO_ROOT, 'load-tests', 'README.md'), 'utf8');
+    expect(src).toContain('November\'s "actors" are not "people doing one action every 30');
+  });
+});

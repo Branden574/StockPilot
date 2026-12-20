@@ -37,6 +37,7 @@
 
 begin;
 select plan(66);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: the fixture held iN, a record with no warehouse that nobody could open, and its serial row rNA; no record may lack a warehouse now, so both are gone (the service role reads seven rows, not eight, S6 and Z1; the mutant reads X1, X7 and X11 lose rNA), position 5 of the insert matrix is a serial number with no warehouse (refused by row security for staff, and by the column, 23502, for the ranks that pass the rule: W4, K8), and the labels that named the item are reworded. Who reads which row is otherwise unchanged. The plan is unchanged.
 -- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
 create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -76,7 +77,6 @@ end $s6p$;
 \set iB    '\'05580000-0000-4000-8000-000000000102\''
 \set iH    '\'05580000-0000-4000-8000-000000000103\''
 \set iX    '\'05580000-0000-4000-8000-000000000104\''
-\set iN    '\'05580000-0000-4000-8000-000000000105\''
 \set iOB   '\'05580000-0000-4000-8000-000000000106\''
 \set iS    '\'05580000-0000-4000-8000-000000000107\''
 
@@ -131,7 +131,6 @@ insert into public.inventory_items (id, organization_id, warehouse_id, charter_i
   (:iB,  :orgA, :whB, null,  :catG, 'S123-B',  'Item B',  'active', 'none'),
   (:iH,  :orgA, :whA, null,  :catH, 'S123-H',  'Item H',  'active', 'none'),
   (:iX,  :orgA, :whA, :chA2, :catG, 'S123-X',  'Item X',  'active', 'none'),
-  (:iN,  :orgA, null, null,  null,  'S123-N',  'Item N',  'active', 'none'),
   (:iOB, :orgB, :whC, null,  null,  'S123-OB', 'Item OB', 'active', 'none'),
   (:iS,  :orgA, :whA, null,  null,  'S123-S',  'Item S',  'active', 'serial');
 delete from public.item_stock_levels where item_id = :iS;
@@ -143,7 +142,6 @@ insert into public.serial_registry (id, organization_id, item_id, warehouse_id, 
   ('05580000-0000-4000-8000-000000000204', :orgA, :iB, :whA, 'rBA'),
   ('05580000-0000-4000-8000-000000000205', :orgA, :iH, :whA, 'rHA'),
   ('05580000-0000-4000-8000-000000000206', :orgA, :iX, :whA, 'rXA'),
-  ('05580000-0000-4000-8000-000000000207', :orgA, :iN, :whA, 'rNA'),
   ('05580000-0000-4000-8000-000000000208', :orgB, :iOB, :whC, 'rOB');
 -- Purchase order for the receipt functions.
 insert into public.purchase_orders (id, organization_id, po_number, status)
@@ -251,7 +249,7 @@ create function pg_temp.ins8(p_as text, p_sub uuid) returns text language sql as
     || '/' || pg_temp.ins(p_as, p_sub, '05580000-0000-4000-8000-00000000000a', '05580000-0000-4000-8000-000000000101', '05580000-0000-4000-8000-0000000000e2')
     || '/' || pg_temp.ins(p_as, p_sub, '05580000-0000-4000-8000-00000000000a', '05580000-0000-4000-8000-000000000102', '05580000-0000-4000-8000-0000000000e2')
     || '/' || pg_temp.ins(p_as, p_sub, '05580000-0000-4000-8000-00000000000a', '05580000-0000-4000-8000-000000000102', '05580000-0000-4000-8000-0000000000e1')
-    || '/' || pg_temp.ins(p_as, p_sub, '05580000-0000-4000-8000-00000000000a', '05580000-0000-4000-8000-000000000105', '05580000-0000-4000-8000-0000000000e1')
+    || '/' || pg_temp.ins(p_as, p_sub, '05580000-0000-4000-8000-00000000000a', '05580000-0000-4000-8000-000000000101', null)
     || '/' || pg_temp.ins(p_as, p_sub, '05580000-0000-4000-8000-00000000000a', '05580000-0000-4000-8000-000000000104', '05580000-0000-4000-8000-0000000000e1')
     || '/' || pg_temp.ins(p_as, p_sub, '05580000-0000-4000-8000-00000000000a', '05580000-0000-4000-8000-000000000106', '05580000-0000-4000-8000-0000000000e1')
     || '/' || pg_temp.ins(p_as, p_sub, '05580000-0000-4000-8000-00000000000a', '05580000-0000-4000-8000-000000000101', '05580000-0000-4000-8000-0000000000e3')
@@ -436,7 +434,7 @@ select is(pg_temp.seen('authenticated', :sa),  'rAA,rHA,rXA',
 select is(pg_temp.seen('authenticated', :sb),  'rBB',
   'S2: staff assigned to depot B reads rBB only: rAB sits at depot B but names an item of depot A they cannot open');
 select is(pg_temp.seen('authenticated', :sab), 'rAA,rAB,rBA,rBB,rHA,rXA',
-  'S3: staff assigned to both depots reads every row whose item they can open (rNA names an item with no warehouse, which nobody opens)');
+  'S3: staff assigned to both depots reads every row whose item they can open (no row names an item with no warehouse any more)');
 select is(
   pg_temp.seen('authenticated', :own) || ' | ' || pg_temp.seen('authenticated', :adm) || ' | ' || pg_temp.seen('authenticated', :mgr)
   || ' | ' || pg_temp.seen('authenticated', :mg2) || ' | ' || pg_temp.seen('authenticated', :liv),
@@ -451,14 +449,14 @@ select is(
   pg_temp.seen('authenticated', :dis) || ' | ' || pg_temp.seen('authenticated', :exp) || ' | ' || pg_temp.seen('authenticated', :non)
   || ' | ' || pg_temp.seen('anon', null) || ' | ' || pg_temp.seen('authenticated', :bo) || ' | ' || pg_temp.seen('authenticated', :bs)
   || ' | ' || pg_temp.seen('service_role', null),
-  'none | none | none | none | rOB | rOB | rAA,rAB,rBA,rBB,rHA,rNA,rOB,rXA',
+  'none | none | none | none | rOB | rOB | rAA,rAB,rBA,rBB,rHA,rOB,rXA',
   'S6: a disabled account, an expired Act-as seat, a non-member and anon read none; members of organization B read only theirs; the service role reads every row');
 
 -- ═══ PART W: writes ═════════════════════════════════════════════════════════
 -- The eight inserts (ins8): 1 iA@A  2 iA@B  3 iB@B  4 iB@A  5 iN@A  6 iX@A
 -- 7 organization B's item stamped A @A  8 iA @ organization B's depot.
 select is(pg_temp.ins8('authenticated', :sa),  '1/E/E/E/E/1/E/E',
-  'W1: staff assigned to depot A inserts at depot A for items of depot A (iA, iX); never at depot B, never for an item of depot B or with no warehouse, never another organization''s item or depot');
+  'W1: staff assigned to depot A inserts at depot A for items of depot A (iA, iX); never at depot B, never for an item of depot B, never another organization''s item or depot');
 select is(pg_temp.ins8('authenticated', :sb),  'E/E/1/E/E/E/E/E',
   'W2: staff assigned to depot B inserts only iB at depot B');
 select is(pg_temp.ins8('authenticated', :sab), '1/1/1/1/E/1/E/E',
@@ -466,8 +464,8 @@ select is(pg_temp.ins8('authenticated', :sab), '1/1/1/1/E/1/E/E',
 select is(
   pg_temp.ins8('authenticated', :own) || ' | ' || pg_temp.ins8('authenticated', :adm) || ' | ' || pg_temp.ins8('authenticated', :mgr)
   || ' | ' || pg_temp.ins8('authenticated', :liv),
-  '1/1/1/1/E/1/E/E | 1/1/1/1/E/1/E/E | 1/1/1/1/E/1/E/E | 1/1/1/1/E/1/E/E',
-  'W4: owner, admin, manager and a live Act-as owner insert anywhere in their organization, but not for an item of another organization or at another organization''s depot, nor an item with no warehouse');
+  '1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "serial_registry" violates not-null constraint/1/E/E | 1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "serial_registry" violates not-null constraint/1/E/E | 1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "serial_registry" violates not-null constraint/1/E/E | 1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "serial_registry" violates not-null constraint/1/E/E',
+  'W4: owner, admin, manager and a live Act-as owner insert anywhere in their organization, but not for an item of another organization or at another organization''s depot, nor a serial number with no warehouse (the column refuses it, 23502)');
 select is(
   pg_temp.ins8('authenticated', :sn) || ' | ' || pg_temp.ins8('authenticated', :sc) || ' | ' || pg_temp.ins8('authenticated', :va)
   || ' | ' || pg_temp.ins8('authenticated', :vr) || ' | ' || pg_temp.ins8('authenticated', :dis) || ' | ' || pg_temp.ins8('authenticated', :exp)
@@ -547,7 +545,7 @@ select is(
 select is(
   pg_temp.att('authenticated', :mg2, format($q$select 1 where not public.has_permission(%L, 'items:update')$q$, :orgA))
   || ' / ' || pg_temp.ins8('authenticated', :mg2),
-  'ok:1 / 1/1/1/1/E/1/E/E',
+  'ok:1 / 1/1/1/1/ERR:23502:null value in column "warehouse_id" of relation "serial_registry" violates not-null constraint/1/E/E',
   'K8: the manager whose items:update is revoked (fixture check: has_permission is false) still writes serial numbers, as the receipt functions need');
 -- Receipt functions: post serial numbers and reverse them, as a manager (the
 -- functions run as the caller).
@@ -854,7 +852,7 @@ select is(
 -- Each mutant is built in an undone block on the state after 0558.
 select is(
   pg_temp.seen_after($x$create policy serial_registry_write on public.serial_registry for all to authenticated using ((select public.has_org_role(organization_id, 'staff'))) with check ((select public.has_org_role(organization_id, 'staff')))$x$, 'authenticated', :sa),
-  'rAA,rAB,rBA,rBB,rHA,rNA,rXA',
+  'rAA,rAB,rBA,rBB,rHA,rXA',
   'X1: the old rule for all commands left beside the new read rule lets staff of depot A read every serial of the organization again (the split is what narrows reads: a rule for all commands also answers them)');
 select is(
   pg_temp.att_after($x$drop policy serial_registry_update on public.serial_registry;
@@ -970,8 +968,8 @@ create policy serial_registry_select on public.serial_registry
           or serial_registry.warehouse_id in (select public.rls_inv_read_full_warehouse_ids())
           or serial_registry.warehouse_id in (select public.rls_inv_read_assigned_warehouse_ids()) )
   )$x$, 'authenticated', :sa),
-  'rAA,rBA,rHA,rNA,rXA',
-  'X7: without the item term in the read rule, staff of depot A also read rBA and rNA (rows at depot A of items they cannot open)');
+  'rAA,rBA,rHA,rXA',
+  'X7: without the item term in the read rule, staff of depot A also read rBA (a row at depot A of an item they cannot open)');
 select is(
   pg_temp.seen_after($x$drop policy serial_registry_select on public.serial_registry;
 create policy serial_registry_select on public.serial_registry
@@ -1033,8 +1031,8 @@ create policy serial_registry_delete on public.serial_registry
     and ( ( select public.has_org_role(serial_registry.organization_id, 'manager') )
           or public.user_can_access_warehouse(auth.uid(), serial_registry.warehouse_id, 'write') )
   )$x$, 'authenticated', :sa, $q$delete from public.serial_registry$q$),
-  '5',
-  'X11: without the item term in the delete rule, an unfiltered removal by staff of depot A also reaches rBA and rNA (5 rows, not 3)');
+  '4',
+  'X11: without the item term in the delete rule, an unfiltered removal by staff of depot A also reaches rBA (4 rows, not 3)');
 select is(
   pg_temp.seen_after($x$drop policy serial_registry_select on public.serial_registry;
 create policy serial_registry_select on public.serial_registry
@@ -1072,7 +1070,7 @@ select is(
   || '/' || (select count(*)::text from public.serial_registry where serial_number not like 'r%%')
   || '/' || (select count(*)::text from public.serial_registry where current_status <> 'available')
   || '/' || (select count(*)::text from pg_policy where polrelid = 'public.serial_registry'::regclass and polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')),
-  '8/0/0/4',
+  '7/0/0/4',
   'Z1: the undone attempts changed no row and no rule');
 select * from finish();
 rollback;

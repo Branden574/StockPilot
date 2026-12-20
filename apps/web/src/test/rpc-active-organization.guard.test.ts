@@ -1,3 +1,4 @@
+// Re-pinned by fix/order-delivery-driver-list-and-schedule-update: the two schedule_events updates in order-requests.ts now carry the organization filter, so their entries are no longer listed.
 /**
  * RECURRENCE GUARD (S39): a database function called with a row id from a
  * request that runs in one organization must not act on another
@@ -148,6 +149,7 @@
  *   - "keeps a query builder": chain the query on its `.from(` call, so the
  *     scan can read what it writes.
  */
+// Re-pinned by fix/public-order-form-agrees-with-its-submit-check: the photo map reads the eligible set through public-catalog.ts now, so its own call site is gone.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -291,7 +293,6 @@ const REGISTRY: Record<string, Entry> = {
     "The caller's own last-seen stamp in the organization it names.",
   ],
   'app/api/v1/movements/[id]/note/route.ts::edit_movement_note': S39('12 (phone movement note)'),
-  'app/api/v1/public/catalog-thumbnails/route.ts::public_link_eligible_items': RO(),
   'app/api/v1/public/order-requests/route.ts::cleanup_expired_unconfirmed_order_requests': [
     'not_org_data',
     "The public order form's reaper: removes unconfirmed public requests past their expiry in every organization; no active organization.",
@@ -383,6 +384,10 @@ const REGISTRY: Record<string, Entry> = {
   'server/lib/order-secrets.ts::order_return_link_renew': [
     'not_org_data',
     "Service-role token path with no active organization: replaces a return code that is no longer live, keyed by the code itself.",
+  ],
+  'server/lib/order-secrets.ts::order_return_token_ensure': [
+    'not_org_data',
+    "Service-role helper on the order's own row: creates the return code when the order has none; asked only after the own-track-token, status, handed-over and Returns-on gates.",
   ],
   'server/lib/order-secrets.ts::order_return_token_fresh': [
     'not_org_data',
@@ -507,6 +512,11 @@ const REGISTRY: Record<string, Entry> = {
     'Passes the active organization.',
   ],
   'server/services/security-events.ts::security_events_for_organization': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  // The Team page's Authenticator set-up list (migration 0628).
+  'server/services/team.ts::members_without_authenticator': [
     'takes_org',
     'Passes the active organization.',
   ],
@@ -682,6 +692,10 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/services/inventory.ts::inventory_distinct_racks': RO(),
   'server/services/inventory.ts::inventory_distinct_racks_for_org': RO(),
+  'server/services/inventory.ts::inventory_list_page': [
+    'takes_org',
+    "Passes the active organization; the paged list read, as the caller (SECURITY INVOKER), so row level security and the viewer's category grants bound every row.",
+  ],
   'server/services/inventory.ts::inventory_list_value': [
     'takes_org',
     "Passes the active organization; the list's value total, read as the caller (STABLE, SECURITY INVOKER).",
@@ -970,6 +984,11 @@ const REGISTRY: Record<string, Entry> = {
   'server/services/platform/organization-tools.ts::admin_release_api_key': [
     'not_org_data',
     'Platform console (platform administrators, fresh step-up): releases the pause of one key of the organization the press names (p_org); the function refuses a key of any other organization.',
+  ],
+  // Re-pinned by web/platform-account-recovery
+  'server/services/platform/account-recovery.ts::passkey_remove_all': [
+    'not_org_data',
+    "Platform console: removes the passkeys of one account (reason support); an account's own records, not an organization's.",
   ],
   'server/services/platform/session-tools.ts::admin_revoke_session': [
     'not_org_data',
@@ -1271,6 +1290,19 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
   'app/api/v1/me/announcements/route.ts#POST::user_onboarding.upsert': [
     'own_row',
     "The caller's own onboarding row.",
+  ],
+  // Re-pinned by web/factor-confirm-permission: the app's short-lived permission rows are keyed by factor id and account id, not by organization.
+  'server/security/factor-confirm-permission.ts#allowFactorConfirm::factor_confirm_permissions.delete': [
+    'not_org_data',
+    "The app's own short-lived permission rows (service role only): this account's expired rows, then the one row for the factor being confirmed, by account id or factor id; no organization's row.",
+  ],
+  'server/security/factor-confirm-permission.ts#dropFactorConfirm::factor_confirm_permissions.delete': [
+    'not_org_data',
+    "The app's own short-lived permission row for the factor just answered, by factor id; no organization's row.",
+  ],
+  'server/security/factor-confirm-permission.ts#sweepFactorConfirmPermissions::factor_confirm_permissions.delete': [
+    'not_org_data',
+    "The retention job's removal of the app's permission rows a day past their expiry; no organization's row.",
   ],
   'server/security/passkeys.ts#renamePasskey::member_passkeys.update': [
     'own_row',
@@ -1580,15 +1612,6 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'own_row',
     "The caller's own notification.",
   ],
-  'server/services/order-requests.ts#OrderRequestsService.assignDelivery::schedule_events.update': [
-    'read_first:requireWarehouseAccess',
-    'The order is read in the organization first; its schedule entry is named by the order id.',
-  ],
-  'server/services/order-requests.ts#OrderRequestsService.bringOrderEventInStep::schedule_events.update':
-    [
-      'row_in_hand',
-      'The schedule entry this method just read for an order of the organization, by id and start time.',
-    ],
   'server/services/order-requests.ts#OrderRequestsService.cancel::delivery_locations.delete': [
     'read_first:readInActiveOrg',
     'S39 site 1: after the order is read in the organization.',
@@ -1610,6 +1633,10 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
   'server/services/order-requests.ts#syncOrderScheduleEvent::schedule_events.update': [
     'callers_pin',
     "Service-role close of an order's schedule entry, by the order's id and the organization its caller passes; every caller is pinned.",
+  ],
+  'server/services/platform/account-recovery.ts#clearRecoveryCodes::mfa_recovery_codes.delete': [
+    'not_org_data',
+    "Platform console: the recovery codes of one account; not an organization's row.",
   ],
   'server/services/platform/account-status.ts#disableUserAccount::user_profiles.update': [
     'not_org_data',
@@ -3615,8 +3642,8 @@ describe('every table write in apps/web/src stays in the active organization and
     // hour (noteCountSheetPrinted, N72, a rate limit bucket).
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
-    expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(67);
+    expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(4);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(71);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.
