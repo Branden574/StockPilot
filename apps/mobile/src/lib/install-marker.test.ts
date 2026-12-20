@@ -143,15 +143,16 @@ describe('installationMarkerState (the read side, for the next release)', () => 
   });
 });
 
+// Re-pinned by feat/phone-start-checks-its-installation-record
 describe('wiring', () => {
   const root = path.resolve(__dirname, '..', '..');
   const layout = readFileSync(path.join(root, 'app', '_layout.tsx'), 'utf8');
 
-  it('the root layout starts the write at module load, not awaited', () => {
-    expect(layout).toMatch(/^void recordInstallation\(\);$/m);
+  it('the root layout no longer starts the write (the start check writes it, after reading)', () => {
+    expect(layout).not.toMatch(/recordInstallation/);
   });
 
-  it('nothing but the root layout and its own test uses the module in this release', () => {
+  it('nothing but the client module and its own test uses the module', () => {
     const used: string[] = [];
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -165,6 +166,6 @@ describe('wiring', () => {
     };
     walk(path.join(root, 'src'));
     walk(path.join(root, 'app'));
-    expect(used.sort()).toEqual(['app/_layout.tsx', 'src/lib/install-marker.ts']);
+    expect(used.sort()).toEqual(['src/lib/install-marker.ts', 'src/lib/supabase.ts']);
   });
 });
