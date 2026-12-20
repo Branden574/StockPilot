@@ -54,7 +54,13 @@ import { isControlFlow } from '@/lib/control-flow';
 import { dedupeItemsBySku } from '@/lib/po-imports/dedupe-items';
 import { requestFailedMessage } from '@/lib/request-failure';
 
-import { BLOCKING_LINE_RESULTS, LINE_RESULT_LABELS, type LineResult } from '@stockpilot/core';
+import {
+  BLOCKING_LINE_RESULTS,
+  LINE_RESULT_LABELS,
+  chartersMemberMayPick,
+  type CharterChooser,
+  type LineResult,
+} from '@stockpilot/core';
 
 import type { PoImportLineRow, PoImportRow } from '@/server/services/po-imports';
 import type { LineResolution } from '@/server/services/po-imports-variants';
@@ -80,6 +86,14 @@ interface Props {
   suppliers: Array<{ id: string; name: string }>;
   warehouses: Array<{ id: string; name: string }>;
   charters: Array<{ id: string; name: string }>;
+  /**
+   * Who is choosing, for the item-charter list: the person's role and their own
+   * warehouse assignments. A member who works in only some charters is offered
+   * only those (the rule the save applies). Null or absent: offer every charter
+   * (a manager, admin or owner, or an assignment read that failed: the save
+   * still decides).
+   */
+  charterChooser?: CharterChooser | null;
   locations: Array<{ id: string; name: string; warehouseId: string }>;
   items: Item[];
   /** AI-extracted expected delivery date (YYYY-MM-DD) prefilled into the picker. */
@@ -189,6 +203,7 @@ export function PoImportDetail({
   suppliers,
   warehouses,
   charters,
+  charterChooser = null,
   locations,
   items,
   defaultExpectedAt,
@@ -241,12 +256,29 @@ export function PoImportDetail({
   // Locations belong to a warehouse — only offer those in the chosen warehouse,
   // and clear the selection if the warehouse changes out from under it.
   const warehouseLocations = locations.filter((l) => l.warehouseId === warehouseId);
+  // The charters the item-charter choice offers: the ones this member may save
+  // items under in the chosen warehouse. The bill-to choice below is billing
+  // only and writes no item, so it keeps the full list.
+  const itemCharters = React.useMemo(
+    () =>
+      charterChooser
+        ? chartersMemberMayPick(charters, charterChooser, warehouseId || null)
+        : charters,
+    [charters, charterChooser, warehouseId],
+  );
   React.useEffect(() => {
     if (locationId && !warehouseLocations.some((l) => l.id === locationId)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- keep location valid for the warehouse
       setLocationId('');
     }
   }, [warehouseId, locationId, warehouseLocations]);
+  // A charter the new warehouse choice no longer offers goes back to "Keep".
+  React.useEffect(() => {
+    if (charterId && charterId !== CHARTER_GENERIC && !itemCharters.some((c) => c.id === charterId)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- keep the item charter one the member may use
+      setCharterId('');
+    }
+  }, [charterId, itemCharters]);
   const [overrides, setOverrides] = React.useState<
     Record<string, { itemId?: string | null; skip?: boolean; mode?: 'use_existing' }>
   >({});
@@ -692,7 +724,7 @@ export function PoImportDetail({
                       Keep each item&apos;s current charter
                     </SelectItem>
                     <SelectItem value={CHARTER_GENERIC}>No charter (Generic)</SelectItem>
-                    {charters.map((c) => (
+                    {itemCharters.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
                         {c.name}
                       </SelectItem>
