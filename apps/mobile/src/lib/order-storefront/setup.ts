@@ -150,6 +150,11 @@ export function catalogIsStale(readAt: number | null, now: number, staleAfterSec
 /** Photos are read again after 4 hours (the server re-signs its map every 4
  *  hours) or after an image failed to load; never on a timer. */
 export const PHOTO_REFRESH_MS = 4 * 60 * 60 * 1000;
+/** A visit to Place an Order reads the photo map again when this phone has not
+ *  read it in the last minute (the catalog's own cache is 60 s, so a visit
+ *  re-reads the two together at most). A photo added, replaced or removed on
+ *  the server shows on the next visit instead of 4 hours later. */
+export const PHOTO_VISIT_REREAD_MS = 60 * 1000;
 /** A signed URL this close to its expiry is not used. */
 export const PHOTO_EXPIRY_MARGIN_MS = 24 * 60 * 60 * 1000;
 
@@ -163,6 +168,14 @@ export function photosNeedRefresh(
   const expires = Date.parse(photos.expiresAt);
   if (!Number.isFinite(signed) || !Number.isFinite(expires)) return true;
   return now - signed >= PHOTO_REFRESH_MS || now >= expires - PHOTO_EXPIRY_MARGIN_MS;
+}
+
+/** This phone's own read of the map (not the server's signing time): never
+ *  read since this warehouse opened (a copy on the device has an unknown age),
+ *  or read a minute ago or more. A clock that went back counts as just read. */
+export function photosDueOnVisit(readAt: number | null, now: number): boolean {
+  if (readAt === null || !Number.isFinite(readAt)) return true;
+  return now - readAt >= PHOTO_VISIT_REREAD_MS;
 }
 
 /** "9:41 AM" on this phone's clock (when the catalog shown was read). Built

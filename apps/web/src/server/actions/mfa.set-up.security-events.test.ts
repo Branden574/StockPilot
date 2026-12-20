@@ -60,6 +60,12 @@ vi.mock('@/lib/rate-limit', () => ({
 vi.mock('@/server/services/audit', () => ({ audit: vi.fn(async () => {}) }));
 vi.mock('@/server/services/integration-events', () => ({ dispatchEvent: vi.fn(async () => {}) }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
+// Re-pinned by web/factor-confirm-permission: the permission module is mocked here; its own tests are factor-confirm-permission.test.ts and mfa.set-up.permission.test.ts.
+vi.mock('@/server/security/factor-confirm-permission', () => ({
+  allowFactorConfirm: vi.fn(async () => 'written'),
+  dropFactorConfirm: vi.fn(async () => undefined),
+  reportRefusedAfterPermission: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/auth/verified-claims', () => ({
   readVerifiedSessionClaims: vi.fn(async () => ({
     userId: 'user-1',

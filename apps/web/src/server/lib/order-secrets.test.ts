@@ -27,6 +27,7 @@ import {
   MEMBER_SIGN_LIMIT_PER_HOUR,
   orderIdForReturnToken,
   readOrderSecrets,
+  ensureReturnToken,
   resolveReturnToken,
   resolveSignatureToken,
   resolveTrackToken,
@@ -643,5 +644,32 @@ describe('the order page panel props', () => {
     expect(hasCapturedSignature({ signature_method: null, signature_data_url: 'data:image/png;base64,AA' })).toBe(true);
     expect(hasCapturedSignature({ signature_method: 'physical', signature_data_url: null })).toBe(false);
     expect(hasCapturedSignature({ signature_method: null, signature_data_url: null })).toBe(false);
+  });
+});
+
+describe('ensureReturnToken: the one place that asks the database to create the order link', () => {
+  const NEW = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+  it('asks order_return_token_ensure for this order (a POST through rpc) and returns the code', async () => {
+    const stub = makeSupabaseStub({ 'rpc:order_return_token_ensure': { data: NEW, error: null } });
+    expect(await ensureReturnToken(stub.client, ORDER)).toBe(NEW);
+    expect(stub.rpcCalls).toEqual([{ name: 'order_return_token_ensure', args: { p_order_id: ORDER } }]);
+    expect(stub.fromCalls).toEqual([]);
+  });
+
+  it('an error, nothing, or a value that is not a code is null', async () => {
+    for (const answer of [
+      { data: null, error: { message: 'down' } },
+      { data: null, error: null },
+      { data: 'not-a-code', error: null },
+      { data: 7, error: null },
+    ]) {
+      expect(await ensureReturnToken(makeSupabaseStub({ 'rpc:order_return_token_ensure': answer }).client, ORDER)).toBeNull();
+    }
+  });
+
+  it('a call that throws is null', async () => {
+    const client = { from: () => ({}), rpc: () => { throw new Error('network'); } };
+    expect(await ensureReturnToken(client as never, ORDER)).toBeNull();
   });
 });

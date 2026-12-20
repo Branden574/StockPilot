@@ -30,16 +30,32 @@ import { ServiceError } from '@/server/services/context';
 import {
   CACHE_ENTRY_WARN_BYTES,
   cacheEntryBytes,
+  claimHourlyLogSlot,
   tripCacheEntrySize,
 } from '@/server/services/lib/cache-entry-size';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from '@/server/services/lib/lookup-ceiling';
+import {
+  isPieceOverBudget,
+  isSplitMarker,
+  SPLIT_ENTRY_BUDGET_BYTES,
+  SPLIT_PIECE_OVER_BUDGET,
+  splitCountFor,
+  uuidSlice,
+  type SplitCount,
+  type SplitMarker,
+  type UuidSlice,
+} from '@/server/services/lib/split-cache';
 import {
   ordersCatalogTag,
   ordersCatalogWarehouseTag,
   startEarlyHiddenRead,
   withoutRecentlyHidden,
 } from '@/server/services/lib/order-catalog-hidden';
+import { ordersPhotoMapTag } from '@/server/services/lib/orders-photo-map-tag';
 import { fetchAllRows, PAGE_SIZE } from '@/server/services/lib/paginate';
+import {
+  signatureHasTimeLeft,
+} from '@/server/services/lib/photo-signature-age';
 import { SIGN_PATHS_PER_CALL } from '@/server/services/lib/storage-sign-limiter';
 
 import type { Role } from '@stockpilot/core';
@@ -146,237 +162,357 @@ const SIGN_FAILURE_THROW_RATIO = 0.1;
  * with the item-image batch signer (L17).
  */
 /**
- * Serialized-size warning for the map. Next 16 does not cache an
- * unstable_cache entry over 2 MB (incremental-cache/index.js: in production it
- * console.warns and skips the write; `next dev` throws E1003 instead), so past
- * that every visit re-pages the
- * image rows and re-signs every photo. Next measures the entry with the value
- * JSON-encoded twice (every quote escaped, ~8 more bytes per item than
- * JSON.stringify(media)); 1.5 MB warns well before the cliff. Each entry is
- * ~600 bytes, almost all of it the signed URL: ~2,600 photographed items.
+ * The map is a whole entry while it fits the entry budget and is stored in
+ * pieces past it (F11-2): Next 16 stores no unstable_cache entry over 2 MiB
+ * (about 3,970 photographed items at ~528 bytes each), and past that every
+ * visit re-paged the image rows and re-signed every photo. The size warning
+ * that stood here is gone with the cliff; what remains is the piece over its
+ * budget (skewed ids), reported below.
+ *
+ * Every cached value (the whole map and each piece) carries the time it was
+ * signed. unstable_cache serves a stale entry once while it recomputes, so a
+ * value can be older than its 4 hour life; an address is never handed out with
+ * under one day of its signature left (signatureHasTimeLeft), and the map is
+ * then built for that visit without the cache, by the same builder and under
+ * the same fail-closed rule.
  */
-const THUMB_MAP_WARN_CHARS = CACHE_ENTRY_WARN_BYTES;
+interface ThumbMapValue {
+  signedAt: string;
+  media: Record<string, CatalogItemMedia>;
+}
 
-// v2 (FIX 5): value shape changed from Record<string, string> to
-// Record<string, CatalogItemMedia> — key bumped so stale v1 entries
-// can't be read as the new shape for up to 4h. (Later signing-strategy
-// changes kept the shape, so the key stays v2.)
-export const loadCatalogThumbMapCached = unstable_cache(
-  async (
-    organizationId: string,
-    warehouseId: string,
-  ): Promise<Record<string, CatalogItemMedia>> => {
-    const supabase = createAdminClient();
-    // Mirror the catalog loader's item scoping with an inner join on
-    // inventory_items so only this warehouse's images get signed.
-    //
-    // EVERY image row, paged past PostgREST's 1000-row max_rows. The single
-    // read here was silently cut at 1000 rows, so once a warehouse held more
-    // image rows than that, photos went missing for whatever sorted last (Warehouse A
-    // held 613 on 2026-09-25, the day the item catalog's own 500-row limit
-    // hid 65 items). id breaks ties so every page reads the same global order
-    // and "first row per item" below means the same row it always did.
-    //
-    // NOT-DELETED items only. With only org + warehouse on the join, every
-    // soft-deleted item that ever had a photo kept a map entry and a signed
-    // URL. ARCHIVED items keep theirs, on purpose: an archived item is back in
-    // the catalog within 60 s when it is unarchived or auto-restored by
-    // arriving stock (0266), and this map is cached for 4 h, so dropping them
-    // would show a restored item with no photo for hours. A soft-deleted item
-    // brought back (RecoveryService.restore, rare) waits for the next rebuild,
-    // up to 4 h, the same as a new item. is_rental and is_bundle are NOT
-    // filtered either: rental photos come from this map too.
-    // With `!inner`, a filter on the embed filters the image rows themselves
-    // (PostgREST "top-level filtering"), and each page's builder applies it.
-    //
-    // NOT ONE SNAPSHOT: each page is its own request, so an image row deleted
-    // between two page reads shifts the later rows up and one can be skipped
-    // (an insert can repeat one; the first row per item still wins). Low: it
-    // needs a photo change while the pages are being read, and the next
-    // recompute (within 4 h) heals it. One snapshot would need an RPC, a
-    // migration.
-    type ImageRow = {
-      item_id: string;
-      lqip: string | null;
-      thumb_path: string | null;
-      storage_path: string | null;
-    };
-    let data: ImageRow[];
-    try {
-      data = await fetchAllRows<ImageRow>(
-        (from, to) =>
-          supabase
-            .from('item_images')
-            .select(
-              'item_id, lqip, thumb_path, storage_path, is_primary, sort_order, item:inventory_items!inner(warehouse_id)',
-            )
-            .eq('organization_id', organizationId)
-            .eq('item.warehouse_id', warehouseId)
-            .is('item.deleted_at', null)
-            .order('is_primary', { ascending: false })
-            .order('sort_order', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, to) as unknown as PromiseLike<{
-            data: ImageRow[] | null;
-            error: { message: string } | null;
-          }>,
+async function buildCatalogThumbMap(
+  organizationId: string,
+  warehouseId: string,
+  slice: UuidSlice | null,
+): Promise<ThumbMapValue> {
+  const supabase = createAdminClient();
+  // Mirror the catalog loader's item scoping with an inner join on
+  // inventory_items so only this warehouse's images get signed.
+  //
+  // EVERY image row, paged past PostgREST's 1000-row max_rows. The single
+  // read here was silently cut at 1000 rows, so once a warehouse held more
+  // image rows than that, photos went missing for whatever sorted last (Warehouse A
+  // held 613 on 2026-09-25, the day the item catalog's own 500-row limit
+  // hid 65 items). id breaks ties so every page reads the same global order
+  // and "first row per item" below means the same row it always did.
+  //
+  // NOT-DELETED items only. With only org + warehouse on the join, every
+  // soft-deleted item that ever had a photo kept a map entry and a signed
+  // URL. ARCHIVED items keep theirs, on purpose: an archived item is back in
+  // the catalog within 60 s when it is unarchived or auto-restored by
+  // arriving stock (0266), and this map is cached for 4 h, so dropping them
+  // would show a restored item with no photo for hours. A soft-deleted item
+  // brought back (RecoveryService.restore, rare) waits for the next rebuild,
+  // up to 4 h, the same as a new item. is_rental and is_bundle are NOT
+  // filtered either: rental photos come from this map too.
+  // With `!inner`, a filter on the embed filters the image rows themselves
+  // (PostgREST "top-level filtering"), and each page's builder applies it.
+  //
+  // NOT ONE SNAPSHOT: each page is its own request, so an image row deleted
+  // between two page reads shifts the later rows up and one can be skipped
+  // (an insert can repeat one; the first row per item still wins). Low: it
+  // needs a photo change while the pages are being read, and the next
+  // recompute (within 4 h) heals it. One snapshot would need an RPC, a
+  // migration.
+  type ImageRow = {
+    item_id: string;
+    lqip: string | null;
+    thumb_path: string | null;
+    storage_path: string | null;
+  };
+  let data: ImageRow[];
+  try {
+    data = await fetchAllRows<ImageRow>((from, to) => {
+      let q = supabase
+        .from('item_images')
+        .select(
+          'item_id, lqip, thumb_path, storage_path, is_primary, sort_order, item:inventory_items!inner(warehouse_id)',
+        )
+        .eq('organization_id', organizationId)
+        .eq('item.warehouse_id', warehouseId)
+        .is('item.deleted_at', null);
+      // A piece reads only the images of the items whose id is in its slice
+      // (item_images.item_id: all the rows of one item are in one slice, so
+      // "first row per item" below picks the row the whole read picks).
+      if (slice?.gte) q = q.gte('item_id', slice.gte);
+      if (slice?.lt) q = q.lt('item_id', slice.lt);
+      return q
+        .order('is_primary', { ascending: false })
+        .order('sort_order', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to) as unknown as PromiseLike<{
+        data: ImageRow[] | null;
+        error: { message: string } | null;
+      }>;
+    });
+  } catch (err) {
+    // THROW, never an empty map: a failed read cached as {} would blank
+    // every photo for 4h. loadCatalogBundle catches, so this request goes
+    // photo-less and the next one retries. Any failed page fails the read.
+    const cause =
+      err instanceof ServiceError
+        ? (err.internalDetail ?? err.message)
+        : err instanceof Error
+          ? err.message
+          : String(err);
+    throw new Error(`thumb map image rows read failed: ${cause}`);
+  }
+
+  // First row per item wins (is_primary DESC + sort_order ASC).
+  const rowByItem = new Map<
+    string,
+    { lqip: string | null; thumbPath: string | null; storagePath: string | null }
+  >();
+  for (const row of data) {
+    if (!rowByItem.has(row.item_id)) {
+      rowByItem.set(row.item_id, {
+        lqip: row.lqip ?? null,
+        thumbPath: row.thumb_path ?? null,
+        storagePath: row.storage_path ?? null,
+      });
+    }
+  }
+
+  // BATCH signing: createSignedUrls calls of up to SIGN_PATHS_PER_CALL
+  // paths cover every pre-generated thumb; only legacy rows without a
+  // thumb_path (uploads predating migration 0122) need individual
+  // transform signs, because createSignedUrls doesn't support transforms.
+  //
+  // PAYLOAD DIET (as loadCatalogBundle): an entry keeps its lqip only
+  // while it has no URL. Every reader drops the blur once a URL exists, so
+  // storing it next to one only made the cached map bigger.
+  const media: Record<string, CatalogItemMedia> = {};
+  const thumbBatch: Array<{ itemId: string; path: string }> = [];
+  const transformBatch: Array<{ itemId: string; path: string }> = [];
+  for (const [itemId, row] of rowByItem) {
+    // Sign the MASTER (storage_path), not the 200px thumb: the storefront
+    // card renders through next/image (SfPhoto), whose optimizer downscales
+    // the master to the exact retina cell + AVIF/WebP + 24h edge cache.
+    // Feeding a 200px thumb to a plain <img> made it upscale (blurry on
+    // retina). The batched createSignedUrls calls cover all masters — same
+    // signing cost as before. thumb_path is the fallback if a row somehow
+    // lacks a master; the legacy transform branch is now unused.
+    const path = row.storagePath ?? row.thumbPath;
+    if (path) thumbBatch.push({ itemId, path });
+    else if (row.lqip) media[itemId] = { url: null, lqip: row.lqip };
+  }
+
+  // The time the addresses are signed: taken before the first call, so it
+  // is never later than any of them (the age guard reads it).
+  const signedAt = new Date().toISOString();
+  let failedSigns = 0;
+  const attemptedSigns = thumbBatch.length + transformBatch.length;
+
+  // One call at a time: the chunks exist to keep each request body small,
+  // not to add parallel load on storage.
+  for (let i = 0; i < thumbBatch.length; i += SIGN_PATHS_PER_CALL) {
+    const chunk = thumbBatch.slice(i, i + SIGN_PATHS_PER_CALL);
+    const { data: signed, error } = await supabase.storage
+      .from('item-images')
+      .createSignedUrls(
+        chunk.map((t) => t.path),
+        THUMB_SIGNED_URL_TTL_SEC,
       );
-    } catch (err) {
-      // THROW, never an empty map: a failed read cached as {} would blank
-      // every photo for 4h. loadCatalogBundle catches, so this request goes
-      // photo-less and the next one retries. Any failed page fails the read.
-      const cause =
-        err instanceof ServiceError
-          ? (err.internalDetail ?? err.message)
-          : err instanceof Error
-            ? err.message
-            : String(err);
-      throw new Error(`thumb map image rows read failed: ${cause}`);
+    // THROW on whole-batch failure so unstable_cache does NOT persist
+    // a photo-less map for 4h (same throw-don't-cache posture as the
+    // signers in item-images.ts). loadCatalogBundle catches → the
+    // page degrades to glyph/lqip cards and the next visit retries.
+    // Any failed chunk fails the whole map.
+    if (error) {
+      throw new Error(
+        `thumb batch sign failed (paths ${i + 1}-${i + chunk.length} of ${thumbBatch.length}): ${error.message}`,
+      );
     }
-
-    // First row per item wins (is_primary DESC + sort_order ASC).
-    const rowByItem = new Map<
-      string,
-      { lqip: string | null; thumbPath: string | null; storagePath: string | null }
-    >();
-    for (const row of data) {
-      if (!rowByItem.has(row.item_id)) {
-        rowByItem.set(row.item_id, {
-          lqip: row.lqip ?? null,
-          thumbPath: row.thumb_path ?? null,
-          storagePath: row.storage_path ?? null,
-        });
+    const urlByPath = new Map<string, string>();
+    for (const s of signed ?? []) {
+      if (s.path && s.signedUrl && !s.error) urlByPath.set(s.path, s.signedUrl);
+    }
+    for (const t of chunk) {
+      const row = rowByItem.get(t.itemId)!;
+      const url = urlByPath.get(t.path) ?? null;
+      if (url) {
+        media[t.itemId] = { url, lqip: null };
+      } else {
+        failedSigns += 1;
+        if (row.lqip) media[t.itemId] = { url: null, lqip: row.lqip };
       }
     }
+  }
 
-    // BATCH signing: createSignedUrls calls of up to SIGN_PATHS_PER_CALL
-    // paths cover every pre-generated thumb; only legacy rows without a
-    // thumb_path (uploads predating migration 0122) need individual
-    // transform signs, because createSignedUrls doesn't support transforms.
-    //
-    // PAYLOAD DIET (as loadCatalogBundle): an entry keeps its lqip only
-    // while it has no URL. Every reader drops the blur once a URL exists, so
-    // storing it next to one only made the cached map bigger.
-    const media: Record<string, CatalogItemMedia> = {};
-    const thumbBatch: Array<{ itemId: string; path: string }> = [];
-    const transformBatch: Array<{ itemId: string; path: string }> = [];
-    for (const [itemId, row] of rowByItem) {
-      // Sign the MASTER (storage_path), not the 200px thumb: the storefront
-      // card renders through next/image (SfPhoto), whose optimizer downscales
-      // the master to the exact retina cell + AVIF/WebP + 24h edge cache.
-      // Feeding a 200px thumb to a plain <img> made it upscale (blurry on
-      // retina). The batched createSignedUrls calls cover all masters — same
-      // signing cost as before. thumb_path is the fallback if a row somehow
-      // lacks a master; the legacy transform branch is now unused.
-      const path = row.storagePath ?? row.thumbPath;
-      if (path) thumbBatch.push({ itemId, path });
-      else if (row.lqip) media[itemId] = { url: null, lqip: row.lqip };
-    }
-
-    let failedSigns = 0;
-    const attemptedSigns = thumbBatch.length + transformBatch.length;
-
-    // One call at a time: the chunks exist to keep each request body small,
-    // not to add parallel load on storage.
-    for (let i = 0; i < thumbBatch.length; i += SIGN_PATHS_PER_CALL) {
-      const chunk = thumbBatch.slice(i, i + SIGN_PATHS_PER_CALL);
-      const { data: signed, error } = await supabase.storage
-        .from('item-images')
-        .createSignedUrls(
-          chunk.map((t) => t.path),
-          THUMB_SIGNED_URL_TTL_SEC,
-        );
-      // THROW on whole-batch failure so unstable_cache does NOT persist
-      // a photo-less map for 4h (same throw-don't-cache posture as the
-      // signers in item-images.ts). loadCatalogBundle catches → the
-      // page degrades to glyph/lqip cards and the next visit retries.
-      // Any failed chunk fails the whole map.
-      if (error) {
-        throw new Error(
-          `thumb batch sign failed (paths ${i + 1}-${i + chunk.length} of ${thumbBatch.length}): ${error.message}`,
-        );
-      }
-      const urlByPath = new Map<string, string>();
-      for (const s of signed ?? []) {
-        if (s.path && s.signedUrl && !s.error) urlByPath.set(s.path, s.signedUrl);
-      }
-      for (const t of chunk) {
-        const row = rowByItem.get(t.itemId)!;
-        const url = urlByPath.get(t.path) ?? null;
-        if (url) {
-          media[t.itemId] = { url, lqip: null };
-        } else {
-          failedSigns += 1;
-          if (row.lqip) media[t.itemId] = { url: null, lqip: row.lqip };
-        }
-      }
-    }
-
-    // Legacy no-thumb rows: individually signed 200px transforms, in
-    // bounded chunks (see TRANSFORM_SIGN_CONCURRENCY).
-    for (let i = 0; i < transformBatch.length; i += TRANSFORM_SIGN_CONCURRENCY) {
-      const chunk = transformBatch.slice(i, i + TRANSFORM_SIGN_CONCURRENCY);
-      await Promise.all(
-        chunk.map(async ({ itemId, path }) => {
-          const row = rowByItem.get(itemId)!;
-          try {
-            const { data: t, error } = await supabase.storage
-              .from('item-images')
-              .createSignedUrl(path, THUMB_SIGNED_URL_TTL_SEC, {
-                transform: {
-                  width: THUMB_TRANSFORM_WIDTH,
-                  height: THUMB_TRANSFORM_WIDTH,
-                  resize: 'cover',
-                },
-              });
-            const url = error ? null : (t?.signedUrl ?? null);
-            if (url) {
-              media[itemId] = { url, lqip: null };
-            } else {
-              failedSigns += 1;
-              if (row.lqip) media[itemId] = { url: null, lqip: row.lqip };
-            }
-          } catch {
+  // Legacy no-thumb rows: individually signed 200px transforms, in
+  // bounded chunks (see TRANSFORM_SIGN_CONCURRENCY).
+  for (let i = 0; i < transformBatch.length; i += TRANSFORM_SIGN_CONCURRENCY) {
+    const chunk = transformBatch.slice(i, i + TRANSFORM_SIGN_CONCURRENCY);
+    await Promise.all(
+      chunk.map(async ({ itemId, path }) => {
+        const row = rowByItem.get(itemId)!;
+        try {
+          const { data: t, error } = await supabase.storage
+            .from('item-images')
+            .createSignedUrl(path, THUMB_SIGNED_URL_TTL_SEC, {
+              transform: {
+                width: THUMB_TRANSFORM_WIDTH,
+                height: THUMB_TRANSFORM_WIDTH,
+                resize: 'cover',
+              },
+            });
+          const url = error ? null : (t?.signedUrl ?? null);
+          if (url) {
+            media[itemId] = { url, lqip: null };
+          } else {
             failedSigns += 1;
             if (row.lqip) media[itemId] = { url: null, lqip: row.lqip };
           }
-        }),
-      );
-    }
+        } catch {
+          failedSigns += 1;
+          if (row.lqip) media[itemId] = { url: null, lqip: row.lqip };
+        }
+      }),
+    );
+  }
 
-    // FAIL-CLOSED: a mostly-failed sign pass must not become the 4h
-    // truth. Throwing skips the cache write; the next request retries.
-    // Counted over every chunk: the ratio is the map's, not one call's.
-    if (attemptedSigns > 0 && failedSigns / attemptedSigns > SIGN_FAILURE_THROW_RATIO) {
-      throw new Error(
-        `thumb map sign failure ratio too high (${failedSigns}/${attemptedSigns}) — not caching`,
-      );
-    }
+  // FAIL-CLOSED: a mostly-failed sign pass must not become the 4h
+  // truth. Throwing skips the cache write; the next request retries.
+  // Counted over every chunk: the ratio is the map's, not one call's.
+  if (attemptedSigns > 0 && failedSigns / attemptedSigns > SIGN_FAILURE_THROW_RATIO) {
+    throw new Error(
+      `thumb map sign failure ratio too high (${failedSigns}/${attemptedSigns}) — not caching`,
+    );
+  }
 
-    // NEVER SILENT: past 2 MB Next drops the cache write with only its own
-    // warning, and every visit then rebuilds the map. Say so first, with the
-    // numbers. The map is still returned whole.
-    const mapChars = JSON.stringify(media).length;
-    if (mapChars > THUMB_MAP_WARN_CHARS) {
-      console.warn(
-        `[orders-new] thumb map for warehouse ${warehouseId}: ${Object.keys(media).length} entries, ${mapChars} chars serialized, past the 1.5 MB warning line; Next does not cache an entry over 2 MB, so past that every visit rebuilds and re-signs it`,
-      );
-      void tripCacheEntrySize({
-        entry: 'orders_new_thumbmap',
-        bytes: mapChars,
-        organizationId,
-        warehouseId,
-        count: Object.keys(media).length,
-      });
-    }
+  return { signedAt, media };
+}
 
-    return media;
-  },
-  // v3: URLs now point at the master (storage_path) for next/image, not the
-  // 200px thumb — bump so the 4h-cached thumb URLs don't linger post-deploy.
-  ['orders-new-thumbmap-v3'],
-  { revalidate: 4 * 60 * 60, tags: ['orders-new-thumbmap'] },
+/**
+ * The stated keys of the two photo maps. unstable_cache keys an entry on the
+ * callback's COMPILED text plus the key parts, and that text can change with
+ * any edit to a module in the same chunk and can differ between two chunks of
+ * one build, so two routes could keep two copies of one entry and an unrelated
+ * edit could throw every entry away. The callbacks below state their own text
+ * instead (their toString answers the constant), so the key is the constant in
+ * every chunk and every build, and it moves ONLY when the constant is bumped:
+ * bump it only to mean "drop every stored entry". The source pin in
+ * orders-new-catalog.stated-keys.test.ts asks the question in the same commit
+ * as any edit to the builders. Earlier keys were the compiled text plus
+ * 'orders-new-thumbmap-v4' (whole map) and 'orders-new-thumbmap-piece-v1'.
+ */
+export const ORDERS_NEW_THUMB_MAP_KEY = 'orders-new-thumbmap-v5';
+
+/** The pieces' own stated key (same rule). */
+export const ORDERS_NEW_THUMB_MAP_PIECE_KEY = 'orders-new-thumbmap-piece-v2';
+
+/**
+ * The whole map, or a marker when its measured size is past the entry budget
+ * (the pieces then hold it).
+ */
+async function buildCatalogThumbMapOrMarker(
+  organizationId: string,
+  warehouseId: string,
+): Promise<ThumbMapValue | SplitMarker> {
+  const built = await buildCatalogThumbMap(organizationId, warehouseId, null);
+  const bytes = cacheEntryBytes(built);
+  if (bytes > SPLIT_ENTRY_BUDGET_BYTES) return { cacheSplit: splitCountFor(bytes) };
+  return built;
+}
+
+/** One piece of a split map: the photographed items whose id is in one slice. */
+async function buildCatalogThumbMapPiece(
+  organizationId: string,
+  warehouseId: string,
+  count: SplitCount,
+  index: number,
+): Promise<ThumbMapValue> {
+  const piece = await buildCatalogThumbMap(organizationId, warehouseId, uuidSlice(count, index));
+  if (cacheEntryBytes(piece) > SPLIT_ENTRY_BUDGET_BYTES) throw new Error(SPLIT_PIECE_OVER_BUDGET);
+  return piece;
+}
+
+const buildCatalogThumbMapKeyed = Object.defineProperty(
+  (organizationId: string, warehouseId: string) =>
+    buildCatalogThumbMapOrMarker(organizationId, warehouseId),
+  'toString',
+  { value: () => ORDERS_NEW_THUMB_MAP_KEY },
 );
+
+const buildCatalogThumbMapPieceKeyed = Object.defineProperty(
+  (organizationId: string, warehouseId: string, count: SplitCount, index: number) =>
+    buildCatalogThumbMapPiece(organizationId, warehouseId, count, index),
+  'toString',
+  { value: () => ORDERS_NEW_THUMB_MAP_PIECE_KEY },
+);
+
+// The organization's own tag too (F11 photo writes): a photo write expires that
+// organization's maps and no other's. The global tag stays on the entry.
+const loadCatalogThumbMapEntryCached = (
+  forOrganizationId: string,
+  forWarehouseId: string,
+): Promise<ThumbMapValue | SplitMarker> =>
+  unstable_cache(buildCatalogThumbMapKeyed, [ORDERS_NEW_THUMB_MAP_KEY], {
+    revalidate: 4 * 60 * 60,
+    tags: ['orders-new-thumbmap', ordersPhotoMapTag(forOrganizationId)],
+  })(forOrganizationId, forWarehouseId);
+
+const loadCatalogThumbMapPieceCached = (
+  forOrganizationId: string,
+  forWarehouseId: string,
+  forCount: SplitCount,
+  forIndex: number,
+): Promise<ThumbMapValue> =>
+  unstable_cache(buildCatalogThumbMapPieceKeyed, [ORDERS_NEW_THUMB_MAP_PIECE_KEY], {
+    revalidate: 4 * 60 * 60,
+    tags: ['orders-new-thumbmap', ordersPhotoMapTag(forOrganizationId)],
+  })(forOrganizationId, forWarehouseId, forCount, forIndex);
+
+/**
+ * The map the pages read: item id to its photo address (or blur). Whole or in
+ * pieces, the same object; all of it or a throw (a failed piece, a piece past
+ * the 10 % rule, or one that cannot be rebuilt fails the read, so the page
+ * shows no photos for this request and the next one retries). Service-role
+ * reads exactly as scoped as before; callers decorate only their own items.
+ */
+export async function loadCatalogThumbMapCached(
+  organizationId: string,
+  warehouseId: string,
+): Promise<Record<string, CatalogItemMedia>> {
+  const entry = await loadCatalogThumbMapEntryCached(organizationId, warehouseId);
+  if (!isSplitMarker(entry)) {
+    if (signatureHasTimeLeft(entry.signedAt, THUMB_SIGNED_URL_TTL_SEC)) return entry.media;
+    return (await buildCatalogThumbMap(organizationId, warehouseId, null)).media;
+  }
+  try {
+    const pieces = await Promise.all(
+      Array.from({ length: entry.cacheSplit }, (_, index) =>
+        loadCatalogThumbMapPieceCached(organizationId, warehouseId, entry.cacheSplit, index),
+      ),
+    );
+    // One piece with under a day left: the whole answer is built again, so no
+    // expired address is ever mixed in with fresh ones.
+    if (!pieces.every((p) => signatureHasTimeLeft(p.signedAt, THUMB_SIGNED_URL_TTL_SEC))) {
+      return (await buildCatalogThumbMap(organizationId, warehouseId, null)).media;
+    }
+    return Object.assign({}, ...pieces.map((p) => p.media)) as Record<string, CatalogItemMedia>;
+  } catch (err) {
+    if (!isPieceOverBudget(err)) throw err;
+    // A slice holds far more than its share (skewed ids): build the map whole
+    // for this visit, uncached (the state before pieces), and say so once an hour.
+    const built = await buildCatalogThumbMap(organizationId, warehouseId, null);
+    if (claimHourlyLogSlot(`log:orders_new_thumbmap_piece:${warehouseId}`)) {
+      console.warn(
+        `[orders-new] thumb map for warehouse ${warehouseId}: a piece is over the entry budget, building the map whole for this visit; Next does not cache an entry over 2 MB`,
+      );
+    }
+    void tripCacheEntrySize({
+      entry: 'orders_new_thumbmap_piece',
+      tag: 'cache_entry_split.orders_new_thumbmap_piece',
+      bytes: cacheEntryBytes(built),
+      organizationId,
+      warehouseId,
+      count: Object.keys(built.media).length,
+    });
+    return built.media;
+  }
+}
 
 /**
  * Charters per warehouse change rarely — cache for 5 minutes. Same
@@ -393,93 +529,21 @@ export const loadCatalogThumbMapCached = unstable_cache(
  * thumbmap loader above documents.
  */
 const loadChartersForWarehouseCached = unstable_cache(
-  async (warehouseId: string): Promise<StorefrontCharter[]> => {
-    const supabase = createAdminClient();
-    // Every link, page by page, ordered by charter (the table has no id
-    // column; its key is warehouse + charter). One read with no order and no
-    // range answered an arbitrary 1000 past 1000 links on this warehouse, and
-    // archived charters' links count too (the status filter runs below), so
-    // the rest of the sites were missing here and in the phone's order sites,
-    // which this loader also serves (B47). The charter order only keeps the
-    // pages stable; the sites are returned by name (below). The read stops at
-    // LOOKUP_ROW_CEILING links (the first by charter), reported once per fill:
-    // the cached value is then those links' active sites, by name.
-    type LinkRow = { charter: unknown };
-    let pairs: LinkRow[];
-    try {
-      pairs = await fetchAllRows<LinkRow>(
-        (from, to) =>
-          supabase
-            .from('warehouse_charters')
-            .select('charter:charters!inner (id, name, code, status, address)')
-            .eq('warehouse_id', warehouseId)
-            .order('charter_id', { ascending: true })
-            .range(from, to) as unknown as PromiseLike<{
-            data: LinkRow[] | null;
-            error: { message: string } | null;
-          }>,
-        { cap: LOOKUP_ROW_CEILING },
-      );
-    } catch (err) {
-      // THROW, never []: a failed read cached as "this warehouse services no
-      // sites" would hide every delivery site for 5 minutes. The page shows its
-      // error state instead, and the next request retries. Any failed page
-      // fails the read. fetchAllRows throws a ServiceError whose public message
-      // is generic; the PostgREST cause is internalDetail.
-      const cause =
-        err instanceof ServiceError
-          ? (err.internalDetail ?? err.message)
-          : err instanceof Error
-            ? err.message
-            : String(err);
-      throw new Error(`[orders-new] warehouse charters read failed: ${cause}`);
-    }
-    if (pairs.length >= LOOKUP_ROW_CEILING) {
+  async (warehouseId: string): Promise<StorefrontCharter[] | SplitMarker> => {
+    const { sites, lastLinkId, hitCeiling } = await readWarehouseSites(warehouseId, null);
+    if (hitCeiling) {
       reportLookupCeiling('orders_new.delivery_sites', { warehouseId });
     }
-    const sites = pairs.flatMap((p) => {
-      const c = Array.isArray((p as { charter?: unknown }).charter)
-        ? ((p as { charter: unknown[] }).charter[0] as Record<string, unknown>)
-        : ((p as { charter: unknown }).charter as Record<string, unknown> | null);
-      if (!c || (c.status as string) !== 'active') return [];
-      const raw = c.address;
-      // jsonb: could be null, an object, or (defensively) a scalar. Anything
-      // that is not a plain object is treated as "no address".
-      const address =
-        raw !== null && typeof raw === 'object' && !Array.isArray(raw)
-          ? (raw as StorefrontCharter['address'])
-          : null;
-      return [
-        {
-          id: c.id as string,
-          name: c.name as string,
-          code: (c.code as string | null) ?? null,
-          address,
-        },
-      ];
-    });
-    // By name, then id: the returns chooser's rule (readDeliverySites). Nothing
-    // after this sorts: the site picker on Orders > New and the phone's site
-    // sheet list the sites as given, and a charter id is a random uuid.
-    sites.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-    // F11-3 tripwire (a miss only: this body runs on a recompute). The key is
-    // the warehouse alone, so the organization is read only if a report is due.
+    // No size warning for this entry (#1051 had one): past the budget it is
+    // stored in pieces, so there is no 2 MB cliff to warn about. The piece
+    // over-budget report (loadChartersForWarehouse) is the signal that remains.
     const siteBytes = cacheEntryBytes(sites);
-    if (siteBytes > CACHE_ENTRY_WARN_BYTES) {
-      void tripCacheEntrySize({
-        entry: 'orders_new_delivery_sites',
-        bytes: siteBytes,
-        organizationId: async () => {
-          const { data } = await supabase
-            .from('warehouses')
-            .select('organization_id')
-            .eq('id', warehouseId)
-            .maybeSingle();
-          return (data?.organization_id as string | undefined) ?? null;
-        },
-        warehouseId,
-        count: sites.length,
-      });
+    // Past the entry budget Next would not store this value (2 MB), and every
+    // visit would read every link again. Answer a marker instead and keep the
+    // sites in pieces (loadChartersForWarehouse). `upTo` carries the ceiling's
+    // cut: the pieces read the same first links by charter id, no more.
+    if (siteBytes > SPLIT_ENTRY_BUDGET_BYTES) {
+      return { cacheSplit: splitCountFor(siteBytes), upTo: hitCeiling ? lastLinkId : null };
     }
     return sites;
   },
@@ -487,10 +551,152 @@ const loadChartersForWarehouseCached = unstable_cache(
   { revalidate: 300, tags: ['orders-new-v2-charters'] },
 );
 
+/** One piece of a split sites entry: the links whose charter id is in one slice. */
+const loadChartersPieceCached = unstable_cache(
+  async (
+    warehouseId: string,
+    count: SplitCount,
+    index: number,
+    upTo: string | null,
+  ): Promise<StorefrontCharter[]> => {
+    const { sites } = await readWarehouseSites(warehouseId, { slice: uuidSlice(count, index), upTo });
+    if (cacheEntryBytes(sites) > SPLIT_ENTRY_BUDGET_BYTES) throw new Error(SPLIT_PIECE_OVER_BUDGET);
+    return sites;
+  },
+  ['orders-new-v2-charters-piece-v1'],
+  { revalidate: 300, tags: ['orders-new-v2-charters'] },
+);
+
+/** By name, then id: the returns chooser's rule (readDeliverySites). */
+const bySiteNameThenId = (a: StorefrontCharter, b: StorefrontCharter) =>
+  a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+
+/**
+ * The active sites of a warehouse's links, by name then id. `piece` null reads
+ * every link (up to LOOKUP_ROW_CEILING); a piece reads only the links whose
+ * charter id is in its slice, and none past `upTo` (the last link the whole
+ * read reached, so a piece never reads a link the whole read would not).
+ */
+/** Exported for the equality test (orders-new-catalog.delivery-sites-split.test.ts); callers use loadChartersForWarehouse. */
+export async function readWarehouseSites(
+  warehouseId: string,
+  piece: { slice: UuidSlice; upTo: string | null } | null,
+): Promise<{ sites: StorefrontCharter[]; lastLinkId: string | null; hitCeiling: boolean }> {
+  const supabase = createAdminClient();
+  // Every link, page by page, ordered by charter (the table has no id
+  // column; its key is warehouse + charter). One read with no order and no
+  // range answered an arbitrary 1000 past 1000 links on this warehouse, and
+  // archived charters' links count too (the status filter runs below), so
+  // the rest of the sites were missing here and in the phone's order sites,
+  // which this loader also serves (B47). The charter order only keeps the
+  // pages stable; the sites are returned by name (below). The read stops at
+  // LOOKUP_ROW_CEILING links (the first by charter), reported once per fill:
+  // the cached value is then those links' active sites, by name.
+  type LinkRow = { charter: unknown };
+  let pairs: LinkRow[];
+  try {
+    pairs = await fetchAllRows<LinkRow>(
+      (from, to) => {
+        let q = supabase
+          .from('warehouse_charters')
+          .select('charter:charters!inner (id, name, code, status, address)')
+          .eq('warehouse_id', warehouseId);
+        if (piece?.slice.gte) q = q.gte('charter_id', piece.slice.gte);
+        if (piece?.slice.lt) q = q.lt('charter_id', piece.slice.lt);
+        if (piece?.upTo) q = q.lte('charter_id', piece.upTo);
+        return q
+          .order('charter_id', { ascending: true })
+          .range(from, to) as unknown as PromiseLike<{
+          data: LinkRow[] | null;
+          error: { message: string } | null;
+        }>;
+      },
+      { cap: LOOKUP_ROW_CEILING },
+    );
+  } catch (err) {
+    // THROW, never []: a failed read cached as "this warehouse services no
+    // sites" would hide every delivery site for 5 minutes. The page shows its
+    // error state instead, and the next request retries. Any failed page
+    // fails the read. fetchAllRows throws a ServiceError whose public message
+    // is generic; the PostgREST cause is internalDetail.
+    const cause =
+      err instanceof ServiceError
+        ? (err.internalDetail ?? err.message)
+        : err instanceof Error
+          ? err.message
+          : String(err);
+    throw new Error(`[orders-new] warehouse charters read failed: ${cause}`);
+  }
+  const charterOf = (p: LinkRow) =>
+    Array.isArray((p as { charter?: unknown }).charter)
+      ? ((p as { charter: unknown[] }).charter[0] as Record<string, unknown>)
+      : ((p as { charter: unknown }).charter as Record<string, unknown> | null);
+  const hitCeiling = pairs.length >= LOOKUP_ROW_CEILING;
+  const lastLinkId =
+    pairs.length > 0 ? ((charterOf(pairs[pairs.length - 1]!)?.id as string | undefined) ?? null) : null;
+  const sites = pairs.flatMap((p) => {
+    const c = charterOf(p);
+    if (!c || (c.status as string) !== 'active') return [];
+    const raw = c.address;
+    // jsonb: could be null, an object, or (defensively) a scalar. Anything
+    // that is not a plain object is treated as "no address".
+    const address =
+      raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+        ? (raw as StorefrontCharter['address'])
+        : null;
+    return [
+      {
+        id: c.id as string,
+        name: c.name as string,
+        code: (c.code as string | null) ?? null,
+        address,
+      },
+    ];
+  });
+  // By name, then id: the returns chooser's rule (readDeliverySites). Nothing
+  // after this sorts: the site picker on Orders > New and the phone's site
+  // sheet list the sites as given, and a charter id is a random uuid.
+  sites.sort(bySiteNameThenId);
+  return { sites, lastLinkId, hitCeiling };
+}
+
 export async function loadChartersForWarehouse(
   warehouseId: string,
 ): Promise<StorefrontCharter[]> {
-  return loadChartersForWarehouseCached(warehouseId);
+  const entry = await loadChartersForWarehouseCached(warehouseId);
+  if (!isSplitMarker(entry)) return entry;
+  // Stored in pieces (see the entry above): every piece, in parallel, joined
+  // by the same order the whole read sorts by. A piece that fails fails the
+  // read (the page shows its error state); one that is missing is read alone.
+  const count = entry.cacheSplit;
+  const upTo = entry.upTo ?? null;
+  try {
+    const pieces = await Promise.all(
+      Array.from({ length: count }, (_, index) =>
+        loadChartersPieceCached(warehouseId, count, index, upTo),
+      ),
+    );
+    return pieces.flat().sort(bySiteNameThenId);
+  } catch (err) {
+    if (!isPieceOverBudget(err)) throw err;
+    // A slice holds far more than its share: read every link for this visit,
+    // uncached (the state before pieces), and say so once an hour.
+    const { sites } = await readWarehouseSites(warehouseId, null);
+    if (claimHourlyLogSlot(`log:orders_new_delivery_sites_piece:${warehouseId}`)) {
+      console.warn(
+        `[orders-new] delivery sites for warehouse ${warehouseId}: a piece is over the entry budget, reading the sites whole for this visit; Next does not cache an entry over 2 MB`,
+      );
+    }
+    void tripCacheEntrySize({
+      entry: 'orders_new_delivery_sites_piece',
+      tag: 'cache_entry_split.orders_new_delivery_sites_piece',
+      bytes: cacheEntryBytes(sites),
+      organizationId: null,
+      warehouseId,
+      count: sites.length,
+    });
+    return sites;
+  }
 }
 
 /* ---- who may see which rows: the catalog scope ---------------------- */

@@ -70,7 +70,7 @@ describe('planLivePage', () => {
       ...base,
       inventorySvc: svc({ listPlanRows: vi.fn().mockRejectedValue(new Error('boom')) }),
     });
-    expect(out).toEqual({ plannedPage: null, totals: null, displayGroups: org });
+    expect(out).toEqual({ plannedPage: null, totals: null, displayGroups: org, overCap: false });
     expect(warn).toHaveBeenCalledWith(
       '[test page] page plan unavailable, using fixed pages:',
       expect.any(Error),
@@ -85,6 +85,7 @@ describe('planLivePage', () => {
     });
     expect(out.plannedPage).toBeNull();
     expect(out.totals).toBeNull();
+    expect(out.overCap).toBe(true);
   });
 
   it("an organization with more memberships than one request reads the planned view's own, and the plan keeps their group whole", async () => {

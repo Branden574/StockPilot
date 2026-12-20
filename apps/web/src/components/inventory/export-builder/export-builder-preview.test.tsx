@@ -192,10 +192,11 @@ describe('ExportBuilderPreview — readiness', () => {
     expect(panel.textContent).not.toContain('cover');
   });
 
+  // Re-pinned by F11-8: the limit sentence moved under the format cards; the preview keeps the counts line (exportCountsNote).
   it('notes when the row cap truncated the set', () => {
     renderPreview({ preview: { ...PREVIEW, truncated: true, total: 41230 } });
     expect(
-      screen.getByText('Only the first 10,000 records are included in this export.'),
+      screen.getByText('The counts above are for the first 111 of 41,230 books.'),
     ).toBeTruthy();
   });
 
@@ -226,7 +227,7 @@ describe('ExportBuilderPreview — readiness', () => {
   it('omits the truncation note when the export was not truncated', () => {
     renderPreview();
     expect(
-      screen.queryByText('Only the first 10,000 records are included in this export.'),
+      screen.queryByText(/The counts above are for the first/),
     ).toBeNull();
   });
 });

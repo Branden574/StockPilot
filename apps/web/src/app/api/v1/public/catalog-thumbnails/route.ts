@@ -5,7 +5,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
 import { ItemImagesService } from '@/server/services/item-images';
-import { isLinkOpen } from '@/server/services/public-catalog';
+import { isLinkOpen, pickShownEligible, readEligibleItems } from '@/server/services/public-catalog';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -173,19 +173,18 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ urls: {} }, { headers: { 'Cache-Control': cdnCacheControl } });
   }
 
-  // Eligible item_ids for this link + warehouse, through the same predicate
-  // as the page and the submit (it leaves out an item hidden from ordering).
-  const { data: eligibleRows, error: eligibleError } = await admin.rpc(
-    'public_link_eligible_items',
-    {
-      p_link_id: link.id,
-      p_warehouse_id: warehouseId,
-    },
-  );
-  if (eligibleError) return unavailable();
-  const itemIds = ((eligibleRows ?? []) as Array<{ item_id: string }>)
-    .map((r) => r.item_id)
-    .slice(0, 500);
+  // The items the PAGE shows: the link's whole eligible set through the same
+  // predicate as the page and the submit (it leaves out an item hidden from
+  // ordering), cut by the page's own rule (first 500 by display name). Signed
+  // for exactly those, so every photo is for a shown item. A read that fails
+  // answers unavailable, never part of the map.
+  let itemIds: string[];
+  try {
+    const eligible = await readEligibleItems(admin, link.id, warehouseId);
+    itemIds = (await pickShownEligible(admin, organizationId, eligible)).map((r) => r.item_id);
+  } catch {
+    return unavailable();
+  }
   if (itemIds.length === 0) {
     return NextResponse.json({ urls: {} }, { headers: { 'Cache-Control': cdnCacheControl } });
   }

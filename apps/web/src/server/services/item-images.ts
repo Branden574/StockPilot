@@ -42,6 +42,10 @@ import {
   SIGNED_URL_TTL_SEC,
   signedPrimaryImages,
 } from './lib/item-image-signing';
+import {
+  PHOTO_ADDRESS_READS_IN_FLIGHT,
+  withPhotoAddressReadSlot,
+} from './lib/photo-address-read-gate';
 import { withStorageSignSlot } from './lib/storage-sign-limiter';
 
 /** An item photo that could not be read at its finalize (never uploaded, or gone). */
@@ -244,8 +248,9 @@ const SIGNED_URL_CACHE_SEC = 25 * 24 * 60 * 60;
  *   2. On a batch resolve, ONE `createSignedUrls` call covering every
  *      not-in-memo path is started (not awaited) and primed into
  *      `pendingBatchSigns`. The per-path cached fns are then read in
- *      parallel: HITS return their existing stable URL without ever
- *      touching the batch; MISSES consume the batch result inside the
+ *      parallel, at most PHOTO_ADDRESS_READS_IN_FLIGHT at a time in this
+ *      process (lib/photo-address-read-gate.ts): HITS return their
+ *      existing stable URL without ever touching the batch; MISSES consume the batch result inside the
  *      wrapped fn — so a fully-cold page pays ONE storage round trip
  *      instead of hundreds, and the batch-minted URL becomes the stable
  *      cached value. A path the batch failed to sign falls back to the
@@ -265,11 +270,28 @@ const SIGNED_URL_CACHE_SEC = 25 * 24 * 60 * 60;
  */
 const pendingBatchSigns = new Map<string, Promise<Map<string, string>>>();
 
+/**
+ * Stated key of the master signer. unstable_cache keys an entry on the callback's
+ * COMPILED text plus the key parts, and the bundler renames module-level names
+ * per chunk, so any edit to this file, or to a module it imports that lands in
+ * the same chunk, could silently move every stored entry (every address signed
+ * again and changed). The callback below states its own text instead: its
+ * toString answers this constant, so the key is this constant in every chunk
+ * and every build. It moves ONLY when the constant is bumped: change it only
+ * to mean "drop every stored entry"; the source pin in the test file asks the
+ * question in the same commit as any edit to the callback.
+ */
+export const ITEM_IMAGE_MASTER_SIGNED_KEY = 'item-image-master-signed-v5';
+
+/** Stated key of the transformed-variant signer; same rule as the master's. */
+export const ITEM_IMAGE_TRANSFORM_SIGNED_KEY = 'item-image-transform-signed-v4';
+
 // THROWS on failure (no try/catch here) so `unstable_cache` does NOT persist a
 // null for the 25-day TTL — a transient signing/quota error self-heals on the
 // next call instead of poisoning the entry until a version bump. The public
 // wrapper below catches → null so callers are unchanged.
 const signItemImageMaster = unstable_cache(
+  Object.defineProperty(
   async (storagePath: string): Promise<string> => {
     // Batch-primed path (rank 3): a surrounding signedUrls() call already
     // started ONE createSignedUrls covering this path — consume it instead
@@ -292,11 +314,12 @@ const signItemImageMaster = unstable_cache(
     }
     return data.signedUrl;
   },
-  // v4 (2026-07-06): batch-primed signer (rank 3). The source change would
-  // have rotated the implicit key anyway; the explicit bump keeps the
-  // versioning honest. One-time cold refill per path — now paid as ONE
-  // batched call per page instead of a per-path storm.
-  ['item-image-signed-url-v4'],
+  'toString',
+  { value: () => ITEM_IMAGE_MASTER_SIGNED_KEY },
+  ),
+  // v5: the stated key (see ITEM_IMAGE_MASTER_SIGNED_KEY). Earlier keys were
+  // the callback's compiled text plus 'item-image-signed-url-v4'.
+  [ITEM_IMAGE_MASTER_SIGNED_KEY],
   { revalidate: SIGNED_URL_CACHE_SEC, tags: ['item-image-signed-url'] },
 );
 /** Called when a sign attempt failed (not for a path rejected by shape). */
@@ -310,7 +333,10 @@ async function getCachedItemImageSignedUrl(
   // `unstable_cache` entry at all.
   if (!isSignableItemImagePath(storagePath)) return null;
   try {
-    return await signItemImageMaster(storagePath);
+    // The read waits for a place (lib/photo-address-read-gate.ts): at most
+    // PHOTO_ADDRESS_READS_IN_FLIGHT of them run at once in this process, for
+    // every caller. Which entry is read, and what it answers, is unchanged.
+    return await withPhotoAddressReadSlot(() => signItemImageMaster(storagePath));
   } catch (err) {
     console.warn(
       `[item-image] master sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
@@ -336,6 +362,7 @@ async function getCachedItemImageSignedUrl(
 // THROWS on failure (see signItemImageMaster note) so transient transform/quota
 // errors aren't negatively cached for 25 days. Public wrapper catches → null.
 const signItemImageTransformed = unstable_cache(
+  Object.defineProperty(
   async (storagePath: string, width: number): Promise<string> => {
     const admin = createAdminClient();
     const { data, error } = await withStorageSignSlot(() =>
@@ -348,8 +375,12 @@ const signItemImageTransformed = unstable_cache(
     }
     return data.signedUrl;
   },
-  // v3 (2026-06-02): companion bump to the plain signer; throws-instead-of-null.
-  ['item-image-signed-url-transform-v3'],
+  'toString',
+  { value: () => ITEM_IMAGE_TRANSFORM_SIGNED_KEY },
+  ),
+  // v4: the stated key (see ITEM_IMAGE_TRANSFORM_SIGNED_KEY). Earlier keys were
+  // the callback's compiled text plus 'item-image-signed-url-transform-v3'.
+  [ITEM_IMAGE_TRANSFORM_SIGNED_KEY],
   { revalidate: SIGNED_URL_CACHE_SEC, tags: ['item-image-signed-url'] },
 );
 async function getCachedItemImageTransformedSignedUrl(
@@ -361,7 +392,8 @@ async function getCachedItemImageTransformedSignedUrl(
   // service-role client, just with transform params folded into the signature.
   if (!isSignableItemImagePath(storagePath)) return null;
   try {
-    return await signItemImageTransformed(storagePath, width);
+    // Reads of this kind run at most 64 at a time in one server process, shared with photo addresses (lib/photo-address-read-gate.ts).
+    return await withPhotoAddressReadSlot(() => signItemImageTransformed(storagePath, width));
   } catch (err) {
     console.warn(
       `[item-image] transform sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
@@ -471,12 +503,24 @@ export class ItemImagesService {
       firstError ??= err;
     };
     try {
-      const entries = await Promise.all(
-        unmemoized.map(async (path) => {
-          const url = await getCachedItemImageSignedUrl(path, onFailure);
-          return [path, url] as const;
-        }),
-      );
+      // At most PHOTO_ADDRESS_READS_IN_FLIGHT workers per call, each taking
+      // the next path, so a call asking for thousands of paths puts only that
+      // many reads in the process-wide queue at a time (a small call that
+      // arrives meanwhile is not queued behind all of them). Each answer goes
+      // to its own place in `entries`, so the order is the order asked.
+      const entries = new Array<readonly [string, string | null]>(unmemoized.length);
+      let next = 0;
+      const worker = async () => {
+        for (let i = next++; i < unmemoized.length; i = next++) {
+          const path = unmemoized[i]!;
+          entries[i] = [path, await getCachedItemImageSignedUrl(path, onFailure)] as const;
+        }
+      };
+      const workers: Promise<void>[] = [];
+      for (let w = 0; w < Math.min(PHOTO_ADDRESS_READS_IN_FLIGHT, unmemoized.length); w++) {
+        workers.push(worker());
+      }
+      await Promise.all(workers);
       for (const [path, url] of entries) {
         // Memoize SUCCESSES only (recurring bug pattern #6: never cache a
         // null) — a transient sign failure retries on the next request

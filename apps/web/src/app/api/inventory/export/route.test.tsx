@@ -11,7 +11,7 @@ import { effectivePermissions } from '@stockpilot/core';
 import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
 import { reportError } from '@/lib/error-reporter';
 import { EXPORT_FORBIDDEN_COPY, EXPORT_READ_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
-import { buildInventoryExportSourceRows } from '@/lib/inventory-export';
+import { buildInventoryExportSourceRows, openInventoryExportCsvRead } from '@/lib/inventory-export';
 import {
   attachExportImages,
   EXPORT_IMAGE_TARGET_WIDTH_PX,
@@ -66,8 +66,9 @@ vi.mock('@/lib/warehouse-filter', () => ({
 // else in the module graph.
 vi.mock('@/lib/inventory-export', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/inventory-export')>();
-  return { ...actual, buildInventoryExportSourceRows: vi.fn() };
+  return { ...actual, buildInventoryExportSourceRows: vi.fn(), openInventoryExportCsvRead: vi.fn() };
 });
+vi.mock('@/server/services/audit', () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock('@/lib/exports/export-images', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/exports/export-images')>();
   return {
@@ -179,7 +180,15 @@ function stubSourceRows(overrides: Record<string, unknown> = {}) {
     slug: 'books',
     ...overrides,
   } as never);
+  const rows = (overrides.rows as unknown[] | undefined) ?? [SOURCE_ROW];
+  vi.mocked(openInventoryExportCsvRead).mockResolvedValue({
+    slug: (overrides.slug as string | undefined) ?? 'books',
+    total: (overrides.total as number | undefined) ?? rows.length,
+    firstPage: { rows, next: null },
+    readPage: async () => ({ rows: [], next: null }),
+  } as never);
 }
+// Re-pinned by F11-8: a CSV now reads through openInventoryExportCsvRead, so the stub and the refusal cases set both reads.
 
 beforeEach(() => {
   capturedElement = null;
@@ -740,9 +749,9 @@ describe('POST /api/inventory/export — a ServiceError answers by its code', ()
     ['unauthenticated', 401],
   ] as const)('%s answers %i with its own words and is not reported', async (code, status) => {
     vi.mocked(reportError).mockClear();
-    vi.mocked(buildInventoryExportSourceRows).mockRejectedValueOnce(
-      new ServiceError(code, 'Made-up refusal sentence.'),
-    );
+    const refusal = new ServiceError(code, 'Made-up refusal sentence.');
+    vi.mocked(buildInventoryExportSourceRows).mockRejectedValueOnce(refusal);
+    vi.mocked(openInventoryExportCsvRead).mockRejectedValueOnce(refusal);
     const res = await POST(buildRequest({ format: 'csv', scope: 'all' }));
     expect(res.status).toBe(status);
     expect(await res.json()).toEqual({ error: code, message: 'Made-up refusal sentence.' });
@@ -750,9 +759,9 @@ describe('POST /api/inventory/export — a ServiceError answers by its code', ()
   });
 
   it('a refusal carries the reason the service wrote', async () => {
-    vi.mocked(buildInventoryExportSourceRows).mockRejectedValueOnce(
-      new ServiceError('forbidden', 'Step up first.', { reason: 'aal2_required' }),
-    );
+    const refusal = new ServiceError('forbidden', 'Step up first.', { reason: 'aal2_required' });
+    vi.mocked(buildInventoryExportSourceRows).mockRejectedValueOnce(refusal);
+    vi.mocked(openInventoryExportCsvRead).mockRejectedValueOnce(refusal);
     const res = await POST(buildRequest({ format: 'csv', scope: 'all' }));
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({

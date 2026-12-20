@@ -377,3 +377,44 @@ describe('extractPoFromMedia: a page that is not a purchase order', () => {
     expect(out.lines).toEqual([]);
   });
 });
+
+/**
+ * A scan keeps at most MAX_SCAN_LINES lines. What it cut is counted and kept
+ * with the import (parsed_json.droppedLineCount) so the review page can say
+ * so; a count the document's own text put there is never believed.
+ */
+describe('extractPoFromMedia: lines past the limit', () => {
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      baseLine({ lineNumber: i + 1, description: `Item ${i + 1}`, vendorSku: `SKU-${i + 1}` }),
+    );
+
+  it('counts the lines it left out', async () => {
+    respond(po(many(700)));
+    const out = await extractPoFromMedia(MEDIA);
+    expect(out.lines).toHaveLength(500);
+    expect(out.droppedLineCount).toBe(200);
+  });
+
+  it('records nothing when every line fits, at the limit and below', async () => {
+    for (const n of [499, 500]) {
+      respond(po(many(n)));
+      const out = await extractPoFromMedia(MEDIA);
+      expect(out.lines).toHaveLength(n);
+      expect('droppedLineCount' in out).toBe(false);
+    }
+  });
+
+  it('counts one line over', async () => {
+    respond(po(many(501)));
+    expect((await extractPoFromMedia(MEDIA)).droppedLineCount).toBe(1);
+  });
+
+  it('ignores a count the model wrote itself', async () => {
+    respond({ ...po(many(3)), droppedLineCount: 999 });
+    const out = await extractPoFromMedia(MEDIA);
+    expect('droppedLineCount' in out).toBe(false);
+    respond({ ...po(many(600)), droppedLineCount: 5 });
+    expect((await extractPoFromMedia(MEDIA)).droppedLineCount).toBe(100);
+  });
+});

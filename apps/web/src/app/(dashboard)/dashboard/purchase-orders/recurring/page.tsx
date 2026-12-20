@@ -302,6 +302,7 @@ export default async function RecurringPosPage({
           sku: i.sku,
           unit_cost: i.unit_cost,
         }))}
+        itemsTotal={inventory.total ?? inventory.items.length}
         // A supplier still active that the list lacks only because the
         // Suppliers module is off is offered after all, so a template keeps it.
         suppliers={[

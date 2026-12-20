@@ -36,6 +36,7 @@ export const DB_ROLE = {
   staff: 'staff',
   viewer: 'viewer',
   staff_one_warehouse: 'staff',
+  viewer_one_warehouse: 'viewer',
 };
 
 /**
