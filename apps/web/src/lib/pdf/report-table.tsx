@@ -113,8 +113,15 @@ import { REPORT_BODY_FONT_SIZE_PT } from './column-fit';
 export { REPORT_BODY_FONT_SIZE_PT };
 
 const reportStyles = StyleSheet.create({
-  sectionWrap: {
+  // The gap above a section, on the section's first element (see SectionView).
+  sectionLead: {
     marginTop: 12,
+  },
+  // The table's top rule, on the header row.
+  tableTopRule: {
+    borderTopWidth: 1,
+    borderTopColor: PDF_COLORS.lineStrong,
+    borderTopStyle: 'solid',
   },
   sectionTitle: {
     fontSize: 11,
@@ -126,11 +133,6 @@ const reportStyles = StyleSheet.create({
     fontSize: 8.5,
     color: PDF_COLORS.ink3,
     marginBottom: 6,
-  },
-  table: {
-    borderTopWidth: 1,
-    borderTopColor: PDF_COLORS.lineStrong,
-    borderTopStyle: 'solid',
   },
   headerRow: {
     flexDirection: 'row',
@@ -215,6 +217,38 @@ function renderCellValue(value: string | number | null | undefined): string {
   return String(value);
 }
 
+/**
+ * How many rows go in one chunk View, and why no View wraps the section.
+ *
+ * Under the page layout's pagination, react-pdf's paginator turns a column
+ * into one unbreakable block when a child starts more than 0.001 pt above
+ * where the one before it ends, and yoga's 32-bit positions drift by that much
+ * once a parent is taller than 2^16 pt (65,536): the same trap as the cycle
+ * count sheet's CC_ROWS_PER_CHUNK (N84). Measured here with the layout and the
+ * section still wrapped in one View (the old structure, a table of 4,000 rows
+ * with photos, 122,000 pt tall): the whole table landed on 3 pages, off the
+ * paper, with only a console warning. The section's title, header and rows are
+ * therefore direct children of the page (whose own tops are never checked),
+ * and the rows are cut into chunks of 20 so that no View of rows is anywhere
+ * near that height whatever the rows' heights (20 rows of 31 pt are about 620
+ * pt; a chunk would need rows over 800 pt each to reach 16,384 pt, where a
+ * float step is still under 0.001 pt). Rows keep their order and their page
+ * breaks (a row is never split; a page may end between two rows of one chunk).
+ */
+export const REPORT_ROWS_PER_CHUNK = 20;
+
+/** `rows` cut into runs of REPORT_ROWS_PER_CHUNK, each with its offset in `rows`. */
+export function reportRowChunks<T>(
+  rows: readonly T[],
+  size: number = REPORT_ROWS_PER_CHUNK,
+): { start: number; rows: readonly T[] }[] {
+  const chunks: { start: number; rows: readonly T[] }[] = [];
+  for (let start = 0; start < rows.length; start += size) {
+    chunks.push({ start, rows: rows.slice(start, start + size) });
+  }
+  return chunks;
+}
+
 // ── Section ─────────────────────────────────────────────────────────
 
 function SectionView({
@@ -234,66 +268,85 @@ function SectionView({
     contentWidthPt - (showImages ? IMAGE_COL_WIDTH + REPORT_IMAGE_COL_GAP_PT : 0);
   const widths = fitColumnWidths(section.columns, available);
 
+  // The section's first element carries the gap above the section (it used to
+  // be the margin of a wrapper View; no View may wrap the rows, see
+  // REPORT_ROWS_PER_CHUNK). The table's top rule rides on the header row.
+  const lead = reportStyles.sectionLead;
+
   return (
-    <View style={reportStyles.sectionWrap}>
-      {section.title ? <Text style={reportStyles.sectionTitle}>{section.title}</Text> : null}
-      {section.caption ? <Text style={reportStyles.sectionCaption}>{section.caption}</Text> : null}
+    <>
+      {section.title ? (
+        <Text style={[reportStyles.sectionTitle, lead]}>{section.title}</Text>
+      ) : null}
+      {section.caption ? (
+        <Text style={[reportStyles.sectionCaption, section.title ? {} : lead]}>
+          {section.caption}
+        </Text>
+      ) : null}
 
-      <View style={reportStyles.table}>
-        {/* Header row */}
-        <View style={reportStyles.headerRow}>
-          {showImages ? <View style={reportStyles.imageCell} /> : null}
-          {section.columns.map((col, i) => (
-            <Text
-              key={col.key}
-              style={[
-                reportStyles.headerCell,
-                { width: widths[i] ?? 0, flexGrow: 0, flexShrink: 0 },
-                alignStyle(col.align),
-              ]}
-            >
-              {col.label}
-            </Text>
-          ))}
-        </View>
-
-        {/* Body rows */}
-        {section.rows.length === 0 ? (
-          <View style={reportStyles.row}>
-            <Text style={[reportStyles.cell, { flex: 1, color: PDF_COLORS.ink4 }]}>
-              No data for this period.
-            </Text>
-          </View>
-        ) : (
-          section.rows.map((row, idx) => (
-            <View key={idx} style={reportStyles.row} wrap={false}>
-              {showImages ? (
-                <View style={reportStyles.imageCell}>
-                  {row.imageUrl ? (
-                    // eslint-disable-next-line jsx-a11y/alt-text
-                    <Image src={row.imageUrl} style={reportStyles.thumb} />
-                  ) : (
-                    <View style={reportStyles.thumbPlaceholder} />
-                  )}
-                </View>
-              ) : null}
-              {section.columns.map((col, i) => (
-                <Text
-                  key={col.key}
-                  style={[
-                    reportStyles.cell,
-                    { width: widths[i] ?? 0, flexGrow: 0, flexShrink: 0 },
-                    alignStyle(col.align),
-                  ]}
-                >
-                  {renderCellValue(row.cells[col.key])}
-                </Text>
-              ))}
-            </View>
-          ))
-        )}
+      {/* Header row */}
+      <View
+        style={[
+          reportStyles.headerRow,
+          reportStyles.tableTopRule,
+          section.title || section.caption ? {} : lead,
+        ]}
+      >
+        {showImages ? <View style={reportStyles.imageCell} /> : null}
+        {section.columns.map((col, i) => (
+          <Text
+            key={col.key}
+            style={[
+              reportStyles.headerCell,
+              { width: widths[i] ?? 0, flexGrow: 0, flexShrink: 0 },
+              alignStyle(col.align),
+            ]}
+          >
+            {col.label}
+          </Text>
+        ))}
       </View>
-    </View>
+
+      {/* Body rows */}
+      {section.rows.length === 0 ? (
+        <View style={reportStyles.row}>
+          <Text style={[reportStyles.cell, { flex: 1, color: PDF_COLORS.ink4 }]}>
+            No data for this period.
+          </Text>
+        </View>
+      ) : (
+        reportRowChunks(section.rows).map((chunk) => (
+          <View key={chunk.start}>
+            {chunk.rows.map((row, i) => (
+              <View key={chunk.start + i} style={reportStyles.row} wrap={false}>
+                {showImages ? (
+                  <View style={reportStyles.imageCell}>
+                    {row.imageUrl ? (
+                      // eslint-disable-next-line jsx-a11y/alt-text
+                      <Image src={row.imageUrl} style={reportStyles.thumb} />
+                    ) : (
+                      <View style={reportStyles.thumbPlaceholder} />
+                    )}
+                  </View>
+                ) : null}
+                {section.columns.map((col, c) => (
+                  <Text
+                    key={col.key}
+                    style={[
+                      reportStyles.cell,
+                      { width: widths[c] ?? 0, flexGrow: 0, flexShrink: 0 },
+                      alignStyle(col.align),
+                    ]}
+                  >
+                    {renderCellValue(row.cells[col.key])}
+                  </Text>
+                ))}
+              </View>
+            ))}
+          </View>
+        ))
+      )}
+    </>
   );
 }
 
@@ -311,7 +364,17 @@ export function ReportTablePdf({
 }: ReportTablePdfProps) {
   return (
     <Document>
-      <Page size="LETTER" style={pdfStyles.page} orientation="landscape">
+      <Page
+        size="LETTER"
+        style={pdfStyles.page}
+        orientation="landscape"
+        // A page layout puts the report on react-pdf's newer pagination, which
+        // measures each row once. The default pagination lays every remaining
+        // row out again for each new page, so its time grew with the square of
+        // the rows (4,000 rows: about 100 s; with this, about 6 s). The layout
+        // draws only the children: the report has no page footer.
+        layout={({ children }) => <>{children}</>}
+      >
         <BrandedHeader
           orgName={orgName}
           orgLogoUrl={orgLogoUrl}

@@ -2463,6 +2463,17 @@ PGTAP_TESTS=(
   supabase/tests/0636_an_order_with_a_rental_item_is_not_approved_or_held.test.sql
   supabase/tests/0637_factor_confirm_permissions_table.test.sql
   supabase/tests/0638_factor_confirm_follows_permission.test.sql
+  # Policies evaluate the caller once (0639): the 76 policies on 41 tables that
+  # named auth.uid() or current_setting() directly now name them in a
+  # sub-select, so the database works the caller out once for the statement
+  # and not once for every row; every policy keeps its command, its roles and
+  # its meaning. The lock footprint is
+  # scripts/db-concurrency/0639_migration_lock_footprint.sh.
+  supabase/tests/0639_policies_evaluate_the_caller_once.test.sql
+  # Foreign key indexes (0640): a performance change. 31 keys on the large
+  # tables get an index that starts with their columns; nothing is dropped, and
+  # no row, rule, grant or constraint changes.
+  supabase/tests/0640_foreign_key_indexes.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

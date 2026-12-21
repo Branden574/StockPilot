@@ -41,6 +41,29 @@
 -- Namespace e5760000. Run via `supabase test db` after `supabase db reset`.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('organization_members', 'organization_members_delete', 'cf184702c2bb3899bd2f1654aee9b710') then alter policy organization_members_delete on public.organization_members using (((user_id = auth.uid()) OR (( SELECT public.has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT public.has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))); end if;
+  if pg_temp.at0639('schedule_events', 'schedule_events_delete', 'cf17479c563e26052bdd17e0b33d0e4c') then alter policy schedule_events_delete on public.schedule_events using ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission) AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))); end if;
+  if pg_temp.at0639('schedule_events', 'schedule_events_insert', 'a48b1b9ebaf4158b9d7bd43c0da4f3a1') then alter policy schedule_events_insert on public.schedule_events with check ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND (created_by = auth.uid()) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND ( SELECT public.warehouse_in_org(schedule_events.bundle_warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT public.order_request_in_org(schedule_events.order_request_id, schedule_events.organization_id) AS order_request_in_org) AND ( SELECT public.warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT public.bundle_in_org(schedule_events.bundle_id, schedule_events.organization_id) AS bundle_in_org) AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission) AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled))); end if;
+  if pg_temp.at0639('schedule_events', 'schedule_events_select', '6aaa4f342bc40860e365813e84682a39') then alter policy schedule_events_select on public.schedule_events using ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'read'::text)))); end if;
+  if pg_temp.at0639('schedule_events', 'schedule_events_update', 'e1267d962b001068caad2a07238c47f7') then alter policy schedule_events_update on public.schedule_events using ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission) AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))) with check ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND ( SELECT public.warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT public.warehouse_in_org(schedule_events.bundle_warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT public.order_request_in_org(schedule_events.order_request_id, schedule_events.organization_id) AS order_request_in_org) AND ( SELECT public.bundle_in_org(schedule_events.bundle_id, schedule_events.organization_id) AS bundle_in_org) AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission) AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_orgmates', '730f6d189e4eef7fde84f84e7af684a7') then alter policy user_profiles_select_orgmates on public.user_profiles using ((EXISTS ( SELECT 1 FROM (public.organization_members me JOIN public.organization_members them ON ((them.organization_id = me.organization_id))) WHERE ((me.user_id = auth.uid()) AND (me.accepted_at IS NOT NULL) AND (them.user_id = user_profiles.id))))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_self', 'fced6467551fd197302c0fbf7098b298') then alter policy user_profiles_select_self on public.user_profiles using ((id = auth.uid())); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_update_self', '7e8f0ccaf39b6f8f4b693541ab982da6') then alter policy user_profiles_update_self on public.user_profiles using ((id = auth.uid())) with check ((id = auth.uid())); end if;
+  if pg_temp.at0639('user_warehouse_assignments', 'uwa_select_own', '77c2a4ef442e93891b23291189f8450e') then alter policy uwa_select_own on public.user_warehouse_assignments using (((user_id = auth.uid()) OR ( SELECT public.has_org_role(user_warehouse_assignments.organization_id, 'admin'::text) AS has_org_role))); end if;
+  if pg_temp.at0639('warehouses', 'warehouses_select', '20d05de01b363d6099bab963f4c0ba02') then alter policy warehouses_select on public.warehouses using ((( SELECT public.is_org_member(warehouses.organization_id) AS is_org_member) AND (( SELECT public.has_org_role(warehouses.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), id, 'read'::text)))); end if;
+end $$;
 -- The storage service refuses a direct delete unless this is set; the policy decides who may.
 select set_config('storage.allow_delete_query', 'true', true);
 select plan(69);
@@ -313,6 +336,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.back0639();
     perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
@@ -707,7 +731,7 @@ select is(
 select is(
   md5(pg_temp.pols('public.order_request_attachments')) || '/' || md5(pg_temp.pols('public.schedule_events')) || '/'
   || md5(pg_temp.pols('storage.objects')),
-  '797f319c79f826d1fccfd479e9182b5f/d138933ff7ec4a5d2b1350f8dba8a940/6c1dc4ab87adf838f56665cc72b2d2cb',
+  '797f319c79f826d1fccfd479e9182b5f/15605317fc915fd2ccc0162c0ecdb026/6c1dc4ab87adf838f56665cc72b2d2cb',
   'T2: each table''s rules and the bucket''s order-attachments rules, deparsed, are the pinned text (the migration restates each whole; the bucket''s come last in the file and cannot be checked by it)');
 select is(
   pg_temp.pols('storage.objects'),
@@ -939,7 +963,7 @@ select is(
   '1',
   'X13: a mutant event update rule without the module term lets a manager change an event while Schedule is off (R1)');
 select is(
-  pg_temp.mutated('public.schedule_events', 'schedule_events_update', '((warehouse_id IS NULL) OR user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text))', 'true', 'authenticated', :u_vwb,
+  pg_temp.mutated('public.schedule_events', 'schedule_events_update', '((warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text))', 'true', 'authenticated', :u_vwb,
     format($q$update public.schedule_events set title = 'x' where id = %L$q$, (select ev_w from fx where org = :orgA))),
   '1',
   'X14: a mutant event update rule without the warehouse write term lets a viewer granted schedule:manage change an event of a warehouse (G3)');
@@ -954,7 +978,7 @@ select is(
   '1',
   'X16: a mutant event delete rule without the module term lets a manager remove an event while Schedule is off (R1)');
 select is(
-  pg_temp.mutated('public.schedule_events', 'schedule_events_delete', '((warehouse_id IS NULL) OR user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text))', 'true', 'authenticated', :u_vwb,
+  pg_temp.mutated('public.schedule_events', 'schedule_events_delete', '((warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text))', 'true', 'authenticated', :u_vwb,
     format($q$delete from public.schedule_events where id = %L$q$, (select ev_w from fx where org = :orgA))),
   '1',
   'X17: a mutant event delete rule without the warehouse write term lets a viewer granted schedule:manage remove an event of a warehouse (G3)');
@@ -964,7 +988,7 @@ select is(
   'NOCHANGE',
   'X18: control for the mutation harness: a replacement text that the rule does not hold changes nothing and is reported, so a mutant that matched nothing cannot pass for a kill');
 select is(
-  pg_temp.mutated('public.schedule_events', 'schedule_events_update', ' AND ((warehouse_id IS NULL) OR user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text))', '', 'authenticated', :u_vwb,
+  pg_temp.mutated('public.schedule_events', 'schedule_events_update', ' AND ((warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text))', '', 'authenticated', :u_vwb,
     format($q$update public.schedule_events set warehouse_id = %L where id = %L$q$, (select wh2 from fx where org = :orgA), (select ev_w from fx where org = :orgA))),
   '1',
   'X19: a mutant event update rule without the warehouse write term lets a viewer granted schedule:manage and assigned to both warehouses move an event (R10)');

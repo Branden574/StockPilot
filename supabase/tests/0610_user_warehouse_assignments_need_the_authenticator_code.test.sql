@@ -37,6 +37,20 @@
 -- a0610000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('user_warehouse_assignments', 'uwa_select_own', '77c2a4ef442e93891b23291189f8450e') then alter policy uwa_select_own on public.user_warehouse_assignments using (((user_id = auth.uid()) OR ( SELECT public.has_org_role(user_warehouse_assignments.organization_id, 'admin'::text) AS has_org_role))); end if;
+end $$;
 select plan(36);
 
 \set en '\'a0610000-0000-4000-8000-0000000000a1\''
@@ -84,9 +98,9 @@ begin
     perform set_config('search_path', 'public, extensions', true);
     select coalesce(string_agg(w.tbl, ', ' order by w.tbl), '') into v
       from (values
-    ('user_warehouse_assignments', 'b5738afc3446a489dd1389c8e2519ed5')) as w(tbl, want_pre)
+    ('user_warehouse_assignments', '42b35724cbe560dea94e97ffdd4d26d2')) as w(tbl, want_pre)
       join (values
-    ('user_warehouse_assignments', '6bd8a35677212d2d9a13f9f06f9577f4')) as q(tbl, want_post) on q.tbl = w.tbl
+    ('user_warehouse_assignments', 'c7ff4f68be70ad7cc81ddd6781c1c4c8')) as q(tbl, want_post) on q.tbl = w.tbl
      where case when p_which = 'pre' then w.want_pre else q.want_post end is distinct from (
             select md5(string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                               || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by case x when 0 then 'public' else x::regrole::text end)
@@ -182,6 +196,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;
     raise exception using errcode = 'XXG16', message = 'undo';

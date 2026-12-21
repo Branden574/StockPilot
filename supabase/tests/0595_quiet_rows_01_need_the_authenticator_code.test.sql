@@ -38,6 +38,23 @@
 
 -- Re-pinned by 0621: the grants pin and the probes of inventory_stock and putaway_moves read the state in which the API roles hold no privilege on them.
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('approvals', 'approvals_select', '3c2fb59265fb99c8c93832225039b18a') then alter policy approvals_select on public.approvals using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = approvals.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('inventory_stock', 'inventory_stock_select', 'f762c9b61b30661cb4dad6d25babb1c3') then alter policy inventory_stock_select on public.inventory_stock using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = inventory_stock.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('putaway_moves', 'putaway_moves_select', '003fef6411308cb35e981d1a21d93cb6') then alter policy putaway_moves_select on public.putaway_moves using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = putaway_moves.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('tolerance_profiles', 'tolerance_profiles_select', 'd2107d7589f14ba8a8e6ace5768662c8') then alter policy tolerance_profiles_select on public.tolerance_profiles using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = tolerance_profiles.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+end $$;
 select plan(61);
 
 \set en '\'a0595000-0000-4000-8000-0000000000a1\''
@@ -86,30 +103,30 @@ begin
     select coalesce(string_agg(w.tbl, ', ' order by w.tbl), '') into v
       from (values
     ('activity_logs', 'd129efd0c964c747ccd85139d509c312'),
-    ('approvals', '8048ebeb4bf8becacf6ba095ebfd0e85'),
+    ('approvals', '839aa15893784379b5cd3c7d802ee0b3'),
     ('import_job_errors', '8d8fd54da142ad2a7996b4cf817ab0df'),
     ('import_jobs', '9ab7b9e4817d0867aa502e0b4bb0e566'),
-    ('inventory_stock', '663d56dd1aff356c02746748a72b59b5'),
+    ('inventory_stock', '61aba3d5880bad8a897a1707579291a4'),
     ('item_display_groups', '68de207ef9f53b4fa71da71b951d3cd8'),
     ('org_daily_movement_stats', '073af6f38aacc2fd21874ceb6aee6867'),
     ('org_daily_stats', '66627b2923494fb265e8e33839d70143'),
     ('outbox_events', '43f827aa2a97b91b273aab4d34cbdc6f'),
-    ('putaway_moves', '5312e8c1a104536e52204f9f74ba5e53'),
+    ('putaway_moves', '5761f130ab35458fb83a0da0694ddd9f'),
     ('size_count_adjustments', 'acedc23c960e948d455e918f29a64110'),
-    ('tolerance_profiles', '267e0ea510a76c5970e4510b7bf6e0e2')) as w(tbl, want_pre)
+    ('tolerance_profiles', '933b26eaab5ec1ec92b64f198f673821')) as w(tbl, want_pre)
       join (values
     ('activity_logs', '46100761ac3d3b31cf623e9666624760'),
-    ('approvals', '24e6e28e32cfc1a2a85e4c99aab0542e'),
+    ('approvals', '8dd41b80c17f9ad82ed2eb4b1b3d32fa'),
     ('import_job_errors', '7314a7c272c235eca059ba407cf8bdc5'),
     ('import_jobs', '79fb7464e90a61c19c5a3de39161bcc8'),
-    ('inventory_stock', 'b00e145fc9f55835fd94012ead1b2924'),
+    ('inventory_stock', '22faac637b347378c00ef782cc9bec28'),
     ('item_display_groups', 'bd8335c40bc0e8d3333e8c94c94a1a70'),
     ('org_daily_movement_stats', 'a91c5adac3ab4cabed2fc5b3bdc2a9f0'),
     ('org_daily_stats', 'f29df354e215e9a7a3df92bb930f3abd'),
     ('outbox_events', 'ab8b57ee79c45af464353fb56539822a'),
-    ('putaway_moves', 'ba380c1c4614f9c419a4291fea1a791b'),
+    ('putaway_moves', 'c12399d8939454c870393da589c4cf87'),
     ('size_count_adjustments', 'f15b2c463a74d8d9535b844496209fd8'),
-    ('tolerance_profiles', '5932882818f492b5cce51ebb5665e2df')) as q(tbl, want_post) on q.tbl = w.tbl
+    ('tolerance_profiles', '03860d2e0763974c0afb721e19d5f3c6')) as q(tbl, want_post) on q.tbl = w.tbl
      where case when p_which = 'pre' then w.want_pre else q.want_post end is distinct from (
             select md5(string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                               || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by case x when 0 then 'public' else x::regrole::text end)
@@ -205,6 +222,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;
     raise exception using errcode = 'XXG01', message = 'undo';

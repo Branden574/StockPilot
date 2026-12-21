@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/table';
 import { ReportsService } from '@/server/services/reports';
 import { cn, formatCurrency, formatNumber, formatRelative } from '@/lib/utils';
+import { supplierScorecardCutCopy } from '@/lib/reports/read-cut-copy';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { withContext } from '@/server/services/context';
 
@@ -138,6 +139,7 @@ async function SupplierScorecardShell({
 async function SupplierScorecardBody({ days }: { days: number }) {
   const svc = await ReportsService.forCurrentUser();
   const data = await svc.supplierScorecard(days);
+  const cutCopy = supplierScorecardCutCopy(data.readCut);
 
   return (
     <>
@@ -146,6 +148,12 @@ async function SupplierScorecardBody({ days }: { days: number }) {
         <StatStripItem label="Total POs" value={formatNumber(data.totalPos)} />
         <StatStripItem label="Total spend" value={formatCurrency(data.totalSpend)} />
       </StatStrip>
+
+      {cutCopy ? (
+        <p role="status" className="text-muted-foreground text-[12.5px]">
+          {cutCopy}
+        </p>
+      ) : null}
 
       <DetailSection headingId="scorecard-by-supplier-heading" title="By supplier" flush>
         <Table scrollLabelledBy="scorecard-by-supplier-heading" className="min-w-[900px]">

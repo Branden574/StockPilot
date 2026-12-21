@@ -37,6 +37,26 @@
 -- a0598000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('bins', 'bins_delete', '6fe4e713003fb75f66409edb6ac7a4d2') then alter policy bins_delete on public.bins using (((organization_id IN ( SELECT public.rls_orgs_with_permission('locations:manage'::text) AS rls_orgs_with_permission)) AND ( SELECT public.user_can_access_warehouse(auth.uid(), bins.warehouse_id, 'write'::text) AS user_can_access_warehouse))); end if;
+  if pg_temp.at0639('bins', 'bins_insert', 'f0438b82d6859d3a5cb9349987ed00a4') then alter policy bins_insert on public.bins with check (((organization_id IN ( SELECT public.rls_orgs_with_permission('locations:manage'::text) AS rls_orgs_with_permission)) AND ( SELECT public.warehouse_in_org(bins.warehouse_id, bins.organization_id) AS warehouse_in_org) AND ( SELECT public.user_can_access_warehouse(auth.uid(), bins.warehouse_id, 'write'::text) AS user_can_access_warehouse))); end if;
+  if pg_temp.at0639('bins', 'bins_select', '775278cdde7684aa32149aad70440e80') then alter policy bins_select on public.bins using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = bins.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('bins', 'bins_update', 'fc49829687bd0f188e8fbc1094a2dfcb') then alter policy bins_update on public.bins using (((organization_id IN ( SELECT public.rls_orgs_with_permission('locations:manage'::text) AS rls_orgs_with_permission)) AND ( SELECT public.user_can_access_warehouse(auth.uid(), bins.warehouse_id, 'write'::text) AS user_can_access_warehouse))) with check (((organization_id IN ( SELECT public.rls_orgs_with_permission('locations:manage'::text) AS rls_orgs_with_permission)) AND ( SELECT public.warehouse_in_org(bins.warehouse_id, bins.organization_id) AS warehouse_in_org) AND ( SELECT public.user_can_access_warehouse(auth.uid(), bins.warehouse_id, 'write'::text) AS user_can_access_warehouse))); end if;
+  if pg_temp.at0639('receipt_lines', 'receipt_lines_delete', '55d3cf431197ec8ab08ca7d6ebe94f92') then alter policy receipt_lines_delete on public.receipt_lines using ((EXISTS ( SELECT 1 FROM public.receipts r WHERE ((r.id = receipt_lines.receipt_id) AND ( SELECT public.has_org_role(r.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(r.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), r.warehouse_id, 'write'::text)))))); end if;
+  if pg_temp.at0639('receipt_lines', 'receipt_lines_insert', '29e152e112d1aa2f37ab06809580b2ed') then alter policy receipt_lines_insert on public.receipt_lines with check ((EXISTS ( SELECT 1 FROM public.receipts r WHERE ((r.id = receipt_lines.receipt_id) AND ( SELECT public.has_org_role(r.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(r.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), r.warehouse_id, 'write'::text)))))); end if;
+  if pg_temp.at0639('receipt_lines', 'receipt_lines_update', 'ffece65d8701ee46332221f9cb8d20aa') then alter policy receipt_lines_update on public.receipt_lines using ((EXISTS ( SELECT 1 FROM public.receipts r WHERE ((r.id = receipt_lines.receipt_id) AND ( SELECT public.has_org_role(r.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(r.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), r.warehouse_id, 'write'::text)))))) with check ((EXISTS ( SELECT 1 FROM public.receipts r WHERE ((r.id = receipt_lines.receipt_id) AND ( SELECT public.has_org_role(r.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(r.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), r.warehouse_id, 'write'::text)))))); end if;
+end $$;
 select plan(61);
 
 \set en '\'a0598000-0000-4000-8000-0000000000a1\''
@@ -92,7 +112,7 @@ begin
     perform set_config('search_path', 'public, extensions', true);
     select coalesce(string_agg(w.tbl, ', ' order by w.tbl), '') into v
       from (values
-    ('bins', 'ceda1960092e8166a9bf0841472487e7'),
+    ('bins', 'c6ba6c1395ed2715f5951fe10bae2f72'),
     ('custom_field_definitions', '2f46b34d956902f410047fbadd10d680'),
     ('customer_users', '7d5df7f9708a5e6ac3b1b2a1e7543ef6'),
     ('exception_evidence', '317dda7ccfe4b4115566ac75e302ff52'),
@@ -100,12 +120,12 @@ begin
     ('item_display_group_members', '901a1ad68a50526977e22428988782b2'),
     ('procedure_categories', 'b46691fd8bb73fe0047a136d22834dd0'),
     ('procedure_videos', '263eb3a49a0734f32bb61023ac4edecd'),
-    ('receipt_lines', 'b32172912160f10bfa24e92f3f7b0d03'),
+    ('receipt_lines', '765e6abf0ecc6ff681ceaab1b03fa596'),
     ('size_count_sessions', '4a988bdc7821bd6020aba1e476bc2519'),
     ('size_count_training_samples', 'b9f78aaf748042309ffe67590f2544f1'),
     ('size_scale_values', '843593ea8bf70c6729c4b394637e49aa')) as w(tbl, want_pre)
       join (values
-    ('bins', 'dc6107f7b73e71f8794ce220e12f1f0c'),
+    ('bins', '9698b753a86130fc31d60fd867506e15'),
     ('custom_field_definitions', 'c76f52971265ce6cf423c8a74e7b0f79'),
     ('customer_users', '8d88be606e674d818c5dfd63a1519336'),
     ('exception_evidence', 'ddd126902e28253941b6eb22fb55db86'),
@@ -113,7 +133,7 @@ begin
     ('item_display_group_members', 'a45156c57b73d3e53074407ac61b13b3'),
     ('procedure_categories', '26f473272a8f1afae3ee0499cf13d348'),
     ('procedure_videos', '3190506b4f8a15ccd04b8b56bf76cfe8'),
-    ('receipt_lines', '4146e722d86cc6ddc40311289923e0db'),
+    ('receipt_lines', '18028cde7d1f5948a09030998935cc11'),
     ('size_count_sessions', 'aa1d9d11aa05f94c7e77385f320258ea'),
     ('size_count_training_samples', '2120c135e28108936bf2f69202c926bd'),
     ('size_scale_values', '2d42ec555a30789d9799600e4f5ef236')) as q(tbl, want_post) on q.tbl = w.tbl
@@ -212,6 +232,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     perform pg_temp.s138_back();
     execute v_text;

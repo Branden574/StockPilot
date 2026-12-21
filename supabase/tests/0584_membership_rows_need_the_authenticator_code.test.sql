@@ -66,6 +66,39 @@
 -- a0584000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('bins', 'bins_delete', '6fe4e713003fb75f66409edb6ac7a4d2') then alter policy bins_delete on public.bins using (((organization_id IN ( SELECT public.rls_orgs_with_permission('locations:manage'::text) AS rls_orgs_with_permission)) AND ( SELECT public.user_can_access_warehouse(auth.uid(), bins.warehouse_id, 'write'::text) AS user_can_access_warehouse))); end if;
+  if pg_temp.at0639('bins', 'bins_insert', 'f0438b82d6859d3a5cb9349987ed00a4') then alter policy bins_insert on public.bins with check (((organization_id IN ( SELECT public.rls_orgs_with_permission('locations:manage'::text) AS rls_orgs_with_permission)) AND ( SELECT public.warehouse_in_org(bins.warehouse_id, bins.organization_id) AS warehouse_in_org) AND ( SELECT public.user_can_access_warehouse(auth.uid(), bins.warehouse_id, 'write'::text) AS user_can_access_warehouse))); end if;
+  if pg_temp.at0639('bins', 'bins_select', '775278cdde7684aa32149aad70440e80') then alter policy bins_select on public.bins using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = bins.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('bins', 'bins_update', 'fc49829687bd0f188e8fbc1094a2dfcb') then alter policy bins_update on public.bins using (((organization_id IN ( SELECT public.rls_orgs_with_permission('locations:manage'::text) AS rls_orgs_with_permission)) AND ( SELECT public.user_can_access_warehouse(auth.uid(), bins.warehouse_id, 'write'::text) AS user_can_access_warehouse))) with check (((organization_id IN ( SELECT public.rls_orgs_with_permission('locations:manage'::text) AS rls_orgs_with_permission)) AND ( SELECT public.warehouse_in_org(bins.warehouse_id, bins.organization_id) AS warehouse_in_org) AND ( SELECT public.user_can_access_warehouse(auth.uid(), bins.warehouse_id, 'write'::text) AS user_can_access_warehouse))); end if;
+  if pg_temp.at0639('notifications', 'notifications_select_own', '1caab7729f194c8d4a025df49dce2a86') then alter policy notifications_select_own on public.notifications using ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('notifications', 'notifications_update_own', 'a100217ac3a8d3b7a6076e34239d0012') then alter policy notifications_update_own on public.notifications using ((user_id = auth.uid())) with check ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('organization_members', 'organization_members_delete', 'cf184702c2bb3899bd2f1654aee9b710') then alter policy organization_members_delete on public.organization_members using (((user_id = auth.uid()) OR (( SELECT public.has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT public.has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))); end if;
+  if pg_temp.at0639('push_tokens', 'push_tokens_self', 'a100217ac3a8d3b7a6076e34239d0012') then alter policy push_tokens_self on public.push_tokens using ((user_id = auth.uid())) with check ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('saved_views', 'saved_views_owner_delete', 'c4f88de68097e2838a2de744e2bf0dee') then alter policy saved_views_owner_delete on public.saved_views using (((user_id = auth.uid()) AND public.is_org_member(organization_id))); end if;
+  if pg_temp.at0639('saved_views', 'saved_views_owner_insert', '211ec74dc9d275c133bb90d5f5a4e217') then alter policy saved_views_owner_insert on public.saved_views with check (((user_id = auth.uid()) AND public.is_org_member(organization_id))); end if;
+  if pg_temp.at0639('saved_views', 'saved_views_owner_update', '5f993a20e973a07da64fa148788e25b6') then alter policy saved_views_owner_update on public.saved_views using (((user_id = auth.uid()) AND public.is_org_member(organization_id))) with check (((user_id = auth.uid()) AND public.is_org_member(organization_id))); end if;
+  if pg_temp.at0639('saved_views', 'saved_views_visible_to_org_or_owner', 'f3fd1bc6d377cb328ec6005235ef64c9') then alter policy saved_views_visible_to_org_or_owner on public.saved_views using (((user_id = auth.uid()) OR ((is_shared = true) AND (organization_id IN ( SELECT organization_members.organization_id FROM public.organization_members WHERE ((organization_members.user_id = auth.uid()) AND (organization_members.accepted_at IS NOT NULL))))))); end if;
+  if pg_temp.at0639('tolerance_profiles', 'tolerance_profiles_select', 'd2107d7589f14ba8a8e6ace5768662c8') then alter policy tolerance_profiles_select on public.tolerance_profiles using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = tolerance_profiles.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('user_onboarding', 'user_onboarding_insert', '97d47398516afb0cd27d0800af0d0a3e') then alter policy user_onboarding_insert on public.user_onboarding with check ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('user_onboarding', 'user_onboarding_select', '1caab7729f194c8d4a025df49dce2a86') then alter policy user_onboarding_select on public.user_onboarding using ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('user_onboarding', 'user_onboarding_update', 'a100217ac3a8d3b7a6076e34239d0012') then alter policy user_onboarding_update on public.user_onboarding using ((user_id = auth.uid())) with check ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_orgmates', '730f6d189e4eef7fde84f84e7af684a7') then alter policy user_profiles_select_orgmates on public.user_profiles using ((EXISTS ( SELECT 1 FROM (public.organization_members me JOIN public.organization_members them ON ((them.organization_id = me.organization_id))) WHERE ((me.user_id = auth.uid()) AND (me.accepted_at IS NOT NULL) AND (them.user_id = user_profiles.id))))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_self', 'fced6467551fd197302c0fbf7098b298') then alter policy user_profiles_select_self on public.user_profiles using ((id = auth.uid())); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_update_self', '7e8f0ccaf39b6f8f4b693541ab982da6') then alter policy user_profiles_update_self on public.user_profiles using ((id = auth.uid())) with check ((id = auth.uid())); end if;
+  if pg_temp.at0639('warehouses', 'warehouses_select', '20d05de01b363d6099bab963f4c0ba02') then alter policy warehouses_select on public.warehouses using ((( SELECT public.is_org_member(warehouses.organization_id) AS is_org_member) AND (( SELECT public.has_org_role(warehouses.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), id, 'read'::text)))); end if;
+end $$;
 select plan(102);
 -- Re-pinned by 0583: user_profiles no longer differs between the 0584 rules on and off, so G2, G6 and P13 expect that.
 -- Re-pinned by 0586: the organization row needs the code, so G5, P4, P15 and P16 expect that.
@@ -253,6 +286,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;
     raise exception using errcode = 'XX584', message = 'undo';
@@ -361,9 +395,9 @@ select is(pg_temp.pols($$pol.polname like 'aal2\_gate%'$$),
           || E'aal2_gate_select|r|false|authenticated|(( SELECT gate.session_meets_mfa() AS session_meets_mfa) OR (user_id = ( SELECT auth.uid() AS uid)))|-\n'
           || E'aal2_gate_update|w|false|authenticated|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|( SELECT gate.session_meets_mfa() AS session_meets_mfa)',
   'S2: the four new rules, as the catalog deparses them: restrictive, authenticated, one command each; the select rule adds the own-row term and no write rule does');
-select is(md5(pg_temp.pols($$pol.polname not like 'aal2\_gate%'$$)), '87a1b47438bcc2ac7fb975715956fcb8',
+select is(md5(pg_temp.pols($$pol.polname not like 'aal2\_gate%'$$)), '9aba96b81e54b73cc82d475fa9f69a3c',
   'S3: the four rules the table already had are the pinned ones (names, commands, roles, both clauses)');
-select is(md5(pg_temp.pols()), '705cd60a2ea7f452c6dd80cdcdb094fb',
+select is(md5(pg_temp.pols()), '27ac2ab4e707a442a5c2c66e6b48a75b',
   'S4: the whole rule set of public.organization_members is the pinned one');
 select is((select count(*) from pg_policy pol where pol.polrelid = 'public.organization_members'::regclass and not pol.polpermissive),
           4::bigint,
@@ -720,7 +754,7 @@ select is(pg_temp.run('authenticated', :ea, 'aal2', format($q$select count(*) fr
   'M9: with the own-row term joined by AND, even the session at aal2 reads only its own row (the OR is what lets the other sessions through)');
 
 -- ── PART Z: nothing changed ─────────────────────────────────────────────────
-select is(md5(pg_temp.pols()), '705cd60a2ea7f452c6dd80cdcdb094fb',
+select is(md5(pg_temp.pols()), '27ac2ab4e707a442a5c2c66e6b48a75b',
   'Z1: after every undone attempt the rule set is still the pinned one');
 select is((select count(*) from public.organization_members where organization_id in (:orgA, :orgB)), 8::bigint,
   'Z2: after every undone attempt the fixture rows are all there');

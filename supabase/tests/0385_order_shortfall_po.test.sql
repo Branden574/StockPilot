@@ -85,6 +85,7 @@
 -- begin/rollback: nothing leaks. Namespace 03850000.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
 select plan(55);
 -- Re-pinned by fix/every-record-keeps-a-warehouse: A5 listed an item with no warehouse that no caller could read (refused as not_visible), which cannot exist now; it is out of the fixture and out of A5, and A5b pins that the insert of such an item is refused (23502); the plan goes from 54 to 55 and the fixture guard's line count from 25 to 24.
@@ -1276,7 +1277,7 @@ select is(
   -- and policy is unchanged, and nothing proven here reads it.
   -- Re-pinned by 0547 (docket S3): schedule_events insert, update and delete also ask schedule:manage and the Schedule module, and insert and update the kit's organization.
   -- Re-pinned by 0576: schedule_events update and delete ask the warehouse write term in place of the creator-or-manager term.
-  'order_requests + schedule_events policies|d6e4cc733a93102fac9ba25a5500f750|8\n'
+  'order_requests + schedule_events policies|83ec4db74582a3babcd10c4dc193455c|8\n'
   -- Re-pinned by 0491 (was b8cf49572ed3d9556416e8d4b89a7094|4):
   -- trg_po_destination_write_guard added on purchase_orders (BEFORE INSERT OR
   -- UPDATE OF destination_location_id; a Data API caller's new destination in
@@ -1297,7 +1298,7 @@ select is(
   -- calling. Computed on the local stack after 0491.
   -- Re-pinned by 0506 (was a209a489a4b1af2db8b4485320609620|9): idempotency_keys_select
   -- reads for managers and above only (docket S104); F2-5 reads the key as a manager.
-  'purchase_orders + purchase_order_items + idempotency_keys policies|e80ffac576700c3d24c2897a10e57d90|9',
+  'purchase_orders + purchase_order_items + idempotency_keys policies|151c689c1e80d9f303049c437bee9249|9',
   'Z2: ledger.*, the 0380/0381/0382 objects, the order, schedule, PO and idempotency-key policies, the PO triggers and the 0384 column grants are the ones F2-5 was proven against');
 
 select * from finish();
