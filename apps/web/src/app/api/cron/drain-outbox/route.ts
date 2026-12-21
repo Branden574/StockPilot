@@ -187,7 +187,7 @@ async function drainRest(
 }
 
 /**
- * Outbox drainer. Wired to Vercel Cron via vercel.json (every 5 minutes).
+ * Outbox drainer. Wired to Vercel Cron via vercel.json (every 10 minutes).
  * Uses the service-role client to span all orgs and fan each outbox event out
  * to every active connector. One-way export only — connectors never write back
  * into StockPilot.
