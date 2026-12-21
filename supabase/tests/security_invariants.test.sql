@@ -78,6 +78,7 @@
 -- ============================================================================
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
 -- Re-pinned by 0578: the plan counts INV-58 and INV-58b.
 -- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
@@ -981,7 +982,7 @@ select ok(
     !~ '([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*) = \1\.\2'
   and '(a.organization_id = b.organization_id)'
     !~ '\m([a-z_][a-z0-9_]*) = \1\M'
-  and '(user_id = auth.uid())'
+  and '(user_id = ( SELECT auth.uid() AS uid))'
     !~ '\m([a-z_][a-z0-9_]*) = \1\M',
   'INV-14 control: neither pattern-#25 leg matches a legitimate comparison'
 );
@@ -4056,7 +4057,7 @@ select is(
         and policyname in ('order-attachments manager write', 'order-attachments manager update', 'order-attachments manager delete')
      union all
      select 'ev:' || policyname || ':' || (
-              (coalesce(qual, '') like '%user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)%')
+              (coalesce(qual, '') like '%user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)%')
               and (coalesce(qual, '') like '%has_permission(schedule_events.organization_id, ''schedule:manage''::text)%')
               and (coalesce(qual, '') not like '%has_org_role%'))::text
        from pg_policies where schemaname = 'public' and tablename = 'schedule_events' and cmd in ('UPDATE', 'DELETE')
@@ -4081,7 +4082,7 @@ select is(
   (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments'
      and permissive = 'PERMISSIVE' and cmd in ('INSERT', 'ALL'))
   || '|' || (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'schedule_events'
-     and policyname = 'schedule_events_delete' and coalesce(qual, '') like '%user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)%'),
+     and policyname = 'schedule_events_delete' and coalesce(qual, '') like '%user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)%'),
   '1|0',
   'INV-57b control: a permissive insert rule on the attachment table and an event delete rule without the warehouse term are each seen'
 );

@@ -99,6 +99,7 @@
 -- Namespace 04230000; undo code XX423.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
 select plan(49);
 -- Re-pinned by fix/every-record-keeps-a-warehouse: S3 pinned that an insert with no warehouse is accepted for every rank but the viewer, and L6 that such an insert seeds the organization's Unplaced bucket; a record keeps its warehouse now, so S3 pins the refusal (23502; the viewer is still refused by row security first) and L6 pins that the insert is refused and makes no bucket.
@@ -691,14 +692,14 @@ select is(
 -- Re-pinned by 0559_item_saves_need_the_charter_the_member_works_in (the two rules gain one WITH CHECK term).
 select is(
   md5(pg_temp.rules()),
-  '50f20434e40f7649' || 'e4a69c4926fafab8',
+  '156d4076cb96a9ad' || 'bdee036e43405453',
   'P3: the item table''s INSERT, UPDATE and ALL rules are exactly the two new ones (warehouse and category terms)');
 select is(
   pg_temp.update_using(),
   '((( SELECT has_org_role(inventory_items.organization_id, ''staff''::text) AS has_org_role)'
   || ' OR ( SELECT has_permission(inventory_items.organization_id, ''items:update''::text) AS has_permission))'
   || ' AND (( SELECT has_org_role(inventory_items.organization_id, ''manager''::text) AS has_org_role)'
-  || ' OR (warehouse_id IS NULL) OR user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)))',
+  || ' OR (warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)))',
   'P4: the UPDATE rule''s USING (which rows a member may change) is unchanged');
 select is(
   (select string_agg(t.tgname || ':' || t.tgenabled::text, ',' order by t.tgname)
@@ -821,7 +822,7 @@ select is(
 select is(
   md5(pg_temp.event_rules()),
   -- Re-pinned by 0576: the UPDATE rule asks the warehouse write term in place of the creator-or-manager term.
-  'f01dd8bc381d9478' || 'aba404c5a81b1e1d',
+  '8d98792578a2f651' || 'fe5675435eeea7e5',
   'E5: the schedule_events INSERT, UPDATE and ALL rules are exactly the INSERT rule with the warehouse term and the UPDATE rule, each with the schedule:manage, module and kit terms');
 
 -- ══ Z. Nothing left changed ═══════════════════════════════════════════════

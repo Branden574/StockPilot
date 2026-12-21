@@ -40,6 +40,23 @@
 -- begin/rollback.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('organization_members', 'organization_members_delete', 'cf184702c2bb3899bd2f1654aee9b710') then alter policy organization_members_delete on public.organization_members using (((user_id = auth.uid()) OR (( SELECT public.has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT public.has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_orgmates', '730f6d189e4eef7fde84f84e7af684a7') then alter policy user_profiles_select_orgmates on public.user_profiles using ((EXISTS ( SELECT 1 FROM (public.organization_members me JOIN public.organization_members them ON ((them.organization_id = me.organization_id))) WHERE ((me.user_id = auth.uid()) AND (me.accepted_at IS NOT NULL) AND (them.user_id = user_profiles.id))))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_self', 'fced6467551fd197302c0fbf7098b298') then alter policy user_profiles_select_self on public.user_profiles using ((id = auth.uid())); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_update_self', '7e8f0ccaf39b6f8f4b693541ab982da6') then alter policy user_profiles_update_self on public.user_profiles using ((id = auth.uid())) with check ((id = auth.uid())); end if;
+end $$;
 select plan(115);
 
 -- ── Fixture ────────────────────────────────────────────────────────────────
@@ -189,9 +206,9 @@ select is(pg_temp.rules(),
   || E'aal2_gate_insert|a|false|authenticated|-|( SELECT gate.session_meets_mfa() AS session_meets_mfa)\n'
   || E'aal2_gate_select|r|false|authenticated|(( SELECT gate.session_meets_mfa() AS session_meets_mfa) OR (id = ( SELECT auth.uid() AS uid)))|-\n'
   || E'aal2_gate_update|w|false|authenticated|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|( SELECT gate.session_meets_mfa() AS session_meets_mfa)\n'
-  || E'user_profiles_select_orgmates|r|true|authenticated|(EXISTS ( SELECT 1\n   FROM (organization_members me\n     JOIN organization_members them ON ((them.organization_id = me.organization_id)))\n  WHERE ((me.user_id = auth.uid()) AND (me.accepted_at IS NOT NULL) AND (them.user_id = user_profiles.id))))|-\n'
-  || E'user_profiles_select_self|r|true|authenticated|(id = auth.uid())|-\n'
-  || E'user_profiles_update_self|w|true|authenticated|(id = auth.uid())|(id = auth.uid())',
+  || E'user_profiles_select_orgmates|r|true|authenticated|(EXISTS ( SELECT 1\n   FROM (organization_members me\n     JOIN organization_members them ON ((them.organization_id = me.organization_id)))\n  WHERE ((me.user_id = ( SELECT auth.uid() AS uid)) AND (me.accepted_at IS NOT NULL) AND (them.user_id = user_profiles.id))))|-\n'
+  || E'user_profiles_select_self|r|true|authenticated|(id = ( SELECT auth.uid() AS uid))|-\n'
+  || E'user_profiles_update_self|w|true|authenticated|(id = ( SELECT auth.uid() AS uid))|(id = ( SELECT auth.uid() AS uid))',
   'T6: the seven rules as the catalog deparses them (only the select rule has the own-row term)');
 select is((select md5(pg_temp.rules())), md5(pg_temp.rules()), 'T7: control: the deparse is stable between two reads');
 select ok((select relrowsecurity and not relforcerowsecurity and pg_get_userbyid(relowner) = 'postgres' from pg_class where oid = 'public.user_profiles'::regclass),
@@ -381,6 +398,7 @@ declare v_state text; v_msg text; v_hint text; v_blk text := pg_temp.mig(p_tag);
 begin
   if v_blk = '' then return 'missing'; end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     execute v_blk;
     raise exception using errcode = 'XX583', message = 'undo';

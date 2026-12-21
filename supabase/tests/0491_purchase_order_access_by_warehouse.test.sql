@@ -52,6 +52,7 @@
 -- begin/rollback: nothing leaks. Namespace 04910000.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 select plan(62);
 -- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: the two member insert rules and the INSERT and UPDATE privileges the migration 0629 removes are put back first (rolled back with the file), as this file proves the rules and privileges as they stood before it.
 create policy "po_attachments manage insert" on public.po_attachments for insert to authenticated
@@ -918,7 +919,7 @@ select is(
 select is(
   (select string_agg(c.relname || '.' || pol.polname || ':'
             || ((coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''))
-                ~ 'user_can_access_warehouse\(auth\.uid\(\), l\.warehouse_id, ''write''')::text || '|'
+                ~ 'user_can_access_warehouse\(\( SELECT auth\.uid\(\) AS uid\), l\.warehouse_id, ''write''')::text || '|'
             || ((coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''))
                 ~ 'my_warehouse_ids')::text,
           ',' order by c.relname collate "C", pol.polname collate "C")

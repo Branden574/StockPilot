@@ -37,6 +37,28 @@
 -- a0596000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('ai_chat_messages', 'ai_chat_messages_delete', '68ce2c066d4b40e779347753521961b1') then alter policy ai_chat_messages_delete on public.ai_chat_messages using ((EXISTS ( SELECT 1 FROM public.ai_chat_sessions s WHERE ((s.id = ai_chat_messages.session_id) AND (s.user_id = auth.uid()) AND ( SELECT public.is_org_member(s.organization_id) AS is_org_member))))); end if;
+  if pg_temp.at0639('ai_chat_messages', 'ai_chat_messages_insert', '26eb121fc20c0eb6fd1f4c8e4de429a8') then alter policy ai_chat_messages_insert on public.ai_chat_messages with check ((EXISTS ( SELECT 1 FROM public.ai_chat_sessions s WHERE ((s.id = ai_chat_messages.session_id) AND (s.user_id = auth.uid()) AND ( SELECT public.is_org_member(s.organization_id) AS is_org_member))))); end if;
+  if pg_temp.at0639('ai_chat_messages', 'ai_chat_messages_select', '68ce2c066d4b40e779347753521961b1') then alter policy ai_chat_messages_select on public.ai_chat_messages using ((EXISTS ( SELECT 1 FROM public.ai_chat_sessions s WHERE ((s.id = ai_chat_messages.session_id) AND (s.user_id = auth.uid()) AND ( SELECT public.is_org_member(s.organization_id) AS is_org_member))))); end if;
+  if pg_temp.at0639('item_price_observations', 'item_price_observations_select', '57303991e5fece7c0de6cec9fd93a624') then alter policy item_price_observations_select on public.item_price_observations using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = item_price_observations.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('order_submissions', 'order_submissions_insert', '1bf880d80ba7e28773a4c3e0c1763a3c') then alter policy order_submissions_insert on public.order_submissions with check (((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT public.is_org_member(order_submissions.organization_id) AS is_org_member) AND (COALESCE(current_setting('stockpilot.order_submit'::text, true), ''::text) = (pg_current_xact_id())::text))); end if;
+  if pg_temp.at0639('receipt_line_lots', 'receipt_line_lots_delete', 'd90a247cab1fc94f5182ea49fd5d590f') then alter policy receipt_line_lots_delete on public.receipt_line_lots using ((EXISTS ( SELECT 1 FROM (public.receipt_lines rl JOIN public.receipts r ON ((r.id = rl.receipt_id))) WHERE ((rl.id = receipt_line_lots.receipt_line_id) AND ( SELECT public.has_org_role(r.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(r.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), r.warehouse_id, 'write'::text)))))); end if;
+  if pg_temp.at0639('receipt_line_lots', 'receipt_line_lots_insert', 'd90bcfa40b6b332fb35c48ab9a65972d') then alter policy receipt_line_lots_insert on public.receipt_line_lots with check ((EXISTS ( SELECT 1 FROM (public.receipt_lines rl JOIN public.receipts r ON ((r.id = rl.receipt_id))) WHERE ((rl.id = receipt_line_lots.receipt_line_id) AND ( SELECT public.has_org_role(r.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(r.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), r.warehouse_id, 'write'::text)))))); end if;
+  if pg_temp.at0639('receipt_line_lots', 'receipt_line_lots_update', 'f39a8c4ec938e81a29d6ceb0ac295ff3') then alter policy receipt_line_lots_update on public.receipt_line_lots using ((EXISTS ( SELECT 1 FROM (public.receipt_lines rl JOIN public.receipts r ON ((r.id = rl.receipt_id))) WHERE ((rl.id = receipt_line_lots.receipt_line_id) AND ( SELECT public.has_org_role(r.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(r.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), r.warehouse_id, 'write'::text)))))) with check ((EXISTS ( SELECT 1 FROM (public.receipt_lines rl JOIN public.receipts r ON ((r.id = rl.receipt_id))) WHERE ((rl.id = receipt_line_lots.receipt_line_id) AND ( SELECT public.has_org_role(r.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(r.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), r.warehouse_id, 'write'::text)))))); end if;
+  if pg_temp.at0639('rental_lines', 'rental_lines_select', '48ca8d58093be40e1296df453de11621') then alter policy rental_lines_select on public.rental_lines using ((EXISTS ( SELECT 1 FROM public.rentals r WHERE ((r.id = rental_lines.rental_id) AND public.user_can_access_warehouse(auth.uid(), r.warehouse_id, 'read'::text))))); end if;
+end $$;
 select plan(61);
 
 \set en '\'a0596000-0000-4000-8000-0000000000a1\''
@@ -84,28 +106,28 @@ begin
     perform set_config('search_path', 'public, extensions', true);
     select coalesce(string_agg(w.tbl, ', ' order by w.tbl), '') into v
       from (values
-    ('ai_chat_messages', '4a1d6ab78dcc73e9ad134e8bdadb9320'),
+    ('ai_chat_messages', '2f70ac013b84145651f9f277fab84f7a'),
     ('connection_mappings', '83d227952a225af675aa5c03ebc4e70d'),
     ('exception_occurrence_events', 'b722c5b125ab1eb751624148a6d7a7c1'),
-    ('item_price_observations', 'a0010c6d5f75fc64e7faff19cf6e7689'),
+    ('item_price_observations', '86609b2e0f2a0574297488509b0b4b12'),
     ('maintenance_request_notes', '14df7c434e98f22032d10730d04d3465'),
-    ('order_submissions', '8790b60e4d3be96e20b85474341c99c7'),
+    ('order_submissions', 'bb75fdfe9365058dbbbac815aedd6777'),
     ('purchase_order_charges', '5e8869da1e0839c9346c61aba2ea8f65'),
-    ('receipt_line_lots', 'c5a90403730a537f9a2bb9ad3c77c0b9'),
-    ('rental_lines', 'fbc3ef06029000c907ceb0736d9807b1'),
+    ('receipt_line_lots', '245bac5f54f25ec3100e54f5f0946581'),
+    ('rental_lines', 'f8f8c0de6bcbf93b2854b0bb1e05bcd0'),
     ('return_decisions', '580c864ac8e252a7fb784eede909cc1a'),
     ('role_default_permissions', '542359eab5ed15f6bcf01a4b2f6ce1f6'),
     ('user_release_state', 'e0044662f2b6e981518ff0298203926d')) as w(tbl, want_pre)
       join (values
-    ('ai_chat_messages', '4c3840bb5628df4f1ccfcf7062d32b45'),
+    ('ai_chat_messages', 'c0f970a26870d4480ce859c54ee7e89a'),
     ('connection_mappings', '7ab6dec6f64739c1afd4ccdc04643c43'),
     ('exception_occurrence_events', 'a702491ffd3178aa189a53e0bbaeb23a'),
-    ('item_price_observations', '64999fa34c6883d3349b4aa476957a05'),
+    ('item_price_observations', 'ecb942a5de0242c5e02264e1473f1893'),
     ('maintenance_request_notes', '3c761bd404dfc305c83bcec407dcebfb'),
-    ('order_submissions', '1bde9e762683cc01ce3408fb5a1ae9df'),
+    ('order_submissions', '2b6aa07984d7990a91c5cfa461ad4feb'),
     ('purchase_order_charges', '659c5d2dc1a3c9901b2e3555181928c7'),
-    ('receipt_line_lots', 'dfa51c5a511c6edf39d8b26b54c0bcec'),
-    ('rental_lines', 'c4683fecd7de0255f275f8a5cbfa6c33'),
+    ('receipt_line_lots', 'b11ca18356a9095fd7b378cc34645962'),
+    ('rental_lines', 'ed7aa4ab577752aeb0b3b6f3272c907d'),
     ('return_decisions', 'eca7b50682f861e1e7d916c9610f2626'),
     ('role_default_permissions', '8971391c4566feccece2811bf0596722'),
     ('user_release_state', 'eb58c96324afa53515d440e67028f9db')) as q(tbl, want_post) on q.tbl = w.tbl
@@ -204,6 +226,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;
     raise exception using errcode = 'XXG02', message = 'undo';

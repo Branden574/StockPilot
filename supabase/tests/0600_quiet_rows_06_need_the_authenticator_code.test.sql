@@ -37,6 +37,31 @@
 -- a0600000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('receipts', 'receipts_delete', '4b4a9112165f898813ed2747d891b5e7') then alter policy receipts_delete on public.receipts using ((( SELECT public.has_org_role(receipts.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(receipts.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))); end if;
+  if pg_temp.at0639('receipts', 'receipts_insert', '7b16f2c3d670fee2adfee9bbd4cc251d') then alter policy receipts_insert on public.receipts with check ((( SELECT public.has_org_role(receipts.organization_id, 'staff'::text) AS has_org_role) AND ( SELECT public.warehouse_in_org(receipts.warehouse_id, receipts.organization_id) AS warehouse_in_org) AND (( SELECT public.has_org_role(receipts.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))); end if;
+  if pg_temp.at0639('receipts', 'receipts_update', '92364678e3a44f11aae45b483acbc04f') then alter policy receipts_update on public.receipts using ((( SELECT public.has_org_role(receipts.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(receipts.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))) with check ((( SELECT public.has_org_role(receipts.organization_id, 'staff'::text) AS has_org_role) AND ( SELECT public.warehouse_in_org(receipts.warehouse_id, receipts.organization_id) AS warehouse_in_org) AND (( SELECT public.has_org_role(receipts.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))); end if;
+  if pg_temp.at0639('recurring_po_templates', 'recurring_po_templates_delete', 'b2f53a83bf9c8a1ede037467b5af68b2') then alter policy recurring_po_templates_delete on public.recurring_po_templates using (((( SELECT public.has_org_role(recurring_po_templates.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(recurring_po_templates.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND (( SELECT public.has_org_role(recurring_po_templates.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = recurring_po_templates.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))); end if;
+  if pg_temp.at0639('recurring_po_templates', 'recurring_po_templates_insert', '5643de78ddb50552d1f8f61c35d01eee') then alter policy recurring_po_templates_insert on public.recurring_po_templates with check (((( SELECT public.has_org_role(recurring_po_templates.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(recurring_po_templates.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND ( SELECT public.location_in_org(recurring_po_templates.destination_location_id, recurring_po_templates.organization_id) AS location_in_org) AND ( SELECT public.supplier_in_org(recurring_po_templates.supplier_id, recurring_po_templates.organization_id) AS supplier_in_org) AND (( SELECT public.has_org_role(recurring_po_templates.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = recurring_po_templates.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))); end if;
+  if pg_temp.at0639('recurring_po_templates', 'recurring_po_templates_update', '6bdda037be66091aea1b09156a53f561') then alter policy recurring_po_templates_update on public.recurring_po_templates using (((( SELECT public.has_org_role(recurring_po_templates.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(recurring_po_templates.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND (( SELECT public.has_org_role(recurring_po_templates.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = recurring_po_templates.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))) with check (((( SELECT public.has_org_role(recurring_po_templates.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(recurring_po_templates.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND ( SELECT public.location_in_org(recurring_po_templates.destination_location_id, recurring_po_templates.organization_id) AS location_in_org) AND ( SELECT public.supplier_in_org(recurring_po_templates.supplier_id, recurring_po_templates.organization_id) AS supplier_in_org) AND (( SELECT public.has_org_role(recurring_po_templates.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = recurring_po_templates.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))); end if;
+  if pg_temp.at0639('serial_registry', 'serial_registry_delete', 'c713db25a4f240db851b69e3b17bbc11') then alter policy serial_registry_delete on public.serial_registry using ((( SELECT public.has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1 FROM public.inventory_items i WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT public.has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))); end if;
+  if pg_temp.at0639('serial_registry', 'serial_registry_insert', '1c4a1119f7d4fd7f4654977867cde59c') then alter policy serial_registry_insert on public.serial_registry with check ((( SELECT public.has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND ( SELECT public.warehouse_in_org(serial_registry.warehouse_id, serial_registry.organization_id) AS warehouse_in_org) AND (( SELECT public.has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1 FROM public.inventory_items i WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT public.has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))); end if;
+  if pg_temp.at0639('serial_registry', 'serial_registry_update', '8abbd36877e1fe464f2440568f974f9c') then alter policy serial_registry_update on public.serial_registry using ((( SELECT public.has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1 FROM public.inventory_items i WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT public.has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))) with check ((( SELECT public.has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND ( SELECT public.warehouse_in_org(serial_registry.warehouse_id, serial_registry.organization_id) AS warehouse_in_org) AND (( SELECT public.has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1 FROM public.inventory_items i WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT public.has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))); end if;
+  if pg_temp.at0639('uom_conversions', 'uom_conversions_select', 'acac63fe0518391722ab2e6ca7360a8c') then alter policy uom_conversions_select on public.uom_conversions using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = uom_conversions.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('user_login_devices', 'user_login_devices_select_self', '1caab7729f194c8d4a025df49dce2a86') then alter policy user_login_devices_select_self on public.user_login_devices using ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('vendor_item_mappings', 'vim_select', 'bb8717f5163315886e31edf7b2ca01e1') then alter policy vim_select on public.vendor_item_mappings using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = vendor_item_mappings.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+end $$;
 select plan(61);
 
 \set en '\'a0600000-0000-4000-8000-0000000000a1\''
@@ -96,28 +121,28 @@ begin
     ('customers', 'f98479c2401195715c5aa5c0544f0de0'),
     ('maintenance_request_share_links', '5a33424c2d12011ef6f865443abdc718'),
     ('procedures', 'eeb8f2d0488ebc4bbbbc715ffeba113c'),
-    ('receipts', 'a15fd1818f78d5e0014a23227b71a126'),
-    ('recurring_po_templates', 'ee96c0f8d4eb754eebcfec12c89dc00c'),
+    ('receipts', 'ffeb37d41be1f6127424d4eaa6031a5e'),
+    ('recurring_po_templates', '50d4f74d45b80f18fcc502011459b118'),
     ('restore_points', 'ffd2eda2499eea962924f5a17e0c1b2e'),
     ('return_lines', '3cf9d4183c4279ab0da1b9223149b371'),
-    ('serial_registry', '41d0d149ad8399bbed6b67375c328a62'),
+    ('serial_registry', '10dd2e84199c95efdc444362ffb3921d'),
     ('tags', '2ceda60303a453803506548a98d0bfb7'),
-    ('uom_conversions', 'ecbd7e0d543e3c08afe427397d32f601'),
-    ('user_login_devices', '295235832bf36e6aa846ad45f8287a94'),
-    ('vendor_item_mappings', '961460b150e76543e55a1c667667e190')) as w(tbl, want_pre)
+    ('uom_conversions', 'b7d20b8e0fb383aefad50aa6aaf4deea'),
+    ('user_login_devices', '018a7217eaae75191a0b6ec3a1d80bf2'),
+    ('vendor_item_mappings', '8175ea90ec4995085049e1a6a7213ed4')) as w(tbl, want_pre)
       join (values
     ('customers', '01123bb666489f57509da4ea05178d66'),
     ('maintenance_request_share_links', '51d3249ca0564515313eae8d96064d51'),
     ('procedures', '0d6a361d2528bbb34ce4955ac9794cb7'),
-    ('receipts', '722d94fbf461483911649f79936b6299'),
-    ('recurring_po_templates', '1500db82ed9405fb0780a7151f5c7020'),
+    ('receipts', 'ec7098305938f72af2472c4367b3b244'),
+    ('recurring_po_templates', '26b787bd76ee5bad68e100ec68a299d6'),
     ('restore_points', 'd5f3a236e590139c459254a755254db5'),
     ('return_lines', '554e71f8b1ebda41324cab00dadc8a42'),
-    ('serial_registry', '2d302f856d0548e6af36d9a2ebc728e0'),
+    ('serial_registry', '25a640b7a428ea35d0e736f731167490'),
     ('tags', '8f1dba4c7cb114793bd9cc468941e4c2'),
-    ('uom_conversions', '31bf7a4233934efbf2dd946fc9f9a00f'),
-    ('user_login_devices', 'e3640ac6421bc0c79740b86724d65710'),
-    ('vendor_item_mappings', '4f82d40ec1407ff5ac3de7cd6f9d1493')) as q(tbl, want_post) on q.tbl = w.tbl
+    ('uom_conversions', '72c31871b5a30a1db45bc8debc9e972f'),
+    ('user_login_devices', '7b29989151111d210f774b2819b311f0'),
+    ('vendor_item_mappings', 'dd0b445ae3fa3796f2bee874d430c3bc')) as q(tbl, want_post) on q.tbl = w.tbl
      where case when p_which = 'pre' then w.want_pre else q.want_post end is distinct from (
             select md5(string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                               || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by case x when 0 then 'public' else x::regrole::text end)
@@ -213,6 +238,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     perform pg_temp.s150_back();
     execute v_text;

@@ -70,6 +70,7 @@
 -- `supabase test db` after `supabase db reset`.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
 select plan(82);
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
@@ -214,7 +215,7 @@ select is(
                      || ' CHECK ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-'),
                      E'\n' order by p.polname)
      from pg_policy p where p.polrelid = 'public.organization_members'::regclass),
-  $pol$organization_members_delete d true authenticated USING ((user_id = auth.uid()) OR (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission))) CHECK -
+  $pol$organization_members_delete d true authenticated USING ((user_id = ( SELECT auth.uid() AS uid)) OR (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission))) CHECK -
 organization_members_insert a true authenticated USING - CHECK ( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role)
 organization_members_select r true authenticated USING ( SELECT is_org_member(organization_members.organization_id) AS is_org_member) CHECK -
 organization_members_update w true authenticated USING (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND (( SELECT has_permission(organization_members.organization_id, 'members:update_role'::text) AS has_permission) OR ( SELECT has_permission(organization_members.organization_id, 'members:invite'::text) AS has_permission))) CHECK (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND (( SELECT has_permission(organization_members.organization_id, 'members:update_role'::text) AS has_permission) OR ( SELECT has_permission(organization_members.organization_id, 'members:invite'::text) AS has_permission)))$pol$,
