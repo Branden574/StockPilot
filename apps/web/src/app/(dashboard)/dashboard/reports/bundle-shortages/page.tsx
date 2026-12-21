@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/table';
 import { ReportsService } from '@/server/services/reports';
 import { formatNumber, formatRelative } from '@/lib/utils';
+import { reportPdfTooManyRowsReason } from '@/lib/pdf/report-row-limit';
 import { bundleShortagesCutCopy } from '@/lib/reports/read-cut-copy';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { withContext } from '@/server/services/context';
@@ -80,7 +81,12 @@ export default async function BundleShortagesPage({
                     <Download className="h-4 w-4" /> CSV
                   </a>
                 </Button>
-                <PdfDownloadDropdown baseUrl={`/api/reports/bundle-shortages/pdf?days=${days}`} />
+                <PdfDownloadDropdown
+                  baseUrl={`/api/reports/bundle-shortages/pdf?days=${days}`}
+                  disabledReason={reportPdfTooManyRowsReason(data.rows.length, {
+                    shorterPeriod: true,
+                  })}
+                />
               </>
             )}
           </>
