@@ -344,8 +344,10 @@ export const RELEASES: Release[] = [
     // Moved again by docs/whats-new-report-pdfs (2026-12-21; was: '2026-12-21T06:46:00Z'): the report PDFs release is
     // published at the minute below, directly below this one, above the reports count every row release, so the placeholder is that same minute. The minute is the entry minute given for pull request #1259 (squash 18bf7cd3c4), which went live on 2026-12-21.
     // Moved again by docs/whats-new-phone-lists-and-retry (2026-12-21; was: '2026-12-21T07:23:00Z'): the phone lists and retry release is
-    // published at the minute below, directly below this one, above the report PDFs release, so the placeholder is that same minute. PLACEHOLDER MINUTE: the phone update is not live yet; the reviewer replaces it with the first whole minute after the phone update goes live, here and in the release below.
-    publishedAt: '2026-12-21T10:51:00Z',
+    // published at the minute below, directly below this one, above the report PDFs release, so the placeholder is that same minute. That minute is the first whole minute after the phone update went live.
+    // Moved again by whatsnew/phone-long-counts (2026-12-21; was: '2026-12-21T10:51:00Z'): the long cycle counts on the phone release is
+    // published at the minute below, directly below this one, above the phone lists and retry release, so the placeholder is that same minute. That minute is the first whole minute after the phone update went live.
+    publishedAt: '2026-12-21T17:22:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -430,6 +432,32 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // Published at 2026-12-21T17:22:00Z, the first whole minute after the phone update went live. The Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from: the phone change that makes a long open cycle count open right away and keeps typing a count in step on a long list. Nothing else about counting changed, and the entry says no more than that. No time in seconds is stated on purpose.
+  // - audience: cycle_counts:read or stock:adjust with the Cycle counts module, the same audience as the phone entry about a long open cycle count arriving with its lines (the permissions the count screen checks).
+  {
+    id: 'phone-long-counts-open-quickly-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Long cycle counts open quickly on the phone',
+    summary:
+      'In the iPhone app, a cycle count with hundreds or thousands of lines now opens right away, and typing a count keeps up with you on a long list.',
+    publishedAt: '2026-12-21T17:22:00Z',
+    entries: [
+      {
+        id: 'phone-long-counts-open-quickly',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Long cycle counts open quickly on the phone',
+        whatChanged:
+          'A cycle count with hundreds or thousands of lines now opens right away on the phone, and typing a count keeps up with you on a long list.',
+        whyItMatters: 'You can start counting a long list without waiting, and what you type shows as you type it.',
+        howItAffectsYou: 'Nothing else about counting changed. Shorter counts look and work as before.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
       },
     ],
   },
