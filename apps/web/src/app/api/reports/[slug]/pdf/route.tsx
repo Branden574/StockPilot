@@ -6,6 +6,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { prefetchImagesAsDataUris, prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
 import { REPORT_PDF_SECTIONS } from '@/lib/pdf/report-configs';
+import { reportPdfTooManyRowsReason } from '@/lib/pdf/report-row-limit';
 import {
   ReportTablePdf,
   type ReportSection,
@@ -40,6 +41,18 @@ function parseDays(raw: string | null): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return RANGE_DEFAULT;
   return Math.min(Math.max(Math.floor(n), 1), 365);
+}
+
+/**
+ * A PDF past REPORT_PDF_MAX_ROWS is refused here, with its sentence, before
+ * any photo is fetched or byte rendered. `shorterPeriod`: the report's rows
+ * follow a period the caller can shorten.
+ */
+function refuseTooManyRows(rowCount: number, shorterPeriod: boolean): void {
+  const reason = reportPdfTooManyRowsReason(rowCount, { shorterPeriod });
+  if (reason) {
+    throw new ServiceError('validation_error', reason, { reason: 'too_many_rows', count: rowCount });
+  }
 }
 
 /** Same filename convention as the CSV dispatcher: `{slug}-{stamp}-{suffix}.pdf`. */
@@ -173,6 +186,7 @@ export async function GET(
       subtitle = charterLabel
         ? `as of ${formatDateForPdf(new Date(), orgTimeZone)} · Charter: ${charterLabel}`
         : `as of ${formatDateForPdf(new Date(), orgTimeZone)}`;
+      refuseTooManyRows(data.rows.length, false);
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
       const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
@@ -233,6 +247,7 @@ export async function GET(
       const data = await reportsSvc.reorderForecast();
       title = 'Reorder forecast';
       subtitle = `as of ${formatDateForPdf(new Date(), orgTimeZone)}`;
+      refuseTooManyRows(data.rows.length, false);
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
       const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
@@ -259,6 +274,7 @@ export async function GET(
     } else if (slug === 'supplier-scorecard') {
       const days = parseDays(url.searchParams.get('days'));
       const data = await reportsSvc.supplierScorecard(days);
+      refuseTooManyRows(data.rows.length, false);
       title = 'Supplier scorecard';
       subtitle = `Last ${days} days`;
       suffix = `${days}d`;
@@ -289,6 +305,7 @@ export async function GET(
       title = 'Velocity class';
       subtitle = `Last ${days} days · A=${data.summary.A} B=${data.summary.B} C=${data.summary.C} D=${data.summary.D}`;
       suffix = `${days}d`;
+      refuseTooManyRows(data.rows.length, false);
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
       // N4: this report lists every item, and a long list with photos took 60
       // to 239 seconds. It prints photos for the first rows only, and says so.
@@ -328,6 +345,7 @@ export async function GET(
       title = 'Dead stock';
       subtitle = `Stagnant ${days}+ days · total carrying ${formatCurrencyForPdf(data.totalCarryingValue)}`;
       suffix = `${days}d`;
+      refuseTooManyRows(data.rows.length, false);
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
       const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
@@ -353,6 +371,7 @@ export async function GET(
     } else if (slug === 'bundle-activity') {
       const days = parseDays(url.searchParams.get('days'));
       const data = await reportsSvc.bundleActivity(days);
+      refuseTooManyRows(data.rows.length, false);
       title = 'Bundle activity';
       subtitle = `Last ${days} days`;
       suffix = `${days}d`;
@@ -381,6 +400,7 @@ export async function GET(
       subtitle = cutSubtitle ? `Last ${days} days · ${cutSubtitle}` : `Last ${days} days`;
       footerNote = bundleShortagesCutCopy(data.readCut) ?? undefined;
       suffix = `${days}d`;
+      refuseTooManyRows(data.rows.length, true);
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
       const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
@@ -405,6 +425,7 @@ export async function GET(
       title = 'Shrinkage';
       subtitle = `Last ${days} days · total units ${formatNumberForPdf(data.totalUnits)} · cost impact ${formatCurrencyForPdf(data.totalCost)}`;
       suffix = `${days}d`;
+      refuseTooManyRows(data.rows.length, true);
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
       const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
@@ -460,6 +481,7 @@ export async function GET(
       // Every supplier's points in one chronological list, in the page's
       // order (costHistoryRows).
       const allPoints = costHistoryRows(data.series);
+      refuseTooManyRows(allPoints.length, true);
 
       sections = [
         {
