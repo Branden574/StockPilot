@@ -147,4 +147,41 @@ describe('GET /api/reports/[slug]/pdf: the row limit', () => {
     const r = await get('velocity-class', '?days=90');
     expect(r.status).toBe(200);
   });
+
+  it('bundle shortages: a cut read keeps its footer and subtitle when the file fits, and the limit still refuses a long one', async () => {
+    const row = (i: number) => ({
+      itemId: `item-${i}`,
+      itemName: `Made up item ${i}`,
+      itemSku: `SKU-${i}`,
+      events: 1,
+      unitsShort: 1,
+      lastShortAt: null,
+    });
+    const spy = vi.spyOn(ReportsService.prototype, 'bundleShortages').mockResolvedValue({
+      rangeDays: 90,
+      rows: [row(1)],
+      totalEvents: 1,
+      totalUnitsShort: 1,
+      readCut: { counted: 50000, total: 61200 },
+    } as never);
+    const ok = await get('bundle-shortages', '?days=90');
+    expect(ok.status).toBe(200);
+    const props = (vi.mocked(renderToStream).mock.calls.at(-1)?.[0] as unknown as {
+      props: { footerNote?: string };
+    }).props;
+    expect(props.footerNote).toContain('Only the most recent 50,000 of 61,200 shortage events');
+
+    spy.mockResolvedValue({
+      rangeDays: 90,
+      rows: Array.from({ length: 4_001 }, (_, i) => row(i)),
+      totalEvents: 4_001,
+      totalUnitsShort: 4_001,
+      readCut: { counted: 50000, total: 61200 },
+    } as never);
+    const refused = await get('bundle-shortages', '?days=90');
+    expect(refused.status).toBe(400);
+    expect(refused.body?.message).toBe(
+      'Too many rows for one PDF (4,001; the limit is 4,000). Choose a shorter period, or download the CSV instead.',
+    );
+  });
 });
