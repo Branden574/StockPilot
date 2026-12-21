@@ -307,7 +307,39 @@ export const RELEASES: Release[] = [
     // published at 2026-12-14T22:17:00Z, directly below this one, above the authenticator code release, so the placeholder is that same minute.
     // Moved again by docs/whats-new-authenticator-set-up-list (2026-12-15; was: '2026-12-14T22:17:00Z'): the web and phone release of the Authenticator set-up list is
     // published at 2026-12-15T02:30:00Z, directly below this one, above the pending invitations release, so the placeholder is that same minute.
-    publishedAt: '2026-12-15T02:30:00Z',
+    // Moved again by docs/whats-new-item-pickers (2026-12-15; was: '2026-12-15T02:30:00Z'): the web release of the five item pickers searching the server is
+    // published at 2026-12-15T06:08:00Z, directly below this one, above the Authenticator set-up list release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-export-photos-counts-tabs (2026-12-15; was: '2026-12-15T06:08:00Z'): the web release of larger exports, photo changes in Place an Order, true Accounts counts and background tabs is
+    // published at 2026-12-15T07:44:00Z (the first whole minute at or after the last of the five went live), directly below this one, above the item boxes release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-long-lists-imports-order-form (2026-12-15; was: '2026-12-15T07:44:00Z'): the web release of the long lists, purchase order imports and the public order form is
+    // published at 2026-12-15T09:49:00Z (the first whole minute at or after the last of the three went live), directly below this one, above the exports, photos, Accounts counts and tabs release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-photos-and-import-lines (2026-12-15; was: '2026-12-15T09:49:00Z'): the phone release of Place an Order photos and the import review lines is
+    // published at 2026-12-15T10:15:00Z, directly below this one, above the long lists release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-purchase-order-lines-and-import-re-parse (2026-12-15; was: '2026-12-15T10:15:00Z'): the purchase order lines and import re-parse release is
+    // published at the minute below, directly below this one, above the phone photos release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-receive-lines-and-scan-notice (2026-12-15; was: '2026-12-15T10:56:00Z'): the phone receive lines and scan notice release is
+    // published at the minute below, directly below this one, above the purchase order lines and import re-parse release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-order-load-error (2026-12-15; was: '2026-12-15T11:17:00Z'): the phone order load error release is
+    // published at the minute below, directly below this one, above the phone receive lines release, so the placeholder is that same minute.
+    // Moved again by whatsnew/assign-delivery-list-2026-12 (2026-12-15; was: '2026-12-15T13:26:00Z'): the assign delivery list release is
+    // published at 2026-12-15T17:56:00Z, directly below this one, above the phone order load message release, so the placeholder is that same minute.
+    // Moved again by whatsnew/tracking-page-return-button-2026-12 (2026-12-15; was: '2026-12-15T17:56:00Z'): the tracking page return button release is
+    // published at 2026-12-15T18:33:00Z, directly below this one, above the assign delivery list release, so the placeholder is that same minute.
+    // Moved again by whatsnew/authenticator-change-emails (2026-12-15; was: '2026-12-15T18:33:00Z'): the authenticator change emails release is
+    // published at 2026-12-15T21:56:00Z, directly below this one, above the tracking page return button release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-purchase-order-status (2026-12-19; was: '2026-12-15T21:56:00Z'): the purchase order status release is
+    // published at 2026-12-19T09:00:00Z, directly below this one, above the authenticator change emails release, so the placeholder is that same minute. STAND-IN MINUTE: the release is not live yet; the reviewer replaces it with the real minute at release.
+    // Moved again by docs/whats-new-public-order-lists-rentals (2026-12-19; was: '2026-12-19T09:00:00Z'): the public order lists and rental items release is
+    // published at 2026-12-19T09:30:00Z, directly below this one, above the purchase order status release, so the placeholder is that same minute. STAND-IN MINUTE: the release is not live yet; the reviewer replaces it with the real minute at release.
+    // Moved again by docs/whats-new-public-order-lists-rentals (2026-12-19; was: '2026-12-19T09:30:00Z'): the public order lists and rental items release is
+    // published at 2026-12-19T18:32:00Z (the real minute: migration 0636 went live 2026-12-19T18:31:02Z), directly below this one, above the purchase order status release, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-long-lists-load-more (2026-12-20; was: '2026-12-19T18:32:00Z'): the long Items and Books lists release is
+    // published at 2026-12-20T18:25:00Z, directly below this one, above the public order lists and rental items release, so the placeholder is that same minute. The minute is the first whole minute after pull request #1249 (squash b324bbe523) went live at 2026-12-20T18:24:43Z.
+    // Moved again by docs/whats-new-phone-reinstall-sign-in (2026-12-20; was: '2026-12-20T18:25:00Z'): the phone reinstall sign-in release is
+    // published at the minute below, directly below this one, above the long Items and Books lists release, so the placeholder is that same minute. The minute is the first whole minute after the phone update went live at 2026-12-20T20:51:55Z.
+    // Moved again by docs/whats-new-charter-lists (2026-12-21; was: '2026-12-20T20:52:00Z'): the item forms charter lists release is
+    // published at the minute below, directly below this one, above the phone reinstall sign-in release, so the placeholder is that same minute. The minute is the first whole minute after the phone update went live at 2026-12-21T00:13:52Z.
+    publishedAt: '2026-12-21T00:14:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -391,6 +423,701 @@ export const RELEASES: Release[] = [
           "Before, the app always followed your phone's light or dark setting, with no way to choose.",
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-21T00:14:00Z: the real minute, the first whole minute after the phone update went live at 2026-12-21T00:13:52Z (web: pull request #1255, squash e746a8789b on main). The Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from (e746a8789b, which holds pull request #1255):
+  // - 'the charter list now offers only the charters you work in': packages/core/src/inventory/charter-scope.ts, chartersMemberMayPick and pairsMemberMayPick (the same canWorkInCharter rule the save applies); the web lists come from apps/web/src/server/services/warehouse-charters.ts (listPairsMayPick) and the phone's from apps/mobile/src/lib/new-item-charters.ts (chartersForNewItem).
+  // - 'Items (new and edit), Books (new, edit and import), and a new Rentals item': app/(dashboard)/dashboard/inventory/new/page.tsx and inventory/[id]/edit/page.tsx, books/new, books/[id]/edit and books/import, rentals/items/new (each reads the narrowed pairs).
+  // - 'the charter for items choice when you approve a purchase order import': components/po-imports/po-import-detail.tsx (itemCharters, from chartersMemberMayPick; the bill-to choice keeps the full list); the page passes charterChooser from purchase-orders/imports/[id]/page.tsx.
+  // - 'the phone: New item and the purchase order import approve sheet': apps/mobile/app/item/new.tsx (offeredCharters) and apps/mobile/app/po-import/[id].tsx.
+  // - 'owners, admins, managers and members assigned to a whole warehouse see the same lists as before': charter-scope.ts canWorkInCharter (manager or above, and an assignment with no charter limit, work in every charter) and chartersMemberMayPick (warehouse null and manager or above offers all).
+  // - 'Generic is still offered': each form keeps its Generic choice (new-item screen clearLabel="Generic"; the web forms add it themselves); the list narrows only the named charters.
+  // - 'on an edit form the item's own charter stays in the list': chartersMemberMayPick keepCharterId and pairsMemberMayPick keep, passed from the edit pages with the record's own charter.
+  // - 'No charters you work in here.': apps/mobile/app/item/new.tsx emptyText (shown when the organization has charters but none is offered).
+  // - 'Before, ... was offered every charter and told so on save': the refusal sentence is CHARTER_NOT_YOURS_COPY in charter-scope.ts, the one the earlier release item-saves-need-a-charter-the-member-works-in describes.
+  // - audience: none on the entry or the release; everyone who uses the web app or the phone app, as the phone reinstall sign-in and phone sync label entries (the forms it names are on several screens with different permissions, so no one permission names them all).
+  // - deliberately NOT mentioned (internal): the assignment read, the warehouse links the lists are built from, and what a save accepted before.
+  {
+    id: 'item-forms-offer-your-charters-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Item forms offer only the charters you work in',
+    summary:
+      'On the web and in the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), when you add or edit an item, the charter list offers only the charters you work in.',
+    publishedAt: '2026-12-21T00:14:00Z',
+    entries: [
+      {
+        id: 'item-forms-offer-your-charters',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'The charter list on item forms offers only your charters',
+        whatChanged:
+          'When you add or edit an item, the charter list now offers only the charters you work in. This is on Items (new and edit), Books (new, edit and import), a new Rentals item, and the "charter for items" choice when you approve a purchase order import, and on the phone in New item and the purchase order import approve sheet. On the phone, if none is offered the list says "No charters you work in here."',
+        whyItMatters: 'Before, you were offered charters you could not save under, and a save under one of them was refused.',
+        howItAffectsYou:
+          'Owners, admins, managers and members assigned to a whole warehouse see the same lists as before. Generic (no charter) is still offered, and on an edit form the item\'s own charter stays in the list.',
+        whatToDo: 'No action needed. If a charter you expect is missing, ask a workspace admin for access to it.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-20T20:52:00Z: the real minute, the first whole minute after the phone update went live at 2026-12-20T20:51:55Z (runtime 1.5.0, from main 1007150c15, pull request #1253). The Liquid Glass placeholder above takes the same minute. The update is JS only: the runtime stays 1.5.0.
+  // Where each sentence comes from (apps/mobile at 1007150c15, which holds pull request #1253; plain description in DK sec-1212/s156/r2-body.md, draft in DK sec-1215/s156-r2-whatsnew-draft.md):
+  // - 'after StockPilot is deleted from the phone and installed again, the app asks you to sign in': src/lib/install-marker.ts lines 148-189 (checkInstallationAtStart and runStartCheck): a start with no installation record and a stored sign-in removes the stored sign-in (lines 168-175) and ends it for that phone only (line 176-182 and src/lib/end-stored-session.ts lines 1-5, scope local); src/lib/supabase.ts lines 145-175 (the check and what it removes) and 177-190 (the storage the client reads waits for the check), so the app opens at the sign-in screen. Why a reinstall shows no record: install-marker.ts lines 3-11 (the record lives in the app's own storage, which goes away with the app; the sign-in is kept in the Keychain, which does not).
+  // - 'A phone that has not opened StockPilot since before the mid-December update is asked to sign in once': install-marker.ts lines 49-52 and 54-66 (the record is written by the start check and, in the earlier 2026-12-14 update, at every start: that update's call is removed from app/_layout.tsx, lines 25 and 43-45 of the old file); a phone that never opened that update has a stored sign-in and no record, so the same rule (lines 163-175) asks it to sign in once, and the record is then written (lines 191-196), so it is asked only once.
+  // - 'Your workspace choice is kept': supabase.ts lines 145 and 163-167 remove only the sign-in entries (SESSION_KEY_SUFFIXES: the sign-in, its code verifier and its user); the choices are kept under the 'workspace.' prefix (src/lib/account-eviction.ts lines 186-193), which the check never touches; install-marker.ts lines 16-18 says the record key is outside that prefix.
+  // - 'A normal start is unchanged': install-marker.ts line 160 (a record that is there returns 'kept' and changes nothing), and lines 142-146 and 161-163, 185-188 (a read that is refused or does not answer changes nothing, so the person stays signed in and the check runs again at the next start).
+  // - 'Sign in as usual': the screen is the sign-in screen, app/(auth)/sign-in.tsx; this change adds no screen and no message (the diff touches no screen file).
+  // - audience: none on the entry or the release; everyone who uses the phone app, as the phone sync label and order load entries before it.
+  // - deliberately NOT mentioned (internal): the installation record, the stored sign-in's parts, the request that ends the sign-in for that phone, the timeouts.
+  {
+    id: 'phone-reinstall-asks-for-sign-in-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: a reinstalled app asks you to sign in again',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), after you delete StockPilot and install it again, the app asks you to sign in.',
+    publishedAt: '2026-12-20T20:52:00Z',
+    entries: [
+      {
+        id: 'phone-reinstall-asks-for-sign-in',
+        category: 'improved',
+        area: 'Security',
+        title: 'After the app is deleted and installed again, the phone asks you to sign in',
+        whatChanged:
+          'In the phone app, after StockPilot is deleted from the phone and installed again, the app now asks you to sign in. A phone that has not opened StockPilot since before the mid-December update is asked to sign in once.',
+        whyItMatters: 'A new install of the app starts at the sign-in screen, not as whoever was signed in before.',
+        howItAffectsYou:
+          'Your workspace choice is kept. A normal start, with no delete in between, is unchanged: you stay signed in.',
+        whatToDo: 'Sign in as usual.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-20T18:25:00Z (the first whole minute after pull request #1249, squash b324bbe523 on main, went live at 2026-12-20T18:24:43Z). The Liquid Glass placeholder above takes the same minute. Web registry only; the phone app is not changed.
+  // Where each sentence comes from (paths under apps/web/src; sources: DK sec-1215/keyset-web-user-facing.md, every line below read again in apps/web at b324bbe523):
+  // - 'more than 2,000 rows': lib/inventory/instant-mode.ts line 72 (INSTANT_MODE_MAX_ROWS = 2000); the Items page (app/(dashboard)/dashboard/inventory/page.tsx lines 963-975) and the Books page (app/(dashboard)/dashboard/books/page.tsx lines 745-757) read the paged first page only when the list is over that cap and the sort is one the paged read offers.
+  // - 'Last updated, Name, SKU or On hand, in either direction': lib/inventory/keyset-read.ts lines 31-39 (KEYSET_SORTS: updated, name, sku and qty, each _asc and _desc); the words are the sort menu's own, components/inventory/inventory-table.tsx lines 668-675 ('Last updated (newest)', 'Last updated (oldest)', 'Name (A to Z)' and (Z to A), 'SKU' both ways, 'On hand (high to low)' and (low to high)). The arrows of the menu are not written out.
+  // - 'Showing N of M': lib/inventory/keyset-read.ts line 131 (showingText), shown by components/inventory/use-paged-read.tsx line 158; N counts items, not rack lines (distinctItemCount, keyset-read.ts line 125, use-paged-read.tsx line 140).
+  // - 'a Load more button' and 'adds the next rows below the ones shown': use-paged-read.tsx lines 174-181 (the button, 'Loading...' while it works) and lines 81-122 (loadMore asks for the next page and appends it with appendDroppingSeen, line 110, defined at keyset-read.ts lines 117-121, which drops an item already on screen).
+  // - 'in place of numbered pages': components/inventory/inventory-table.tsx line 1837 (showPagination is false when paged.active) and lines 3892-3893 (PagedReadFooter shown instead of the Pagination).
+  // - 'That did not load. Try again.': use-paged-read.tsx lines 182-186, after a load that failed (the catch at lines 118-120 and the not-ok answer at line 101).
+  // - 'This list changed while you were reading it. Start again from the top.' and the button 'Start again from the top': keyset-read.ts lines 135-136 (KEYSET_START_AGAIN_TEXT); use-paged-read.tsx lines 165-170 (the sentence and the button); the button refreshes the page (startAgain, lines 123-125); shown after a refused request (status 400 or 503, lines 97-100).
+  // - the note about groups: keyset-read.ts lines 139-140 (KEYSET_PLAIN_NOTE) shown by use-paged-read.tsx lines 160-163 only in plain mode, which is a very long list (keyset-read.ts lines 8-10 and 138).
+  // - 'lists of 2,000 rows or fewer, and lists sorted by Created, keep their numbered pages': inventory-table.tsx line 1837 (showPagination unchanged when paged is not active); keyset-read.ts lines 29-30 (created and cost sorts are not offered and keep the fixed slices); the menu words 'Created (newest)' and 'Created (oldest)' are inventory-table.tsx lines 676-677. The Items page asks for the paged read only for the product list (inventory/page.tsx line 964, itemType === 'product'); the entry does not name that rule.
+  // - 'rows, filters, search and the value shown under the list read as before': keyset-web-user-facing.md item 3; the list's value footer is read as before (inventory/page.tsx lines 980-989, books/page.tsx lines 759-765).
+  // - 'the phone app is not changed': no file under apps/mobile uses the list page route or its database function (keyset-web-user-facing.md, Phone app).
+  // - audience: items:read, the permission both pages check before reading (inventory/page.tsx line 241, books/page.tsx line 199); the Books module is not named, because the Items page needs no module and the entry covers both lists.
+  // - deliberately NOT mentioned (internal): the database function, the request route and its rate limit, the cursor, the unit ceiling, the fall back to fixed slices when the read fails (nothing is shown), and that a row edited between two presses can move.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'long-lists-load-more-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Long Items and Books lists load more rows past 2,000',
+    summary:
+      'On the web, an Items or Books list of more than 2,000 rows now shows "Showing N of M" and a "Load more" button, so you can keep loading until every row is shown.',
+    publishedAt: '2026-12-20T18:25:00Z',
+    entries: [
+      {
+        id: 'items-and-books-long-lists-load-more',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'A long Items or Books list shows "Showing N of M" and a "Load more" button',
+        whatChanged:
+          'On the web, an Items or Books list of more than 2,000 rows, sorted by Last updated, Name, SKU or On hand in either direction, now ends with "Showing N of M" and a "Load more" button, in place of numbered pages. Each press of "Load more" adds the next rows below the ones shown, so every row can be reached. If a load fails, the page says "That did not load. Try again." If the list changed while you were reading it, it says "This list changed while you were reading it. Start again from the top." and shows a "Start again from the top" button.',
+        whyItMatters: 'You can keep loading until every row of a long list is shown, in the order you chose.',
+        howItAffectsYou:
+          'Lists of 2,000 rows or fewer, and lists sorted by Created, keep their numbered pages. Rows, filters, search and the value shown under the list read as before. On a very long list, a note says that groups are drawn only from the rows loaded so far, and that a group may gain more rows as you load more. The phone app is not changed.',
+        whatToDo: 'No action needed. Press "Load more" to see the next rows of a long list.',
+        audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-19T18:32:00Z, the first whole minute after the database changes of pull requests #1245 (migration 0635, live 2026-12-19T18:23:53Z) and #1246 (migration 0636, live 2026-12-19T18:31:02Z) went live. The Liquid Glass placeholder above takes the same minute. Web registry only.
+  // Where each sentence comes from (supabase/migrations/0635_orders_are_created_through_the_placing_function.sql and 0636_an_order_with_a_rental_item_is_not_approved_or_held.sql, and apps/web/src/server/services/order-rental-refusal.ts); only the rule a person meets is written:
+  // - 'the item lists on public order pages no longer include kits or rental items': 0635 rule 4, the public link's eligible-item list (public_link_eligible_items) never contains a rental item or a kit (the two added predicates on is_rental and is_bundle).
+  // - 'cannot be approved or given a pick slip': 0636 rule 1, an order with a line whose item is a rental item does not move into approved or pick_slip_generated; the rule is on the data and has no exemption for any role.
+  // - the quoted words: order-rental-refusal.ts, the 'order' screen: "<item name> is a rental item and can't be on an order." followed by NEXT_STEP.order, "Remove it from the order, then try again." The item name is the one the person sees on the order; the entry quotes the words after it.
+  // - 'remove that item from the order and approve again': the same NEXT_STEP.order sentence, on the order's own screen where a line can be removed.
+  // - 'Rental items are lent out from Rentals': 0636 WHY (a rental item belongs to Rentals and is lent out and taken back there).
+  // - deliberately NOT mentioned (internal): the triggers, the hold refusal for an order, the hints and details, the other rules of 0635, how an order could be made before, and any way round the rules.
+  // - audience: orders:approve (the people who approve orders and give pick slips) or public_links:manage (the people who manage public order links), as the earlier entries have them.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'public-order-lists-and-rental-orders-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Public order pages leave out kits and rental items, and an order with a rental item cannot be approved',
+    summary:
+      'The item lists on public order pages no longer include kits or rental items. An order that contains a rental item cannot be approved or given a pick slip.',
+    publishedAt: '2026-12-19T18:32:00Z',
+    entries: [
+      {
+        id: 'public-order-lists-and-orders-with-rental-items',
+        category: 'improved',
+        area: 'Orders',
+        title: 'Public order pages leave out kits and rental items, and an order with a rental item cannot be approved',
+        whatChanged:
+          'The item lists on public order pages no longer include kits or rental items. An order that contains a rental item cannot be approved or given a pick slip. The message names the item and says it "is a rental item and can\'t be on an order. Remove it from the order, then try again."',
+        whyItMatters: 'Rental items are lent out from Rentals, and a kit is not an order item, so neither is offered on a public order page or approved on an order.',
+        howItAffectsYou:
+          'Public order pages list neither kits nor rental items. Approving an order, or giving it a pick slip, is refused for everyone while the order has a rental item.',
+        whatToDo: 'If an order is refused for a rental item, remove that item from the order and approve again. Rental items are lent out from Rentals.',
+        audience: { anyPermission: ['orders:approve', 'public_links:manage'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-19T18:10:00Z, the first whole minute after the database change of pull request #1243 (migration 0633) went live (2026-12-19T18:09:56Z). Web registry only; the phone app only shows the status the server gives it.
+  // Where each sentence comes from (supabase/migrations/0633_purchase_order_status_line_by_line.sql, function recompute_po_status):
+  // - 'fully received only when every line has been received in full': the function reports 'received' only when no line has quantity_received below quantity_ordered (v_any_short false) and something has been received (header, WHAT CHANGES).
+  // - 'if any line is still short, partially received': any short line with a positive received total gives 'partially_received' (the final else branch).
+  // - 'a line received past its ordered quantity counts as complete': header, WHAT CHANGES ("A line received past its ordered quantity counts as complete"); the comparison is quantity_received < quantity_ordered per line.
+  // - 'an order already shown as fully received stays as it is until something is received or reversed on it': header, WHAT DOES NOT CHANGE ("Orders already 'received' are untouched: nothing is recalculated until the next receipt or reversal on that order").
+  // - 'an order with nothing received works as before': the nothing-received branch is unchanged (header, WHAT DOES NOT CHANGE).
+  // - deliberately NOT mentioned (internal): the function name, the totals, the lock timeout, the pgTAP test.
+  // - audience: purchase_orders:read and the purchase_orders module, as the receive screen entry of the phone receive lines release has it.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'purchase-order-received-line-by-line-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'A purchase order shows as fully received only when every line is complete',
+    summary:
+      'A purchase order now shows as fully received only when every one of its lines has been received in full. If any line is still short, the order shows as partially received.',
+    publishedAt: '2026-12-19T18:10:00Z',
+    entries: [
+      {
+        id: 'purchase-order-received-only-when-every-line-is',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'A purchase order is fully received only when every line is complete',
+        whatChanged:
+          'The status of a purchase order is now decided line by line. The order shows as fully received only when every line has been received in full. If any line is still short, the order shows as partially received, even when another line was received over its ordered amount. A line received over its ordered amount counts as complete.',
+        whyItMatters: 'A short line is no longer hidden by extra units on another line, so the order stays open until every line is complete.',
+        howItAffectsYou:
+          'An order that was already fully received keeps that status until something is received or reversed on it. An order with nothing received works as before.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T21:56:00Z, the minute pull request #1237 (main 056d08065c) went live (2026-12-15T21:56Z). The Liquid Glass placeholder above takes the same minute. Web registry only; the phone What's New is not changed.
+  // Where each sentence comes from (apps/web at 056d08065c):
+  // - 'emails you ... when an authenticator is added to or removed from your account': src/server/security/authenticator-change-mails.ts (the person part: one email per recorded added or removed event, to that account); the email is renderAuthenticatorChangedEmail in src/lib/email/es/families/security.ts (about lines 1650-1790): "An authenticator was added to / removed from your StockPilot account on <when>".
+  // - 'within about 15 minutes': authenticator-change-mails.ts WAIT (a row is looked at once it is 5 minutes old) plus the frequent job that runs it (app/api/cron/schedule-reminders/route.ts); the 15-minute figure is the reviewer's, an upper bound for the wait plus the job's own schedule, so the text says 'about'.
+  // - 'the time, shown in UTC': whenWords() in authenticator-change-mails.ts (toLocaleString in UTC, then " UTC"); the email's detail grid in security.ts shows Added/Removed and Kind.
+  // - 'the kind, for example an authenticator app': kindWords() in authenticator-change-mails.ts: totp 'Authenticator app', phone 'Phone number', webauthn 'Security key or passkey'. The text names only the authenticator app, as an example: StockPilot's own screens set up an authenticator app only. A passkey is not named: the hidden factor a passkey set-up makes is not mailed (the file's WHAT IS NOT MAILED block), so the entry does not say a passkey sends this email.
+  // - 'no sign-in link' and the quoted sentence: security.ts, the banner "Was this not you?" with "If this was not you, contact your administrator or StockPilot support right away." and one button to support.
+  // - 'owners and admins ... notice and an email': authenticator-change-mails.ts, the admin part (members with role owner or admin of the organization; notice title "An authenticator was added to a member's account", link /dashboard/settings/security/activity); the email words are authenticatorUnrecordedWords() in security.ts: "An authenticator was added to <who>'s account, and StockPilot has no record of its own set-up for it. If <who> did not do this, contact StockPilot support to recover the account." The entry paraphrases it, because the registry text schema refuses < and >.
+  // - 'works as before': the change adds mail and a notice only; the set-up and removal screens are not part of #1237.
+  // - deliberately NOT mentioned (internal): the audit rows, the once-only markers, the lease and try count, the lookback window, the hidden passkey factor, the cron job.
+  // - audience: none (everyone); the email goes to the person whose account changed, the notice only to owners and admins, as the entry says.
+  {
+    id: 'authenticator-changes-are-emailed-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'You are emailed when an authenticator is added to or removed from your account',
+    summary:
+      'StockPilot now emails you when an authenticator is added to or removed from your account, and tells the owners and admins of your organization when one is added and StockPilot has no record of its own set-up for it.',
+    publishedAt: '2026-12-15T21:56:00Z',
+    entries: [
+      {
+        id: 'authenticator-changes-are-emailed',
+        category: 'new',
+        area: 'Security',
+        title: 'You are emailed when an authenticator is added to or removed from your account',
+        whatChanged:
+          'When an authenticator is added to or removed from your account, StockPilot now emails you, within about 15 minutes. The email gives the time, shown in UTC, and the kind, for example an authenticator app. It has no sign-in link, and it says: "If this was not you, contact your administrator or StockPilot support right away." When an authenticator is added to a member\'s account and StockPilot has no record of its own set-up for it, the owners and admins of the organization get a notice and an email saying so.',
+        whyItMatters:
+          'You hear about a change to how your account signs in, and your administrators hear about one that did not go through the usual set-up.',
+        howItAffectsYou:
+          'Everyone with an account gets the email for their own account. Owners and admins also get the notice for members of their organization. Setting up or removing an authenticator in Settings, Security works as before.',
+        whatToDo: 'No action needed. If an email is not about something you did, contact your administrator or StockPilot support.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T18:33:00Z, the first whole minute after pull request #1230 (squash 589034e856 on main) went live at 2026-12-15T18:32:43Z. The Liquid Glass placeholder above takes the same minute. Web change only.
+  // Where each sentence comes from (apps/web at 589034e856):
+  // - the button and its words: src/components/orders/track-form.tsx lines 337-349: the line "Need to send something back?" and the button "Request a return", in the order summary card (the untitled ExternalCard, line 264) below the status details and above the Items card (line 372); shown when the tracker answers a returnPath.
+  // - a completed order with units handed over shows it with no earlier link: app/api/v1/public/order-requests/[id]/route.ts lines 243-291: status 'completed' (or the legacy 'delivered'), at least one fulfilled unit, the workspace's Returns module on, and a missing link is created there, for the order's own tracking link only (a catalog or shared-link read never gets one). Before (git show 589034e856), the button showed only when a stored link already existed.
+  // - 'orders completed before Returns was turned on, and a few others': the stored link is made when an order completes with Returns on (the route's old comment, 0156), so an order completed earlier had none.
+  // - 'no email is sent': the route comment at line 243-247 (order_return_token_ensure sends no email and claims no marker).
+  // - who sees it: the page is the one opened from the link in the order emails, no account needed; staff screens are not part of the change.
+  // - deliberately NOT mentioned (internal): the link creation itself, the Check again fallback when a link cannot be made, and the legacy delivered status.
+  // - audience: returns:read or returns:manage with the returns module, as the neighbouring Returns entry about return links (return-links-open-for-90-days) has it; the entry is for staff, because requesters may now start returns from older orders.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'tracking-page-return-button-for-older-orders-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'The order tracking page offers Request a return on completed orders that had no return link',
+    summary:
+      'On the order tracking page, a completed order now shows the Request a return button even when no return link had been made for it before.',
+    publishedAt: '2026-12-15T18:33:00Z',
+    entries: [
+      {
+        id: 'tracking-page-shows-request-a-return-on-older-orders',
+        category: 'improved',
+        area: 'Returns',
+        title: 'The tracking page shows Request a return on a completed order that had no return link',
+        whatChanged:
+          'On the order tracking page, the page a requester opens from the link in their order emails, a completed order now shows "Need to send something back?" with the "Request a return" button, under the order\'s status details and above the Items list, even when no return link had been made for it before. This holds when your workspace uses Returns and at least one unit of the order was handed over. Before, the button showed only when a return link already existed, so orders completed before Returns was turned on, and a few others, showed nothing.',
+        whyItMatters:
+          'A requester with an older order can now start a return from the tracking page, without asking your team for a link.',
+        howItAffectsYou:
+          'People who follow an order from its emailed tracking link, including people with no account, see the button. Staff see nothing different on their own screens, and no email is sent.',
+        whatToDo: 'No action needed. You may now receive return requests for older completed orders.',
+        link: { href: '/dashboard/returns', label: 'Open Returns' },
+        audience: { anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T17:56:00Z, the first whole minute after pull request #1229 (squash 205306dc6e on main) went live at 2026-12-15T17:55:31Z. The Liquid Glass placeholder above takes the same minute. Web change; the phone app reads the same list from the server, so no phone update was needed.
+  // Where each sentence comes from (apps/web at 205306dc6e):
+  // - the list no longer offers a disabled member: src/server/lib/order-drivers.ts offerableOrderDrivers drops a member whose profile has disabled_at set; fetchOrderDrivers is the one read for both rosters.
+  // - on the web: app/(dashboard)/dashboard/orders/[id]/page.tsx builds the Assign delivery dialog's list with fetchOrderDrivers (line 625); before it listed every accepted member (or every marked driver).
+  // - in the phone app: app/api/v1/orders/[id]/drivers/route.ts answers the phone's list through the same fetchOrderDrivers, gated on orders:assign_delivery, so the phone shows the same list with no app update.
+  // - the refusal sentence quoted in the entry: "That user is not an active member of this organization." (assign_order_delivery refuses a disabled account with driver_not_member, supabase/migrations/0390_approval_follows_permission.sql lines 183-195; src/server/services/order-requests.ts line 721 words it that way); the reviewer verified a disabled member was refused with it.
+  // - shape rule used: a change that reaches the phone through the server and needs no app update is ONE web entry that says it applies on the web and in the phone app (as the earlier entries 'you see it on the web and in the phone app'), not a phone-form entry (those are for phone updates).
+  // - deliberately NOT mentioned (internal): the members whose act-as seat has run out, the schedule updates, and the organization wording of the schedule updates.
+  // - audience: orders:assign_delivery (the gate of the dialog and of the phone's list route, order page line 475) and the orders module.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'assign-delivery-list-skips-disabled-members-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Assign delivery no longer offers a member whose account is disabled',
+    summary:
+      'On the web and in the phone app, the list of people in Assign delivery no longer includes a member whose account is disabled.',
+    publishedAt: '2026-12-15T17:56:00Z',
+    entries: [
+      {
+        id: 'assign-delivery-list-skips-disabled-members',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'Assign delivery no longer offers a member whose account is disabled',
+        whatChanged:
+          'In Assign delivery, on the web order page and in the phone app, the list of people no longer includes a member whose account is disabled. Before, such a person could be picked, and the assignment was then refused with "That user is not an active member of this organization."',
+        whyItMatters: 'You no longer pick a disabled member and then get that refusal.',
+        howItAffectsYou: 'The phone app shows the same shorter list, and it needs no update.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['orders:assign_delivery'], modules: ['orders'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T13:26:00Z: the real minute, the first whole minute after the phone update of sitting 1215-c was created (runtime 1.5.0, update group ebed777a-ed04-4789-9e89-f9fba1506bf0, created 2026-12-15T13:25:41Z, from the merge commit 2b15b35d3d of pull request #1226). The Liquid Glass placeholder above takes the same minute. The update is JS only: the runtime stays 1.5.0.
+  // Where the sentence comes from (apps/mobile on main at 2b15b35d3d, app/po/[id].tsx, the load() that sets loadError): the text under the title 'Could not load this PO' was `<reason>. If the app was just updated, the server may still be catching up — pull to retry.` and is now `<reason>. If the app was just updated, the server may still be catching up — tap Try again.`; the screen shows a Try again button under it (lines 770-785 of the screen on main, unchanged) and has no pull gesture.
+  // - audience: purchase_orders:read and the purchase_orders module, as the receive screen entry of the phone receive lines release has it.
+  // - deliberately NOT mentioned: the paged sync on that pull request: nobody sees a difference.
+  // - no older entry is edited: the phone receive lines entry names 'Could not load this PO' with Try again and does not quote the old sentence.
+  // - audience of the release: none; the entry carries its own.
+  {
+    id: 'phone-order-load-error-try-again-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: the purchase order load message names the Try again button',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the message shown when a purchase order cannot be loaded now ends with "tap Try again".',
+    publishedAt: '2026-12-15T13:26:00Z',
+    entries: [
+      {
+        id: 'phone-order-load-error-says-tap-try-again',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'On the phone, the purchase order load message says to tap Try again',
+        whatChanged:
+          'In the phone app, when a purchase order cannot be loaded, the message under "Could not load this PO" used to end with "pull to retry". That screen has no pull to refresh, so it now ends with "tap Try again", which is the button on the screen.',
+        whyItMatters: 'The message now names what you can do on that screen.',
+        howItAffectsYou: 'If a purchase order does not load, tap Try again.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T11:17:00Z: the real minute, the first whole minute after the phone update of sitting 1215-b went out (runtime 1.5.0, update group 39b6baf2-567e-4b5b-8a89-c91d6585efc3, created 2026-12-15T11:16:26Z, from #1222, branch phone/sitting-1215-b). The Liquid Glass placeholder above takes the same minute. The update is JS only: app.config.ts is not in the sitting's diff, so the runtime stays 1.5.0.
+  // Where each sentence comes from (apps/mobile on origin/phone/sitting-1215-b b067edff7b; DK/f11/phone1215b/WHATS-NEW-FACTS.md and the second simulator walk in DK/TRACKS.md):
+  // - the receive screen reads every line: app/po/[id].tsx load() calls readPoLines (src/lib/po-lines-read.ts), which reads purchase_order_items page by page, in id order, to the end through fetchAllPages (src/lib/id-batches.ts: 1,000 rows a page, MAX_PAGES_PER_BATCH = 20); before, one select that the data API cut at 1,000 rows. The footer button reads 'Fully received' when `receivable` is false, and receivable is computed over lines (app/po/[id].tsx line 511 and 1091), so with a cut list it could read it while later lines were outstanding; a scan that matches no line in the list shows 'Not on this PO' (line 552).
+  // - a part that cannot be read: readPoLines returns { ok: false, message } and load() sets loadError, shown under the title 'Could not load this PO' with a Try again button that reads again (lines 770-785). An order past the pager's ceiling fails the same way (fetchAllPages never returns a short set), so the entry says 'longer than the phone can read' and gives no number. The load error's own sentence ends with 'pull to retry', which that screen has no pull for (the walk's finding 1); the entry quotes nothing of it and names Try again.
+  // - 'a very long order takes longer to open': the pages are read one after another, one extra request for every 1,000 lines (facts file); the walk saw about 8 seconds to DRAW a 1,203-line order on a development build, which was drawing, not reading, so no timing is written.
+  // - 'only matters for very long orders': orders of 1,000 lines or fewer look as before (facts file); no production figure is given.
+  // - audience of entry 1: purchase_orders:read and the purchase_orders module, as batch 3's order entry has it (the receive screen is reached from an order).
+  // - the scan notice: src/lib/po-import-scan-dropped.ts droppedScanLinesSentence, word for word the web's (apps/web/src/lib/po-imports/scan-dropped.ts droppedScanLinesSentence: compared line by line, the two functions are the same text, including 'N more line was / lines were'); scanDroppedNotice shows it only for source_type 'scan' with a positive droppedLineCount, as app/po-import/[id].tsx header.dropped_notice, in a warning-coloured alert above 'Parsed lines' (lines 938-944). A scan made before the web recorded the count, any other import type and a scan that kept everything show nothing.
+  // - the exact count: app/po-import/[id].tsx HeaderStat 'LINES' value formatLineCount(lineTotal ?? lines.length) (src/lib/po-import-lines.ts, 1,203 style, a comma every three digits); one clause in entry 2, not its own entry.
+  // - entry 2 audience: purchase_orders:read or purchase_orders:manage with the po_imports module, as the earlier import review entry has it (the warning is on the review, which anyone who may open imports sees).
+  // - supersedes, does not edit: the batch 3 entry 'purchase-order-scan-says-when-it-kept-only-part' says 'The phone does not show the warning.' It was true when published and stays true for a phone without this update; entry 2 says that phones with this update show it, and no older entry is edited.
+  // - deliberately NOT announced: the Notifications screen reading nothing while it is not the screen in front and reading once on return (app/(drawer)/notifications.tsx, src/lib/burst-reader.ts). A person sees nothing different, so there is nothing to tell or to do.
+  // - the facts file's 'do not say that receiving was wrong before' is followed: the entry says the list was cut, not that receiving or the order's status was wrong; the footer sentence is said as what the screen could read.
+  // - audience of the release: none; each entry carries its own.
+  {
+    id: 'phone-receive-every-line-and-scan-notice-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: the receive screen shows every line of an order, and the import review warns when a scan kept part',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the receive screen of a purchase order reads every line of the order before it shows it, and the purchase order import review says when a scan kept only part of the document.',
+    publishedAt: '2026-12-15T11:17:00Z',
+    entries: [
+      {
+        id: 'phone-receive-screen-reads-every-line-of-the-order',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'On the phone, the receive screen shows every line of a purchase order',
+        whatChanged:
+          'In the phone app, the receive screen of a purchase order now reads every line of the order before it shows it. Before, it showed the first 1,000 lines. So "Fully received" on the footer now appears only when no line is left to receive, over every line, and scanning an item finds a line past the 1,000th. If a part of the order cannot be read, the screen shows "Could not load this PO" with Try again, instead of a shorter order.',
+        whyItMatters:
+          'This only matters for very long orders; an order of 1,000 lines or fewer looks as before.',
+        howItAffectsYou:
+          'A very long order takes longer to open, because its lines are read in groups of 1,000. If it cannot be read in full, tap Try again.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'phone-import-review-warns-when-a-scan-kept-only-part',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'On the phone, the import review says when a scan kept only part of a document',
+        whatChanged:
+          'In the phone app, the purchase order import review now shows the same warning as the web, above the parsed lines, when a scan kept only part of the document: "Only the first 500 lines of this scan were kept. N more lines were read and left out, so this import is not the whole document. Add the rest another way, for example by scanning the remaining pages as a separate import." N is the number of lines left out. The LINES figure also shows the exact number with a comma, for example 1,203.',
+        whyItMatters: 'It only matters for scans of more than 500 lines; a shorter scan shows no warning.',
+        howItAffectsYou:
+          'This takes the place of the earlier note that the phone does not show the warning, for phones with this update. Scans made before the web began counting the lines left out, and imports that are not scans, show no warning.',
+        whatToDo: 'If you see the warning, add the lines that were left out another way, as the warning says.',
+        audience: { anyPermission: ['purchase_orders:read', 'purchase_orders:manage'], modules: ['po_imports'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T10:56:00Z: the real minute, the first whole minute after the last of its changes, #1219, went live at 10:55:54Z (#1218 went live at 10:26Z). The Liquid Glass placeholder above took the same minute then. The third, #1216 (the order page, PDF, recurring seed and the scan notice), is live on main (8ac78f205a).
+  // Where each sentence comes from (web, at main 8ac78f205a plus origin/fix/import-parse-claims-only-an-open-import f9082c1847 and origin/fix/phone-sync-carries-every-count-line 63b990eb66; DK/f11/polines, importparse and cclines WHATS-NEW-FACTS.md):
+  // - an order carries every line: apps/web/src/server/services/purchase-orders.ts get() reads lines with readAllLines (keyset on the line id, 1,000 a page; a failed read throws, never a short list), used by the order page, the edit page (the draft is saved back from what it loaded) and the PDF (purchase-order-pdf.tsx takes the loaded order); the PDF reads every charge with fetchAllRowsKeyset and a failed read fails the PDF; recurring-pos.ts seeds the template from every line (the Make recurring button is the label in the order page).
+  // - the audience of that entry: purchase_orders:read and the purchase_orders module, as the other purchase order entries have it.
+  // - the scan notice: src/lib/po-imports/scan-dropped.ts droppedScanLinesSentence (quoted word for word), shown on the review page of a scan with droppedLineCount above 0 (po-import-detail.tsx); MAX_SCAN_LINES = 500 (po-scan/limits.ts); a scan made before has no count, so no notice. The phone does not show it: nothing in apps/mobile reads droppedLineCount.
+  // - a re-parse starts only from an open import: po-imports.ts (branch f9082c1847) the claim `.not('status', 'in', '(approved,canceled)')` before anything is read or deleted; a claim that matched no row throws IMPORT_CHANGED_COPY (quoted word for word). The closing write also names status 'parsing' and throws the same sentence. The import keeps its status and purchase order. The sentence about its lines is NOT written: when the closing write finds the import changed, the lines were already rebuilt.
+  // - a re-parse whose result cannot be saved: the closing write error puts the import to 'failed' with PARSE_NOT_SAVED_COPY (quoted word for word; the page shows header.parse_error, po-import-detail.tsx line 522); if that write also fails the import stays 'parsing' and the cause is reported server-side; Re-parse is offered on the web (the facts file and the comment at the put-back write). The facts file's sentence that a re-parse that could not even start answers with the standard try-again error is NOT written: the claim error is thrown as an internal_error carrying the database message, and what the person sees was not traced.
+  // - skip then unskip: po-import-detail.tsx (branch) names itemId in an override only when the person changed it (line 443-444); the server keeps the line's item when itemId is absent (po-imports.ts approve: item_id: o.itemId !== undefined ? o.itemId : l.item_id) and refuses an inventory line with no item with "Line N has no mapped item." The checkbox label is "Skip line N". The phone's override builder does not have the fault (facts file), so the entry says the web.
+  // - the phone count lines: apps/web/src/app/api/v1/mobile/snapshot/cc-lines.ts and line-reread.ts (branch 63b990eb66): a count whose embedded list is full is counted and read page by page when within MAX_REREAD_LINES_PER_PARENT = 5,000 and the 10,000 left of MAX_REREAD_LINES_PER_SNAPSHOT (spent on the open orders first, then the counts); beyond them the count keeps its first 1,000 lines and the snapshot marks it linesCut, which the phone does not yet say. The facts file's plain sentence ("arrive on the phone whole") is too strong and is not used.
+  // - the phone's copy of an open ORDER (also in #1216 and now in the same limits) is NOT announced: the facts say the phone's own receive screen still lists at most 1,000 lines, so a sentence that the phone has every line of an order would promise more than the phone shows.
+  // - no production figure anywhere; the facts file's remark about the largest real document is not used.
+  // - audience of the release: none; each entry carries its own.
+  {
+    id: 'purchase-order-lines-and-import-re-parse-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Purchase orders show every line, a re-parse starts only from an open import, and phone counts keep more lines',
+    summary:
+      'A purchase order shows, prints, edits and repeats every line it has; a scan says when it kept only part of a document; a re-parse starts only from an import that is still open and says so when the result cannot be saved; skipping and unskipping a line keeps its item; and an open cycle count of more than 1,000 lines reaches the phone with its lines, within a limit.',
+    publishedAt: '2026-12-15T10:56:00Z',
+    entries: [
+      {
+        id: 'purchase-order-shows-and-keeps-every-line',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'A purchase order shows, prints, edits and repeats every line it has',
+        whatChanged:
+          "A purchase order's page, its edit page, its PDF (the charges as well as the lines) and the starting point of Make recurring now carry every line of the order. Saving a draft keeps every line. If a part of an order cannot be read, the page or the PDF shows an error instead of a shorter order.",
+        whyItMatters: 'This only matters for very long orders; shorter ones look as before.',
+        howItAffectsYou: 'Open, edit, print or repeat a long order and it is whole.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'purchase-order-scan-says-when-it-kept-only-part',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'The import review says when a scan kept only part of a document',
+        whatChanged:
+          'A scan keeps its first 500 lines. When a scan had more, the import review now shows a warning: "Only the first 500 lines of this scan were kept. N more lines were read and left out, so this import is not the whole document. Add the rest another way, for example by scanning the remaining pages as a separate import." N is the number of lines left out.',
+        whyItMatters: 'It only matters for scans of more than 500 lines; a shorter scan shows no warning.',
+        howItAffectsYou:
+          'Scans made before this change show no warning. The phone does not show the warning.',
+        whatToDo: 'If you see the warning, add the lines that were left out another way, as the warning says.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'import-re-parse-starts-only-from-an-open-import',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Re-parse starts only from an import that is still open',
+        whatChanged:
+          'A re-parse now starts only from an import that is still open, that is, one that has not been approved or cancelled. If the import was approved or cancelled at the moment you pressed Re-parse, the re-parse stops and says: "This import just changed (it may have been approved or cancelled). Reload it to see where it stands." The import keeps its status and its purchase order.',
+        whyItMatters: 'It only matters when an approval or a cancel and a re-parse happen at nearly the same moment; otherwise nothing looks different.',
+        howItAffectsYou: 'If you see that sentence, reload the import to see where it stands.',
+        whatToDo: 'Reload the import if you see the sentence.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'import-re-parse-that-could-not-be-saved-says-so',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'A re-parse whose result could not be saved now says so',
+        whatChanged:
+          'When a re-parse reads the file but cannot save what it found, the import is now marked failed and the page says: "The file was read but the result could not be saved. Re-parse the import to try again." Before, the import stayed on "parsing". If marking it failed cannot be saved either, the import stays on "parsing" and Re-parse is still offered on the web.',
+        whyItMatters: 'It only matters when a save fails during a re-parse; otherwise nothing looks different.',
+        howItAffectsYou: 'The page tells you what to do next: Re-parse the import.',
+        whatToDo: 'Re-parse the import if you see the sentence.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'skipping-and-unskipping-an-import-line-keeps-its-item',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Skipping and then unskipping an import line keeps its item',
+        whatChanged:
+          'On the web import review, ticking and then unticking "Skip line N" on a line that already has an item no longer makes the approval say "Line N has no mapped item." Only clearing the item picker takes the item off a line.',
+        whyItMatters: 'Before, the approval could refuse the line until you picked its item again.',
+        howItAffectsYou: 'A line you skip and unskip keeps the item it had.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'phone-open-cycle-counts-of-more-than-1000-lines-arrive-with-their-lines',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'On the phone, a long open cycle count arrives with its lines',
+        whatChanged:
+          'An open cycle count of more than 1,000 lines now reaches the phone with every line, up to 5,000 lines for one count and 10,000 lines in one sync across the open orders and counts the phone is sent. A count with more lines than that still reaches the phone with its first 1,000.',
+        whyItMatters: 'This only matters for very long counts; shorter ones look as before.',
+        howItAffectsYou: 'The phone gets it at its next sync, with no app update.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T10:15:00Z, the first whole minute after the phone update was created (2026-12-15T10:14:05Z): the update for runtime 1.5.0, update group cbd21510-065b-452b-8301-32d3f3bb5da1, JS only, built from the squash 92e4ca6a74 of pull request #1217 (branch phone/sitting-1215). The Liquid Glass placeholder above takes the same minute. No web change and no database change.
+  // Where each sentence comes from (apps/mobile at 92e4ca6a7; DK/f11/phone1215/WHATS-NEW-FACTS.md):
+  // - photos follow a change on the next visit: src/lib/order-storefront/session.ts focus() reads the photos with visit = true (line 951); readPhotos (lines 727-737) reads them again on a visit when photosDueOnVisit says so, and records this phone's own read time (photosReadAt, line 750). photosDueOnVisit and PHOTO_VISIT_REREAD_MS = 60 * 1000 are in src/lib/order-storefront/setup.ts (lines 157 and 172-178): never read since the warehouse opened, or read a minute ago or more. Inside that minute a changed photo waits for the next visit after it, or a pull down (refresh() passes force, line 938). A read that fails leaves the pictures on screen (readPhotosNow, the facts file). The server side, a photo write expiring the order photo maps, is #1205 (live since 07:17Z).
+  // - "before this update the phone needed a pull down, or up to four hours": PHOTO_REFRESH_MS = 4 hours (setup.ts line 152) and the pull down (refresh(), line 938). The entry says the pull down asked for by the earlier Place an Order photo entry (item-photo-changes-show-in-place-an-order-on-the-next-visit, release exports-photos-accounts-counts-and-background-tabs-2026-12) is no longer needed on the phone. That earlier entry is NOT edited: it was true when published, and registry.test.ts and the other release tests do not require an older entry to be revised when a later one supersedes a sentence of it (each pins its own text).
+  // - photos audience: orders:request and the Orders module, the gate of the phone storefront (as the phone order entries have it).
+  // - the import review: app/po-import/[id].tsx reads the first page with the exact count (line 432, count: 'exact'; PO_IMPORT_LINES_PAGE = 500, src/lib/po-import-lines.ts), prints LINES from that count (line 832, lineTotal), says "Showing the first 500 of N lines." (linesCutSentence, po-import-lines.ts, shown at line 960), offers the next 500 lines on a button (showMoreLabel, "Show N more lines", lines 972-981; the page is read after the last shown line_number, line 550), and withholds Approve until every line is shown (everyLineShown, line 605; the sentence at lines 962-966). Before: the screen read .limit(500) and printed LINES from the array length (the header comment of po-import-lines.ts). The total worked out from the lines when the document has none shows only when every line is shown (the facts file).
+  // - the import review says nothing about the server: whether the server approves lines past 1,000 was changed by #1213 (web, in the long lists release), not by this update, so this entry does not say that every line of any size is approved.
+  // - import review audience: purchase_orders:read or purchase_orders:manage with the po_imports module: the drawer link and the scan entry are for purchase_orders:manage (src/screens/po-imports.tsx line 109), and the facts file says members who may open imports see the review while Approve and Cancel are for those who manage; both permissions are named so nobody who can open the review is left out.
+  // - deliberately NOT announced: the Notifications screen reading once per burst of live updates (src/lib/burst-reader.ts, app/(drawer)/notifications.tsx line 125). The facts file says a person sees nothing different, so there is nothing for a reader to act on or notice; an entry would only claim "faster", which is not measured.
+  // - not in this update, so not mentioned: the receive screen, the scan notice and the Notifications focus rule (a later phone update).
+  // - audience of the release: none; each entry carries its own.
+  {
+    id: 'phone-order-photos-and-import-review-lines-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: order photos follow a photo change, and the import review shows every line',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), Place an Order shows a changed item photo the next time you visit it, without a pull down, and the purchase order import review shows the true number of lines and lets you load all of them.',
+    publishedAt: '2026-12-15T10:15:00Z',
+    entries: [
+      {
+        id: 'phone-order-photos-follow-a-photo-change-on-the-next-visit',
+        category: 'improved',
+        area: 'Orders',
+        title: 'On the phone, Place an Order shows a changed photo on your next visit, without a pull down',
+        whatChanged:
+          'In the phone app, an item photo that was added, replaced or removed, on the web or on the phone, now shows the next time you open or return to Place an Order, without pulling down. This holds when the phone has not read the photo list in the last minute and is online; within that minute a changed photo waits for your next visit after it, or a pull down. If the read fails, the pictures already on the screen stay. The pull down that the earlier Place an Order photo note asked for on the phone is no longer needed.',
+        whyItMatters:
+          'Before this update, the phone showed a changed photo after a pull down, or up to four hours later.',
+        howItAffectsYou:
+          'Open Place an Order, or come back to it, and the photos are the current ones. Pulling down still reads everything again at once.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['orders:request'], modules: ['orders'] },
+      },
+      {
+        id: 'phone-po-import-review-shows-every-line',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'On the phone, the purchase order import review shows the true line count and every line',
+        whatChanged:
+          'In the phone app, the purchase order import review now shows the true number of lines next to LINES, where it used to stop at 500. When an import has more than 500 lines, the first 500 are shown with "Showing the first 500 of N lines." and a button for the next lines, 500 at a time, for example "Show 500 more lines". Approve appears once every line is shown.',
+        whyItMatters:
+          'It matters for imports longer than 500 lines: before, the screen showed 500 lines as if they were all of them.',
+        howItAffectsYou:
+          'An import of 500 lines or fewer looks as before, apart from the exact count. The lines past the first 500 are read when you tap the button. When the document has no total of its own, the total worked out from its lines shows once every line is shown.',
+        whatToDo: 'No action needed. To approve a long import, tap the button until every line is shown.',
+        audience: { anyPermission: ['purchase_orders:read', 'purchase_orders:manage'], modules: ['po_imports'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T09:49:00Z (the first whole minute at or after the last of the three went live: 2026-12-15T09:49:00Z; the last of the three went live at 09:48:17Z); the Liquid Glass placeholder above takes the same minute: three web changes, pull requests #1212 (merge c448fea21c), #1213 (merge 06a8bc1fd4) and #1214 (merge 0aaea3b53a), no database change and no phone change.
+  // Where each sentence comes from (paths under apps/web/src; the lines are checked against origin/main 0aaea3b53 after the three merged):
+  // - the Customers list and the Price lists list: server/services/customers.ts listPage (limit CUSTOMERS_LIST_LIMIT + 1, line 205; cut when more than the limit, line 225) and the price lists page (limit PRICE_LISTS_LIST_LIMIT + 1, line 418; cut, line 426); CUSTOMERS_LIST_LIMIT = 500 and PRICE_LISTS_LIST_LIMIT = 200 (lib/list-limit-copy.ts lines 22 and 25); the two sentences are CUSTOMERS_LIST_LIMIT_COPY and PRICE_LISTS_LIST_LIMIT_COPY (lib/list-limit-copy.ts lines 28 and 31), shown under the cut list (components/customers/customers-panel.tsx lines 230 and 717) from the page (app/(dashboard)/dashboard/customers/page.tsx lines 78-79, 134-135).
+  // - the family suggestions: server/services/product-group-linking.ts (scan of FAMILY_SCAN_LIMIT = 1,000, lib/list-limit-copy.ts line 34; a one-row probe after a read that filled the scan sets scanCut, lines 174-178); the sentence is FAMILY_SCAN_LIMIT_COPY (lib/list-limit-copy.ts line 37), shown by app/(dashboard)/dashboard/product-groups/link/page.tsx lines 81-83. What is suggested does not change (DK/f11/cuts4/body.md).
+  // - "Before, these lists ended without a word": DK/f11/cuts4/body.md (What was wrong).
+  // - the phone snapshot flags of the same pull request (openPOsCut, openCycleCountsCut, app/api/v1/mobile/snapshot/route.ts) are not announced: no phone screen reads them.
+  // - entry 1 audience: none. The three screens have different gates (Accounts: customers:manage and the b2b_portal module; Review product families: sports:manage and the sports module), which one audience cannot name together, so the entry is shown to every member, as #1203's entry was.
+  // - approving an import reads every line: server/services/po-imports.ts get() reads the lines through readAllLines (lines 596 and 608-630: pages of PAGE_SIZE by line_number, a failed or non-advancing page throws), and approve() reads through get() (line 1776), so it works from every line; the review page (app/(dashboard)/dashboard/purchase-orders/imports/[id]/page.tsx line 76) and the CSV export (app/api/po-imports/[id]/export.csv/route.ts line 111) read through the same get(). Before: one select answered at most 1,000 rows (the comment at po-imports.ts lines 589-595; DK/f11/importlines/WHATS-NEW-FACTS.md). The facts file says no import is near that size, so the entry says only that it matters for imports longer than 1,000 lines and claims nothing about any order.
+  // - the phone: the phone's approve button calls the same server step, but no phone file changed, and its own review list still shows only the first 500 lines of a very large import (the facts file); the entry therefore says nothing about the phone.
+  // - entry 2 audience: purchase_orders:manage and the po_imports module, the gate of the imports pages (app/(dashboard)/dashboard/purchase-orders/imports/page.tsx line 99, server/services/po-imports.ts line 364).
+  // - the public order link: server/services/public-catalog.ts CATALOG_LIMIT = 500 (line 113); pickShownEligible takes the first CATALOG_LIMIT of the eligible items by display name (lines 416-444); getPublicCatalogViewForLink returns the items and the total (line 462); the sentence is publicCatalogCutCopy (lib/list-limit-copy.ts lines 71-75), shown only above 500 by app/r/[token]/page.tsx (lines 300 and 333). Every item shown can be ordered: the submit check asks about exactly the submitted ids (app/api/v1/public/order-requests/route.ts lines 491-516, fetchAllRowsByIds). Its photo is shown when it has one: app/api/v1/public/catalog-thumbnails/route.ts signs for pickShownEligible's items, the items the page shows. The other items of a long link cannot be reached from the page (facts file).
+  // - entry 3 audience: public_links:manage, the people who manage public links (as the public visibility entry has it); shoppers are not members and are not told. No production figure is given: the facts file says no link is near 500 items today.
+  // - audience of the release: none.
+  {
+    id: 'long-lists-imports-and-the-public-order-form-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Long lists say when they stop, import approval reads every line, and long public order links say their size',
+    summary:
+      'Customers, price lists and item family suggestions now say so when they stop before the end of a very long list. Approving a purchase order import reads every line, which matters for imports longer than 1,000 lines. A public order link with more than 500 items says how many items it holds.',
+    publishedAt: '2026-12-15T09:49:00Z',
+    entries: [
+      {
+        id: 'lists-say-when-they-stop-before-the-end',
+        category: 'improved',
+        area: 'Customers',
+        title: 'Customers, price lists and item family suggestions say when they stop before the end',
+        whatChanged:
+          'The Customers list and the Price lists list on Accounts, and the suggestions on Review product families, now say so when they stop before the end. Accounts shows the 500 newest customers and the first 200 price lists by name, and says "Showing the 500 newest customers." or "Showing the first 200 price lists by name." under a list that is cut. The suggestions are worked out from the first 1,000 ungrouped items by name, and the page says so when there are more.',
+        whyItMatters: 'Before, these lists ended without a word, so a very long list looked complete.',
+        howItAffectsYou:
+          'You see a sentence only when a list is longer than the page shows. The rows shown, their order and what is suggested are the same as before. This matters only for very long lists.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'purchase-order-import-approval-reads-every-line',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Approving a purchase order import reads every line of the import',
+        whatChanged:
+          'Approving a purchase order import now reads every line of the import, however long, and the review page and the CSV export of the import carry every line too. If a part of the import cannot be read, the approval stops with an error instead of using part of it. Before, an import of more than 1,000 lines was approved into an order holding only its first 1,000 lines.',
+        whyItMatters: 'It matters only for imports longer than 1,000 lines.',
+        howItAffectsYou:
+          'Nothing changes for an import of 1,000 lines or fewer, for who can approve, or for how lines are matched to items.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'public-order-links-with-over-500-items-say-how-many',
+        category: 'improved',
+        area: 'Public request links',
+        title: 'A public order link with more than 500 items says how many items it holds',
+        whatChanged:
+          'A public order link that offers more than 500 items in the chosen warehouse shows the first 500 by name and says "Showing the first 500 of N items.", where N is the number of items the link offers. Every item shown can be ordered, and its photo is shown when it has one. A link that offers 500 items or fewer is unchanged.',
+        whyItMatters: 'Before, a link with more items than the page shows did not say so.',
+        howItAffectsYou:
+          'The other items of such a link still cannot be reached from the page. This matters only for links with more than 500 items.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['public_links:manage'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T07:44:00Z, the first whole minute at or after the last of the five went live (07:43:24Z); the Liquid Glass placeholder above takes the same minute: five web changes, pull requests #1204 (merge 378dbee531, live 07:02:11Z), #1205 (5070eb17b4, live 07:17:18Z), #1206 (c7d6265fa1, live 07:19:56Z), #1208 (444671513c, live 07:24:41Z) and #1209 (6796f1d49c, live 07:43:24Z), no database change and no phone change.
+  // Where each sentence comes from:
+  // - the CSV limit of 100,000 rows: EXPORT_CSV_ROW_LIMIT in lib/exports/export-limits.ts; the file that reaches it ends with one line that says it stopped there (lib/exports/csv-stream.ts), and the export window says so before the download (exportLimitNote in lib/exports/export-limits.ts, shown by components/inventory/export-builder/export-builder-dialog.tsx).
+  // - the list's order up to 10,000 rows: EXPORT_SORTED_ROW_LIMIT in lib/exports/export-limits.ts (inventory-export.ts plans the order and reads the rows by id); past it the window says "Past 10,000 rows the file is not in the list's order." (exportOrderNote). A selection is written in the sort the list showed (app/api/inventory/export/route.tsx, the selected scope) and holds at most 10,000 items: ids max(10_000) in lib/exports/export-request.ts (inventoryExportRequestSchema).
+  // - Excel and PDF hold the first 1,000 rows: EXPORT_FILE_ROW_LIMIT in lib/exports/export-limits.ts; exportLimitNote is shown under the format cards (export-builder-dialog.tsx) and exportFileLimitNote is the line inside the file.
+  // - Cancel, the X, Escape and a click outside stop a running download: the onOpenChange handler of the Dialog and the Cancel button in export-builder-dialog.tsx (abortRef.current?.abort()); the request is stopped through the signal passed to downloadInventoryExport (lib/download-export.ts).
+  // - the progress line: stageLabel in export-builder-dialog.tsx ("Preparing N items..." with formatCount of exportFileRows, which is the rows the file holds, lib/exports/export-limits.ts).
+  // - the old note: main before #1204 (c7d6a3cf6) apps/web/src/app/api/inventory/export.csv/route.ts line 141 wrote `# truncated at ${ROW_CAP} rows of ${result.total}` with ROW_CAP = 10_000 (and export/route.tsx the same for the PDF and Excel footer), while the rows read were clamped to 1,000, so "the note that came with the file named a limit of 10,000".
+  // - "Before, every export stopped at 1,000 rows": the API's page size, max_rows = 1000 in supabase/config.toml (EXPORT_PAGE_SIZE says so in lib/exports/export-limits.ts), under the old export routes' own ROW_CAP of 10,000 and their note "truncated at 10000 rows" (apps/web/src/app/api/inventory/export.csv/route.ts and export/route.tsx before #1204; DK/f11/exports/DEEP-DIVE.md section 1).
+  // - exports audience: items:export, the permission the export route checks (app/api/inventory/export/route.tsx can(ctx, 'items:export')) and the one the pages pass to show the Export button (components/inventory/bulk-actions.tsx, inventory-table.tsx).
+  // - photos: the two Place an Order photo maps are cached for four hours (revalidate: 4 * 60 * 60 in server/loaders/orders-new-catalog.ts, the web map, and server/loaders/orders-phone-catalog.ts, the phone map). After #1205 each photo write (add, replace, remove: app/api/v1/items/[id]/images/route.ts, server/actions/item-images.ts, and duplicate-item.ts) expires that organization's two maps now (server/services/lib/orders-photo-map-expiry.ts expireOrdersPhotoMaps, tag from orders-photo-map-tag.ts), so the next read builds them again. Entries built before the deploy age out within four hours as before (the pull request body, Scope).
+  // - photos, what is NOT said: nothing about a broken image. The pull request states it is not proven whether a removed or replaced photo showed as a broken image or as the old picture, so the entry says only that Place an Order kept using what it held from before the change.
+  // - photos, the phone: the phone keeps its own stored copy of the photo map and reads it again only when it is four hours old, when an image failed to load, or on a pull to refresh (apps/mobile/src/lib/order-storefront/setup.ts PHOTO_REFRESH_MS and photosNeedRefresh; src/lib/order-storefront/session.ts readPhotos(gen, force): refresh() passes true, focus() passes false). The pull is the RefreshControl of the order catalog screen (apps/mobile/src/components/order-storefront/catalog-screen.tsx, onRefresh calls session.refresh()), so the entry says pull down on the phone and that without a pull it can still take up to four hours; the web shows the change on the next open.
+  // - photos audience: orders:request and the Orders module, the gate of Orders > New (app/(dashboard)/dashboard/orders/new/page.tsx), and the same pair the phone storefront entries use.
+  // - Accounts: "Catalog (N)" uses customer.catalog_count and "N priced items" uses list.item_count (components/customers/customers-panel.tsx; the counts are the database's own, server/services/customers.ts); the rows drawn stay capped at DETAIL_ROWS_PER_PARENT = 1000 (server/services/customers.ts), and the sentence is entriesCutCopy in lib/list-limit-copy.ts: "Showing the first 1,000 of N entries." Before, the number was the length of the rows drawn, so it stopped at 1,000. Nothing about who can see or change the lists changed (customers.ts diff, the draft DK/f11/custtotals/whats-new.md).
+  // - Accounts audience: customers:manage and the b2b_portal module, the page's own gate (app/(dashboard)/dashboard/customers/page.tsx), as the other Accounts entries have it.
+  // - tabs: components/realtime/permissions-realtime.tsx: a hidden tab only remembers the change (dirtyWhileHiddenRef) and refreshes once, with one notice, when it is visible again (the visibilitychange handler); a visible tab waits PERMISSION_REFRESH_DELAY_MIN_MS (300) plus a random part of PERMISSION_REFRESH_DELAY_SPREAD_MS (1_700) before the refresh, so about two seconds at most; the notice titles are "Your access was updated", "Access granted" and "Access updated" (permissionChangeMessage). A change that follows another within 800 ms of a refresh waits the existing 800 ms debounce as well, so a burst can run a little past two seconds. The notification bell's matching change (components/dashboard/notification-bell.tsx) is not announced: a person cannot see it.
+  // - Excel entry (#1209 (6796f1d49c), branch fix/excel-library-loads-on-the-server, DK/f11/exceljs/body.md): the Items Excel and PDF export (one route, app/api/inventory/export/route.tsx), the Item cost history Excel download (app/api/reports/item-cost-history/xlsx/route.ts, button "Excel" on reports/item-cost-history/page.tsx) and the ISBN reading from an uploaded .xlsx (app/api/books/extract-isbns and extract-isbns-ai through lib/xlsx-to-csv.ts; the buttons "Extract from file" and "Extract with AI" in components/books/bulk-isbn-import.tsx, page "Bulk ISBN import") could not load their Excel library; CSV export (export.csv) was unaffected. No date or duration is stated: the start is inferred from the code history, not observed. It leads the release because it is a fix for everyone, and no audience because the three screens have different gates (items:export, reports access, books import).
+  // - audience of the release and of the tabs entry: none, every member is told about the Excel fix and the tabs. The other three entries carry their own audiences because each names a different permission and module, so a reader sees exactly the entries whose screens they can open; the release is hidden from nobody.
+  {
+    id: 'exports-photos-accounts-counts-and-background-tabs-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Exports hold up to 100,000 rows, photo changes show in Place an Order, and Accounts counts are true',
+    summary:
+      'Excel and PDF exports of items, the Excel download on Item cost history and reading ISBNs from an Excel file had stopped working and work again. A CSV export now holds up to 100,000 rows. A changed item photo shows in Place an Order on the web the next time you open it, and on the phone after a pull down. Accounts shows true counts. A background tab waits for you before it shows an access change.',
+    publishedAt: '2026-12-15T07:44:00Z',
+    entries: [
+      {
+        id: 'excel-exports-and-excel-isbn-reading-work-again',
+        category: 'fixed',
+        area: 'Web app',
+        title: 'Excel and PDF item exports, Item cost history in Excel and reading ISBNs from Excel work again',
+        whatChanged:
+          'Exporting items or books to Excel or PDF from the export window, downloading Item cost history as Excel, and "Extract from file" or "Extract with AI" on an uploaded Excel (.xlsx) file in Bulk ISBN import had stopped working, and work again. CSV export kept working throughout.',
+        whyItMatters: 'Those downloads and that upload step failed for everyone who tried them.',
+        howItAffectsYou:
+          'Excel and PDF exports of items, the Excel download on Item cost history, and ISBNs from an uploaded Excel file work again. Excel and PDF item exports still hold the first 1,000 rows; choose CSV for more.',
+        whatToDo: 'If an Excel or PDF export failed for you recently, try it again.',
+      },
+      {
+        id: 'csv-export-holds-100000-rows-and-says-what-each-file-holds',
+        category: 'improved',
+        area: 'Items and Books',
+        title: 'A CSV export holds up to 100,000 rows, and the export window says what each file holds',
+        whatChanged:
+          'A CSV export of items or books now holds up to 100,000 rows, and a CSV of up to 10,000 rows, or a selection of up to 10,000 items, follows the order of the list you were looking at. Excel and PDF files hold the first 1,000 rows, and the export window says so under the file formats when a view or selection has more. Cancel, the X, Escape or a click outside the window now stop a download that is running, and the progress line names the rows, for example "Preparing 1,000 items…". Before, every export stopped at 1,000 rows.',
+        whyItMatters:
+          'A larger export left rows out, and the note that came with the file named a limit of 10,000.',
+        howItAffectsYou:
+          'To export more than 1,000 items, choose CSV. Past 10,000 rows the CSV is not in the list\'s order, and past 100,000 rows it ends with one line that says where it stopped; the export window tells you both before you download.',
+        whatToDo: 'No action needed. Choose CSV to export a large list in full.',
+        audience: { anyPermission: ['items:export'] },
+      },
+      {
+        id: 'item-photo-changes-show-in-place-an-order-on-the-next-visit',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'A changed item photo shows in Place an Order on the next visit',
+        whatChanged:
+          'A photo added to an item, replaced or removed now shows in Place an Order on the web the next time you open it. In the phone app, pull down on Place an Order to refresh and it shows the change; without a pull the phone can still take up to four hours. Before, a change could take up to four hours to show on the web, and a pull on the phone did not show it either.',
+        whyItMatters:
+          'Place an Order kept using the photos it held from before your change for up to four hours.',
+        howItAffectsYou:
+          'On the web, open Place an Order after you change an item photo. On the phone, pull down on Place an Order first. A photo changed before this update can still take up to four hours to show.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['orders:request'], modules: ['orders'] },
+      },
+      {
+        id: 'accounts-counts-show-the-true-totals',
+        category: 'fixed',
+        area: 'Customers',
+        title: 'Accounts shows the true count of catalog entries and priced items',
+        whatChanged:
+          'On Accounts, "Catalog (N)" for an account and "N priced items" for a price list now show the true number of entries. A list of more than 1,000 entries still shows its first 1,000 and says so, for example "Showing the first 1,000 of 1,250 entries."',
+        whyItMatters:
+          'Before, the number counted only the entries the page listed, so it stopped at 1,000.',
+        howItAffectsYou:
+          'The number next to Catalog and next to a price list is the real total. Who can see or change these lists has not changed.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      },
+      {
+        id: 'background-tabs-wait-to-show-access-changes',
+        category: 'improved',
+        area: 'Web app',
+        title: 'A tab in the background waits for you before it shows an access change',
+        whatChanged:
+          'A browser tab in the background no longer shows the notice that your access changed, or refreshes, while it is hidden; it does both when you come back to it. A tab you are looking at still follows a permission change within about two seconds.',
+        whyItMatters: 'An access change is shown when you can see it.',
+        howItAffectsYou: 'Switch back to the tab and it refreshes once and shows the notice.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-15T06:08:00Z, the first whole minute at or after the web was live (the production deployment of the merge, 5be4f6ff8, completed 06:07:25Z); the Liquid Glass placeholder above takes the same minute: one web change, pull request #1201, no database change and no phone change.
+  // Where each sentence comes from:
+  // - the five screens: Vendor item mappings and Unit-of-measure conversions (Admin), Item cost history (Reports), Recurring purchase orders (Purchase orders), Accounts (Customers). Before, the first two offered the first 500 items and the other three the first 1,000.
+  // - the search: the shared item box in components/inventory/server-item-picker.tsx (two or more characters ask for matches by name or SKU; with fewer, the loaded items are listed); the sets each screen offers are fixed in lib/item-picker-sets.ts and are the sets the screens offered before.
+  // - the names: the Vendor item mappings and Unit-of-measure conversions pages read the name of a mapped or converted item that is not among the loaded ones (server/lib/item-picker-labels.ts); the Item cost history page reads a linked item by its id when it is not among the loaded ones.
+  // - the count line: itemPickerCutCopy in lib/list-limit-copy.ts, shown only when there are more items than the list holds.
+  // - audience: none. The five screens have different permission and module checks, which one audience cannot name together, so the entry is shown to every member, as the entries whose screens differ are.
+  {
+    id: 'item-boxes-on-five-screens-search-all-items-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Any item can be chosen on five screens, however many items you have',
+    summary:
+      'The item box on Vendor item mappings, Unit-of-measure conversions, Item cost history, Recurring purchase orders and Accounts searches all of your items as you type. Before, the first two offered only the first 500 items and the other three only the first 1,000.',
+    publishedAt: '2026-12-15T06:08:00Z',
+    entries: [
+      {
+        id: 'item-boxes-on-five-screens-search-all-items',
+        category: 'improved',
+        area: 'Items and reports',
+        title: 'Type two or more letters of a name or SKU to find any item on five screens',
+        whatChanged:
+          'The item box on Vendor item mappings, Unit-of-measure conversions, Item cost history, Recurring purchase orders and Accounts now searches all of your items as you type. Before, Vendor item mappings and Unit-of-measure conversions offered only the first 500 items, and the other three screens only the first 1,000, so a later item could not be chosen. An existing mapping or conversion now shows the item\'s name instead of a long code, and a link to Item cost history for any item you can see now opens it. When the list under an empty box shows only the first items, it says how many items there are.',
+        whyItMatters:
+          'An organization with more items than a box offered could not choose some of them on these screens.',
+        howItAffectsYou:
+          'Type two or more letters of a name or SKU and the matching items appear. Each screen offers the same kinds of items it offered before.',
         whatToDo: 'No action needed.',
       },
     ],

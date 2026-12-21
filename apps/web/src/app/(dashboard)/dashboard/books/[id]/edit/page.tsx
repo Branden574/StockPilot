@@ -24,7 +24,6 @@ import { CategoriesService } from '@/server/services/categories';
 import { ChartersService } from '@/server/services/charters';
 import { ServiceError } from '@/server/services/context';
 import { CustomFieldsService } from '@/server/services/custom-fields';
-import { LOOKUP_ROW_CEILING } from '@/server/services/lib/lookup-ceiling';
 import { readCharterLabels } from '@/server/services/lib/unoffered-choices';
 import { InventoryService } from '@/server/services/inventory';
 import { ItemGroupingService } from '@/server/services/item-grouping';
@@ -166,7 +165,7 @@ export default async function EditBookPage({
     itemTags,
     warehouses,
     charters,
-    warehouseCharters,
+    warehouseChartersRead,
     customFieldDefs,
     { sizeScales, sizeScaleSystems },
   ] = await Promise.all([
@@ -177,11 +176,19 @@ export default async function EditBookPage({
     tagsSvc.listForItem(id),
     warehousesSvc.listNames(),
     chartersSvc.list(),
-    whChartersSvc.listPairs(),
+    whChartersSvc.listPairsMayPick({
+      // The record's own link stays, so its stored charter stays visible.
+      keep: {
+        warehouseId: (item.warehouse_id as string | null) ?? null,
+        charterId: (item.charter_id as string | null) ?? null,
+      },
+    }),
     customFieldsSvc.listDefinitions('item'),
     // B27: the same facts as Edit item, for the boxes a Sports category asks for.
     loadItemFormSizeScales(supabase),
   ]);
+
+  const { pairs: warehouseCharters, capped: warehouseChartersCapped } = warehouseChartersRead;
 
   // The record's own charter when the active list lacks it (an archived or
   // inactive charter keeps its links and the records that carry it): its name
@@ -302,7 +309,7 @@ export default async function EditBookPage({
             // listPairs stops at LOOKUP_ROW_CEILING links (B47): at that many,
             // a pair missing from the list may exist, so the form keeps the
             // record's charter on a warehouse change and the save checks it.
-            warehouseChartersCapped={warehouseCharters.length >= LOOKUP_ROW_CEILING}
+            warehouseChartersCapped={warehouseChartersCapped}
             forcedWarehouseId={forced}
             warehouseLabel={terminology.warehouse_singular}
             charterLabel={terminology.charter_singular}

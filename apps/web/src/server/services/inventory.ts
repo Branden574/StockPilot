@@ -16,6 +16,20 @@ import { isRackShelfLocation, isSystemLocation } from '@/lib/locations/groups';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { INSTANT_MODE_MAX_ROWS } from '@/lib/inventory/instant-mode';
+import {
+  isKeysetSort,
+  isMissingFunctionError,
+  KEYSET_CURSOR_MAX_CHARS,
+  KEYSET_PAGE_ROWS,
+  KEYSET_PAGE_UNITS,
+  KEYSET_UNIT_CEILING,
+  KeysetCursorRefusedError,
+  KeysetUnavailableError,
+  parseKeysetAnswer,
+  type KeysetAnswer,
+  type KeysetSort,
+  type KeysetView,
+} from '@/lib/inventory/keyset-read';
 import { encodedInValueLength, IN_FILTER_MAX_VALUES } from '@/lib/supabase/in-filter';
 
 import type {
@@ -130,7 +144,7 @@ import {
   openingUnconfirmedError,
   withSavedIds,
 } from './opening-stock';
-import { fetchAllRows } from './lib/paginate';
+import { fetchAllRows, PAGE_SIZE } from './lib/paginate';
 import { postgrestErrorText } from './lib/postgrest-error';
 import { audit, auditMany, type AuditEvent, type AuditPayload } from './audit';
 import { dispatchEvent } from './integration-events';
@@ -1292,6 +1306,22 @@ export interface InventoryExportItemRow {
   updated_by: string | null;
 }
 
+/** The reads of an items export: see InventoryService.exportReader. */
+export interface InventoryExportReader {
+  /** Up to one page in the list's own order, with the exact size of the view. */
+  firstInSortOrder(): Promise<{ items: InventoryExportItemRow[]; total: number }>;
+  /** One page in id order after `after` (null: from the start); `next` is null on the last page. */
+  pageById(after: string | null): Promise<{ items: InventoryExportItemRow[]; next: string | null }>;
+  /**
+   * The ids of the view in the list's own order (the caller's sort, then id),
+   * read as light pages with the caller's own client. It plans an ORDER only:
+   * which rows the file holds is decided by the id walk, never by this list.
+   * `onlyIds` keeps just those ids and stops once all are found; the walk
+   * never reads past `maxPages` pages.
+   */
+  orderPlan(opts?: { onlyIds?: ReadonlySet<string>; maxPages?: number }): Promise<string[]>;
+}
+
 /**
  * A viewer's category grants (up to 10,000; B90) are a DEFENSIVE filter: RLS already
  * enforces them. In a URL they stack onto everything else the query carries
@@ -1801,7 +1831,14 @@ export class InventoryService {
     columns: string,
     from: number,
     to: number,
-    opts: { narrow?: (q: any) => any; count?: 'exact' } = {},
+    opts: {
+      narrow?: (q: any) => any;
+      count?: 'exact';
+      /** Read in this column's order first (the list's own sort), id breaking ties. */
+      sort?: { col: string; asc: boolean };
+      /** Only rows whose id is after this one (the export's keyset pages). */
+      afterId?: string;
+    } = {},
   ) {
     let sumQuery = this.ctx.supabase
       .from('inventory_items')
@@ -1822,8 +1859,203 @@ export class InventoryService {
     }
     sumQuery = this.applyContentFilters(sumQuery, filters);
     if (opts.narrow) sumQuery = opts.narrow(sumQuery);
+    if (opts.afterId !== undefined) sumQuery = sumQuery.gt('id', opts.afterId);
+    if (opts.sort) sumQuery = sumQuery.order(opts.sort.col, { ascending: opts.sort.asc });
     // Stable sort keeps each row on exactly one page across the loop.
     return sumQuery.order('id', { ascending: true }).range(from, to);
+  }
+
+  /**
+   * THE PAGED READ PAST THE WEB CAP (F11-6 step b): one page of the Items or Books list read by the database
+   * function inventory_list_page (migration 0631), as the CALLER (their own client: row level security decides
+   * what is counted and returned; the function is SECURITY INVOKER and only ever sees the filters built here).
+   * Returns the ids of the page in order, each row's unit key, the exact row total, the mode the function
+   * answered in ('units' up to its ceiling, 'plain' above) and the opaque cursor for the next page.
+   *
+   * The filters are the list's own, normalized by buildItemListValueFilters (the same helper the value footer
+   * uses) with the caller's scope: the readable warehouses and a viewer's category grants. Nothing of the
+   * cursor widens anything: scope and filters come from this call every time.
+   *
+   * Throws KeysetUnavailableError when the function is not in the database (the caller keeps today's fixed
+   * slices) and KeysetCursorRefusedError when it refused the cursor (22023: start again from the top). NOT A
+   * SNAPSHOT: a row edited between two pages can move across the cursor.
+   */
+  async listKeysetPage(
+    filters: ItemListFilters,
+    args: {
+      view: KeysetView;
+      sort: KeysetSort;
+      cursor: string | null;
+      units?: number;
+      rows?: number;
+    },
+  ): Promise<KeysetAnswer> {
+    if (!isKeysetSort(args.sort)) {
+      throw new ServiceError('validation_error', 'That sort is not offered for a list this long.');
+    }
+    if (args.cursor !== null && (typeof args.cursor !== 'string' || args.cursor.length === 0 || args.cursor.length > KEYSET_CURSOR_MAX_CHARS)) {
+      throw new KeysetCursorRefusedError('the cursor is not one this list made');
+    }
+    const units = Math.min(Math.max(1, Math.floor(args.units ?? KEYSET_PAGE_UNITS)), 500);
+    const rows = Math.min(Math.max(1, Math.floor(args.rows ?? KEYSET_PAGE_ROWS)), 1000);
+    const viewerGrantsRead = this.viewerCategoryGrants();
+    const access = await getWarehouseAccess(this.ctx);
+    const emptyAnswer: KeysetAnswer = { mode: 'units', ceiling: KEYSET_UNIT_CEILING, total: 0, next: null, rows: [] };
+    // As listPlanRows: a member with no readable warehouse reads nothing, so the function is not asked.
+    if (!access.hasAllAccess && access.readableIds.length === 0) return emptyAnswer;
+    let grants: Set<string> | null = null;
+    try {
+      grants = await viewerGrantsRead;
+    } catch {
+      // As list(): the row level security policy still enforces the same visibility.
+    }
+    // As listPlanRows and the other reads: a non-null EMPTY grant set reads nothing (getGrantedCategoryIdsForViewer
+    // answers null for a viewer with no grants at all, which is not narrowed).
+    if (grants !== null && grants.size === 0) return emptyAnswer;
+    const pFilters = buildItemListValueFilters(filters, { access, categoryGrants: grants ? [...grants] : null });
+    const { data, error } = await (
+      this.ctx.supabase as unknown as {
+        rpc: (
+          fn: string,
+          args: Record<string, unknown>,
+        ) => PromiseLike<{ data: unknown; error: { code?: string; message?: string; hint?: string } | null }>;
+      }
+    ).rpc('inventory_list_page', {
+      p_organization_id: this.ctx.organizationId,
+      p_view: args.view,
+      p_filters: pFilters,
+      p_sort: args.sort,
+      p_cursor: args.cursor,
+      p_units: units,
+      p_rows: rows,
+    });
+    if (error) {
+      if (isMissingFunctionError(error)) throw new KeysetUnavailableError();
+      if (error.code === '22023') throw new KeysetCursorRefusedError();
+      throw new ServiceError('internal_error', postgrestErrorText(error));
+    }
+    const answer = parseKeysetAnswer(data);
+    if (!answer) {
+      throw new ServiceError('internal_error', 'The paged list read came back in a shape that was not expected.');
+    }
+    return answer;
+  }
+
+  /**
+   * The reads of an items export, in the caller's own view: list()'s
+   * warehouse scope, a viewer's category grants and every filter of the view
+   * (filteredScanPage), read with the caller's own client so the row rules
+   * apply to every page. No placement, no value total: the export uses none.
+   *
+   *  - firstInSortOrder(): up to one page in the list's own order (the
+   *    caller's sort, then id), with the exact size of the view. A view that
+   *    fits one page is written in this order, as it always was.
+   *  - pageById(after): one page in id order after `after`. An id is the one
+   *    key no edit changes, so a record that exists for the whole walk is
+   *    read exactly once whatever is edited meanwhile; a record added during
+   *    the walk is in the file only if its id sorts after where the walk is.
+   *    `next` is set when the DATABASE returned a full page (before a viewer's
+   *    grants drop rows), which is when there may be more.
+   */
+  async exportReader(filters: ItemListFilters = {}): Promise<InventoryExportReader> {
+    const viewerGrantsRead = this.viewerCategoryGrants();
+    const access = await getWarehouseAccess(this.ctx);
+    const none = !access.hasAllAccess && access.readableIds.length === 0;
+    let grantsInUrl: string[] | null = null;
+    let granted: Set<string> | null = null;
+    let noGrants = false;
+    if (!none && this.ctx.role === 'viewer') {
+      try {
+        const cats = await viewerGrantsRead;
+        if (cats !== null) {
+          if (cats.size === 0) noGrants = true;
+          else {
+            if (grantsFitInUrl(cats)) grantsInUrl = [...cats];
+            granted = cats;
+          }
+        }
+      } catch {
+        // As list(): the DB RLS policy still enforces the same visibility.
+      }
+    }
+    const empty = none || noGrants;
+    const sort = SORT_MAP[filters.sort ?? 'updated_desc'] ?? SORT_MAP.updated_desc;
+    const narrow = (q: any) =>
+      grantsInUrl
+        ? // in-list-bound: grantsFitInUrl keeps this under GRANTS_IN_URL_MAX_CHARS
+          q.in('category_id', grantsInUrl)
+        : q;
+    type Page = {
+      data: InventoryExportItemRow[] | null;
+      error: { message: string } | null;
+      count?: number | null;
+      status?: number;
+    };
+    return {
+      firstInSortOrder: async () => {
+        if (empty) return { items: [], total: 0 };
+        const res = (await this.filteredScanPage(
+          filters,
+          access,
+          INVENTORY_LIST_COLUMNS,
+          0,
+          PAGE_SIZE - 1,
+          { narrow, count: 'exact', sort },
+        )) as unknown as Page;
+        if (res.error) throw new ServiceError('internal_error', postgrestErrorText(res.error, res));
+        return { items: keepGranted(res.data ?? [], granted), total: res.count ?? 0 };
+      },
+      pageById: async (after) => {
+        if (empty) return { items: [], next: null };
+        const res = (await this.filteredScanPage(
+          filters,
+          access,
+          INVENTORY_LIST_COLUMNS,
+          0,
+          PAGE_SIZE - 1,
+          { narrow, ...(after === null ? {} : { afterId: after }) },
+        )) as unknown as Page;
+        if (res.error) throw new ServiceError('internal_error', postgrestErrorText(res.error, res));
+        const raw = res.data ?? [];
+        return {
+          items: keepGranted(raw, granted),
+          next: raw.length >= PAGE_SIZE ? (raw[raw.length - 1] as { id: string }).id : null,
+        };
+      },
+      orderPlan: async (opts = {}) => {
+        if (empty) return [];
+        const maxPages = opts.maxPages ?? 100;
+        const wanted = opts.onlyIds;
+        const out: string[] = [];
+        let found = 0;
+        for (let page = 0; page < maxPages; page++) {
+          const res = (await this.filteredScanPage(
+            filters,
+            access,
+            'id, category_id',
+            page * PAGE_SIZE,
+            page * PAGE_SIZE + PAGE_SIZE - 1,
+            { narrow, sort },
+          )) as unknown as {
+            data: Array<{ id: string; category_id: string | null }> | null;
+            error: { message: string } | null;
+            status?: number;
+          };
+          if (res.error) throw new ServiceError('internal_error', postgrestErrorText(res.error, res));
+          const raw = res.data ?? [];
+          for (const r of keepGranted(raw, granted)) {
+            if (wanted === undefined) out.push(r.id);
+            else if (wanted.has(r.id)) {
+              out.push(r.id);
+              found++;
+            }
+          }
+          if (raw.length < PAGE_SIZE) break;
+          if (wanted !== undefined && found >= wanted.size) break;
+        }
+        return out;
+      },
+    };
   }
 
   /**
@@ -2309,9 +2541,8 @@ export class InventoryService {
    * warehouse-scoped for non-all-access roles, and a viewer's category grants
    * (applied to the rows; RLS enforces them as well). No placement columns:
    * the export reads none. Rows come back in list()'s default order
-   * (updated_at newest first, then id), capped like list() at `limit`
-   * (1000), with `total` counting every match so the export can say
-   * "first N of M".
+   * (updated_at newest first, then id), all of them unless the caller states
+   * a `limit`, with `total` counting every match.
    *
    * Throws on a failed batch: an export must not silently drop rows.
    */
@@ -2319,7 +2550,6 @@ export class InventoryService {
     ids: string[],
     opts: { itemType?: ItemListFilters['itemType']; limit?: number } = {},
   ): Promise<{ items: InventoryExportItemRow[]; total: number }> {
-    const limit = Math.min(opts.limit ?? 1000, 1000);
     if (ids.length === 0) return { items: [], total: 0 };
     const viewerGrantsRead = this.viewerCategoryGrants();
     const access = await getWarehouseAccess(this.ctx);
@@ -2360,7 +2590,9 @@ export class InventoryService {
     const visible = keepGranted(rows, grants).sort(
       (a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? '') || a.id.localeCompare(b.id),
     );
-    return { items: visible.slice(0, limit), total: visible.length };
+    // The whole selection unless the caller states a limit (a selection is at
+    // most 10,000 ids); `total` counts every match either way.
+    return { items: opts.limit === undefined ? visible : visible.slice(0, opts.limit), total: visible.length };
   }
 
   /**

@@ -17,6 +17,8 @@ import {
   type PoPdfReceiptLine,
 } from '@/lib/pdf/po';
 import type { ServiceContext } from '@/server/services/context';
+import { fetchAllRowsKeyset } from '@/server/services/lib/keyset-rows';
+import { PAGE_SIZE } from '@/server/services/lib/paginate';
 import { InventoryService } from '@/server/services/inventory';
 import { LocationsService } from '@/server/services/locations';
 import type { PurchaseOrdersService } from '@/server/services/purchase-orders';
@@ -71,27 +73,39 @@ export async function renderPurchaseOrderPdf(
   });
 
   // Financial-only charges (tax/freight/service/fee/discount) → line rows on
-  // the PDF. Org-scoped via RLS; ordered as captured. Best-effort: a missing
-  // table or error just renders the PO without charge lines.
-  let chargeRows: PoPdfCharge[] = [];
-  try {
-    const { data: chargeData } = await ctx.supabase
-      .from('purchase_order_charges')
-      .select('label, charge_type, quantity, unit_cost, amount, sort_order')
-      .eq('organization_id', ctx.organizationId) // defense-in-depth: match the PO header/line queries, don't lean on RLS alone
-      .eq('purchase_order_id', id)
-      .order('sort_order', { ascending: true });
-    chargeRows = ((chargeData ?? []) as Array<Record<string, unknown>>).map((c) => ({
+  // the PDF. Org-scoped via RLS; ordered as captured (sort_order, then id).
+  // Every charge, page by page (keyset on id: the data API cuts one read at
+  // 1,000 rows). A failed read fails the PDF: a document that left its charges
+  // off would print a total its lines do not add up to, with nothing to say so.
+  const chargeData = await fetchAllRowsKeyset<{
+    id: string;
+    label: string | null;
+    charge_type: string | null;
+    quantity: number | null;
+    unit_cost: number | null;
+    amount: number | null;
+    sort_order: number | null;
+  }>(
+    'id',
+    (after) => {
+      const q = ctx.supabase
+        .from('purchase_order_charges')
+        .select('id, label, charge_type, quantity, unit_cost, amount, sort_order')
+        .eq('organization_id', ctx.organizationId) // defense-in-depth: match the PO header/line queries, don't lean on RLS alone
+        .eq('purchase_order_id', id);
+      return (after === null ? q : q.gt('id', after)).order('id', { ascending: true }).limit(PAGE_SIZE);
+    },
+    'purchase_order_charges',
+  );
+  const chargeRows: PoPdfCharge[] = [...chargeData]
+    .sort((x, y) => (x.sort_order ?? 0) - (y.sort_order ?? 0) || (x.id < y.id ? -1 : 1))
+    .map((c) => ({
       label:
-        ((c.label as string | null) ?? '').trim() ||
-        humanizeChargeType((c.charge_type as string | null) ?? 'other'),
+        (c.label ?? '').trim() || humanizeChargeType(c.charge_type ?? 'other'),
       quantity: c.quantity != null ? Number(c.quantity) : null,
       unitCost: c.unit_cost != null ? Number(c.unit_cost) : null,
       amount: Number(c.amount) || 0,
     }));
-  } catch {
-    chargeRows = [];
-  }
 
   // Receiving history → receipts table on the PDF. Best-effort: if the
   // receiving module is disabled (or the lookup errors) we still render the

@@ -189,6 +189,12 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'upload-scan:all:': 'A ceiling on files this server sends to its own scanner, for everyone; past it a file is recorded as not scanned.',
   // The hourly passkey check's email of a sign-in it ended (one a day per
   // account; server/security/passkey-detector.ts).
+  // The authenticator change mails (server/security/authenticator-change-mails.ts):
+  // a lease and a try count on one part of one recorded row. Not a request
+  // anyone made; a refusal only means the part is being handled or was tried
+  // enough.
+  'auth-change-lease:': ALERT_PACING,
+  'auth-change-tries:': ALERT_PACING,
   'passkey-detector-email:': ALERT_PACING,
   // The same check's word that the platform settings row is missing (read as
   // off): once a day for everyone (`...:all`).
@@ -207,6 +213,11 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   // A refused attestation format of a new passkey (server/security/passkeys.ts):
   // once an hour per format, the format a word from a fixed list.
   'passkey-format-report:': ALERT_PACING,
+  // Reports that the app's permission for a confirmation was not written, or
+  // that the confirmation failed on the service's side after it was
+  // (server/security/factor-confirm-permission.ts): once an hour per account.
+  'factor-confirm-report:': ALERT_PACING,
+  'factor-confirm-refused-report:': ALERT_PACING,
   'passkeys-records-missing-report:': ALERT_PACING,
   'passkeys-records-missing-report:function:': ALERT_PACING,
   // The report-only Content Security Policy's report endpoint
@@ -218,6 +229,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
     "Paces the posts from one address that may write report lines to the log (30 per 10 minutes, at most 2 lines each); a refusal drops sample lines, not a request anyone needs answered.",
   // The platform console.
   'org-delete:': PLATFORM_ADMIN,
+  'platform-account-recovery:': PLATFORM_ADMIN,
   'org-passphrase-rotate:': PLATFORM_ADMIN,
   // A working API key.
   'api-key:': API_KEY,
@@ -278,8 +290,10 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'maintenance:finalize:': SIGNED_IN,
   'maintenance:upload:': SIGNED_IN,
   'maintenance:share-link:': SIGNED_IN,
+  'list-page:': SIGNED_IN,
   'member-category-access:': SIGNED_IN,
   'member-role:': SIGNED_IN,
+  'mobile-snapshot-pages:user:': SIGNED_IN,
   'mobile-snapshot:user:': SIGNED_IN,
   'movement-note:': SIGNED_IN,
   'order-add-lines:': SIGNED_IN,

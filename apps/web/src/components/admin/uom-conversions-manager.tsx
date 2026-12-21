@@ -6,6 +6,11 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { STICKY_ACTIONS } from '@/components/admin/sticky-actions';
+import {
+  itemPickerLabel,
+  ServerItemPicker,
+  type PickerItem,
+} from '@/components/inventory/server-item-picker';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
@@ -58,15 +63,23 @@ const COMMON_UOMS = ['EA', 'PK', 'BX', 'CT', 'DZ', 'KG', 'LB', 'L', 'GAL'];
 export function UomConversionsManager({
   conversions,
   items,
+  itemsTotal,
+  itemLabels = [],
   reachedLimit = false,
 }: {
   conversions: Conversion[];
+  /** The first rows of the items a conversion can be for: the picker's empty-box list. */
   items: ItemOption[];
+  /** How many items the picker offers in all; the loaded rows may be fewer. */
+  itemsTotal?: number;
+  /** Labels of converted items the loaded rows do not hold, read by id on the server. */
+  itemLabels?: ItemOption[];
   /** The list holds more conversions than the page read (B55). */
   reachedLimit?: boolean;
 }) {
   const router = useRouter();
   const [itemId, setItemId] = React.useState('');
+  const [pickedLabel, setPickedLabel] = React.useState<string | null>(null);
   const [fromUom, setFromUom] = React.useState('PK');
   const [toUom, setToUom] = React.useState('EA');
   const [numerator, setNumerator] = React.useState('24');
@@ -80,8 +93,8 @@ export function UomConversionsManager({
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
 
   const itemMap = React.useMemo(
-    () => new Map(items.map((i) => [i.id, `${i.sku} — ${i.name}`])),
-    [items],
+    () => new Map([...itemLabels, ...items].map((i) => [i.id, `${i.sku} — ${i.name}`])),
+    [items, itemLabels],
   );
 
   async function add() {
@@ -172,18 +185,19 @@ export function UomConversionsManager({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="uom-item">Item</Label>
-            <Select value={itemId} onValueChange={setItemId}>
-              <SelectTrigger id="uom-item">
-                <SelectValue placeholder="Pick item" />
-              </SelectTrigger>
-              <SelectContent>
-                {items.map((i) => (
-                  <SelectItem key={i.id} value={i.id}>
-                    {i.sku} — {i.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <ServerItemPicker
+              set="uom-conversions"
+              id="uom-item"
+              items={items}
+              itemsTotal={itemsTotal}
+              value={itemId || null}
+              valueLabel={pickedLabel}
+              onPick={(i: PickerItem) => {
+                setItemId(i.id);
+                setPickedLabel(itemPickerLabel(i));
+              }}
+              placeholder="Pick item"
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="uom-rounding">Rounding rule</Label>

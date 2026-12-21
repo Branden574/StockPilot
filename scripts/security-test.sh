@@ -2411,6 +2411,16 @@ PGTAP_TESTS=(
   # replayed, and mutation controls.
   supabase/tests/0628_members_without_authenticator_list.test.sql
 
+  # The rows of po_attachments and order_request_attachments are inserted by the
+  # server only (0629): the member insert rule of each table and the INSERT
+  # privilege of the signed-in role are removed; reading and deleting with the
+  # member's own client, the session rule and the service role's privileges are
+  # as before; anon holds nothing on po_attachments and no signed-in role may
+  # update a row. The file replays the preflight, lock prelude and post-check
+  # from the recorded statements and kills its mutation controls. The lock
+  # footprint is scripts/db-concurrency/0629_migration_lock_footprint.sh.
+  supabase/tests/0629_attachment_rows_are_inserted_by_the_server_only.test.sql
+
   # A quick stock adjustment carrying an operation id is applied once (0630,
   # F11-4): stock_operations (own rows, flag-gated insert, no update or delete),
   # adjust_stock_once (replay, conflict with no detail, isolation between
@@ -2420,12 +2430,52 @@ PGTAP_TESTS=(
   # The real-session proofs are scripts/db-concurrency/0630_adjust_once_races.sh
   # and 0630_migration_lock_footprint.sh.
   supabase/tests/0630_stock_operations_quick_adjust_once.test.sql
+  # The paged list read (0631, F11-6): inventory_list_page is SECURITY INVOKER
+  # and answers each member only the rows their own row level security lets
+  # them read, in unit mode and plain mode, with a refused cursor and a
+  # cursor replayed by another member.
+  supabase/tests/0631_inventory_list_page_modes.test.sql
+  supabase/tests/0631_unit_key_parity.test.sql
+
+  # Every inventory record keeps a warehouse (0632): inventory_items.warehouse_id
+  # is NOT NULL, the reference to warehouses refuses the delete of a warehouse
+  # that still holds a record (no action, same name, validated), the charter
+  # reference is unchanged, an organization delete and an account delete still
+  # pass, and the migration's own preflight and post-check are replayed.
+  supabase/tests/0632_every_record_keeps_a_warehouse.test.sql
+
+  # An order is created only through the placing function (0635): an order
+  # header or line inserted by a signed-in or signed-out role is accepted only
+  # while the placing function (or, for a line, the add-lines function) holds
+  # its transaction-bound flag; the service role, the owner and the definer
+  # functions pass; the public link's eligible list holds no rental item or kit.
+  # The real-session proof of the file's lock footprint is
+  # scripts/db-concurrency/0635_migration_lock_footprint.sh.
+  supabase/tests/0635_orders_are_created_through_the_placing_function.test.sql
+
+  # An order with a rental item is not approved or held (0636): an order that
+  # has a rental line does not move into approved or pick_slip_generated, and a
+  # stock hold for an order is never for a rental item, for every role with no
+  # exemption; each refusal names only the item id; other status moves,
+  # Rentals' own holds and ordinary orders (replacement orders included) are
+  # untouched. The lock footprint is
+  # scripts/db-concurrency/0636_migration_lock_footprint.sh.
+  supabase/tests/0636_an_order_with_a_rental_item_is_not_approved_or_held.test.sql
+  supabase/tests/0637_factor_confirm_permissions_table.test.sql
+  supabase/tests/0638_factor_confirm_follows_permission.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
 # MANIFEST 2 — apps/web vitest, paths relative to apps/web/
 # ═══════════════════════════════════════════════════════════════════════════
 WEB_TESTS=(
+  # The paged list read past the web cap (F11-6 step b): the route validates
+  # every input and re-derives scope from the session; the service reads with
+  # the member's own client (never the admin one), passes only the list's own
+  # filters, and a cursor replayed by another member answers that member's own
+  # rows only.
+  src/app/api/inventory/list-page/route.test.ts
+  src/server/services/inventory.keyset-page.test.ts
   # The request context is asked once per page load and again on every new
   # request: a role change, a removal or an override bites on the next one,
   # in a page load and in a Server Action (nothing is kept across requests).
@@ -2773,6 +2823,10 @@ WEB_TESTS=(
   'src/app/(dashboard)/layout.authenticator-set-up.test.tsx'
   src/components/dashboard/access-unchecked-banner.test.tsx
   src/app/api/v1/mobile/snapshot/route.step-up.test.ts
+  # A later page of the phone's items (?itemsAfter) gets every refusal page one gets,
+  # the caller's warehouse scope and the since filter, and its own bucket keyed on
+  # the verified user.
+  src/app/api/v1/mobile/snapshot/route.items-paging.test.ts
   src/app/api/client-error/route.test.ts
   # A session that still owes its authenticator code gets no organization
   # context (docket S43c): requireOrgContext() sends it to /signin/mfa, so
@@ -4071,6 +4125,19 @@ WEB_TESTS=(
   src/server/security/passkeys.test.ts
   src/server/security/passkey-state.test.ts
   src/server/security/passkey-maintenance.test.ts
+  # The server's short-lived permission for confirming a factor: written
+  # with the factor id, the account id and a 90 second expiry, by delete then
+  # insert, only after every earlier check of the set-up and of both passkey
+  # first-time sites has passed, and removed after the answer; a failed write
+  # is a plain sentence (set-up) or a failed answer (passkeys) and the
+  # confirmation is not asked for; where the answer is for an existing
+  # factor nothing is written; the retention step removes rows a day past
+  # their expiry and tolerates a missing table. Each file carries the
+  # "Security invariant" marker.
+  src/server/security/factor-confirm-permission.test.ts
+  src/server/actions/mfa.set-up.permission.test.ts
+  src/server/security/passkeys.permission.test.ts
+  src/app/api/cron/security-events-retention/route.permissions.test.ts
   src/server/security/passkey-detector.test.ts
   src/server/security/second-step-methods.test.ts
   src/server/actions/mfa.unenroll-no-change.test.ts
@@ -4680,6 +4747,9 @@ MOBILE_TESTS=(
 # MANIFEST 4 — packages/core vitest, paths relative to packages/core/
 # ═══════════════════════════════════════════════════════════════════════════
 CORE_TESTS=(
+  # The unit key of the paged list read: one corpus the database function and
+  # the TypeScript side must both answer the same (0631 parity guard).
+  src/inventory/unit-key-corpus.test.ts
   src/constants/permissions.test.ts
   # zod stops at the first over-long list (patches/zod@3.25.76.patch, ESM and
   # CommonJS builds), and a keyed object over its bound is refused before any

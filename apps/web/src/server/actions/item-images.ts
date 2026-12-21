@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { revalidateInventoryListForCurrentOrg } from '@/server/loaders/inventory-list';
 import { ItemImagesService } from '@/server/services/item-images';
+import { expireOrdersPhotoMapsForCurrentOrg } from '@/server/services/lib/orders-photo-map-expiry';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
@@ -69,6 +70,7 @@ export async function recordImageAction(input: z.infer<typeof recordSchema>): Pr
     );
     revalidatePath(`/dashboard/inventory/${parsed.data.itemId}`);
     await revalidateInventoryListForCurrentOrg();
+    await expireOrdersPhotoMapsForCurrentOrg('item_images.record');
     return ok({ id: row.id as string });
   } catch (e) {
     return toResult(e);
@@ -81,6 +83,7 @@ export async function removeImageAction(imageId: string, itemId: string): Promis
     await svc.remove(imageId);
     revalidatePath(`/dashboard/inventory/${itemId}`);
     await revalidateInventoryListForCurrentOrg();
+    await expireOrdersPhotoMapsForCurrentOrg('item_images.remove');
     return ok(undefined);
   } catch (e) {
     return toResult(e);

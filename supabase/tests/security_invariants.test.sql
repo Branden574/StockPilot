@@ -83,7 +83,11 @@ begin;
 -- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
 -- Re-pinned by 0613: the plan counts INV-60 and INV-60b.
 -- Re-pinned by 0623: the plan counts INV-64 and INV-64b.
-select plan(108);
+select plan(110);
+-- Re-pinned by db/factor-confirm-follows-permission: the plan counts INV-65 and INV-65b.
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag, so the file raises it once for its transaction (as the placing function does in the product); and the flag allowlist M gains the placing function's stockpilot.order_create.
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
+-- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: INV-50, INV-57 and INV-57b hold the state the migration 0629 leaves (no INSERT rule and no INSERT or UPDATE privilege on the attachment tables for the API roles).
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
 do $s6p$ declare t text; n name; begin
 foreach t in array array[
@@ -512,6 +516,7 @@ insert into _sec_inv_flag_setter_allow (flag, fn, why) values
   ('stockpilot.ledger', 'public.reverse_receipt',             'ledger wrapper (0359; also 0359 test 17)'),
   ('stockpilot.ledger', 'public.transfer_stock',              'ledger wrapper (0359; also 0359 test 17)'),
   ('stockpilot.order_submit', 'public.place_order_request',       'one of the two writers of order_submissions (0391; also 0391 G5)'),
+  ('stockpilot.order_create', 'public.place_order_request',       'raises the flag around its one create call and clears it after; an order header or line inserted by an API role is accepted only while it (or add_lines, for a line) holds the transaction''s id'),
   ('stockpilot.order_submit', 'public.withdraw_order_submission', 'one of the two writers of order_submissions (0391; also 0391 G5)'),
   ('stockpilot.portal_order_submit', 'public.place_portal_order_request', 'the portal''s keyed Place order: raises the flag around its one call to _record_portal_order_submission and puts the previous value back; service_role only (also portal_order_submission_key G4)'),
   ('stockpilot.return_exchange', 'public._return_exchange_on_cancel',        'no API role may execute it (0396, 0397; also 0397 A1b)'),
@@ -3797,10 +3802,10 @@ select is(
           unnest(array['public.order_request_attachments', 'public.shipments', 'public.shipment_lines', 'public.order_requests']) t,
           unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
     where has_table_privilege(r, t, p)
-      and not (r = 'authenticated' and t = 'public.order_request_attachments' and p in ('SELECT', 'INSERT', 'DELETE'))
+      and not (r = 'authenticated' and t = 'public.order_request_attachments' and p in ('SELECT', 'DELETE'))
       and not (r = 'authenticated' and t = 'public.order_requests' and p = 'SELECT')),
   'none',
-  'INV-50: anon holds no data privilege on order_request_attachments, shipments or shipment_lines; authenticated holds none on the shipment tables, no UPDATE on attachments and no DELETE on order_requests'
+  'INV-50: anon holds no data privilege on order_request_attachments, shipments or shipment_lines; authenticated holds none on the shipment tables, only SELECT and DELETE on attachments and no DELETE on order_requests'
 );
 
 -- INV-51. A Wet signature photo (kind signature) is read and removed only by
@@ -4061,24 +4066,24 @@ select is(
             || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'order_attachment_object_writable'
    ) q),
-  'att:order_request_attachments manager delete:true,att:order_request_attachments manager insert:true,'
+  'att:order_request_attachments manager delete:true,'
   'bucket:order-attachments manager delete:true,bucket:order-attachments manager update:true,bucket:order-attachments manager write:true,'
   'ev:schedule_events_delete:true,ev:schedule_events_update:true,'
   'fn:order_attachment_object_writable:true:search_path="":false:false',
-  'INV-57: the attachment insert and delete policies, the bucket write, update and delete policies and the event update and delete policies carry the orders:approve, module, warehouse-write and schedule:manage terms; the file helper is SECURITY DEFINER, search_path empty, executable by neither anon nor PUBLIC'
+  'INV-57: the attachment delete policy (the table has no INSERT policy), the bucket write, update and delete policies and the event update and delete policies carry the orders:approve, module, warehouse-write and schedule:manage terms; the file helper is SECURITY DEFINER, search_path empty, executable by neither anon nor PUBLIC'
 );
 
 -- INV-57b. VACUITY + MUTATION CONTROL for INV-57: a bucket rule without the
 -- helper and an event rule with the role term back are each seen by the same reads.
-alter policy "order_request_attachments manager insert" on public.order_request_attachments with check (true);
+create policy "order_request_attachments manager insert" on public.order_request_attachments for insert to authenticated with check (true);
 alter policy schedule_events_delete on public.schedule_events using (public.has_org_role(organization_id, 'manager'));
 select is(
   (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments'
-     and policyname = 'order_request_attachments manager insert' and coalesce(with_check, '') like '%rls_orgs_with_permission(''orders:approve''::text)%')
+     and permissive = 'PERMISSIVE' and cmd in ('INSERT', 'ALL'))
   || '|' || (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'schedule_events'
      and policyname = 'schedule_events_delete' and coalesce(qual, '') like '%user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)%'),
-  '0|0',
-  'INV-57b control: an attachment insert rule without the permission term and an event delete rule without the warehouse term are each seen'
+  '1|0',
+  'INV-57b control: a permissive insert rule on the attachment table and an event delete rule without the warehouse term are each seen'
 );
 
 -- INV-58. Three actions start with the session check (0578): the first
@@ -4283,6 +4288,56 @@ select is(
   'false',
   'INV-64b control: a video rule without the path terms is seen as missing them'
 );
+
+-- INV-65. A factor becomes verified only with the server's permission (0637,
+-- 0638): the gate function is SECURITY DEFINER with an empty search_path, no
+-- API role, no PUBLIC entry and not the auth server's role can execute it, it
+-- raises 42501 with the hint and catches nothing; one enabled BEFORE UPDATE OF
+-- status row trigger on auth.mfa_factors calls it, with a condition that names
+-- the verified status; the permission table keeps row level security on (not
+-- forced) with no policy, gives anon, authenticated and PUBLIC nothing, and
+-- gives service_role SELECT, INSERT and DELETE only.
+select is(
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname = 'tg_factor_confirm_permission'
+      and p.prosecdef and p.proconfig = array['search_path=""']
+      and p.prosrc ~ 'errcode = ''42501''' and p.prosrc ~ 'hint = ''factor_confirm_permission''' and p.prosrc !~ 'exception when'
+      and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('service_role', p.oid, 'execute') and not has_function_privilege('supabase_auth_admin', p.oid, 'execute')
+      and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0))
+  || '|' ||
+  (select count(*)::text from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+    where t.tgrelid = 'auth.mfa_factors'::regclass and not t.tgisinternal and p.proname = 'tg_factor_confirm_permission'
+      and t.tgname = 'trg_aa_factor_confirm_permission' and t.tgenabled = 'O' and t.tgtype = 19
+      and pg_get_triggerdef(t.oid) like '%BEFORE UPDATE OF status ON auth.mfa_factors FOR EACH ROW WHEN %''verified''::text%')
+  || '|' ||
+  (select c.relrowsecurity::text || ':' || c.relforcerowsecurity::text || ':' || (select count(*)::text from pg_policy pol where pol.polrelid = c.oid)
+          || ':' || (select count(*)::text from pg_class c2 cross join lateral aclexplode(coalesce(c2.relacl, acldefault('r', c2.relowner))) a
+                      where c2.oid = c.oid and a.grantee <> c2.relowner
+                        and not (a.grantee = 'service_role'::regrole and a.privilege_type in ('SELECT', 'INSERT', 'DELETE')))
+     from pg_class c where c.oid = 'public.factor_confirm_permissions'::regclass)
+  || '|' || (has_table_privilege('service_role', 'public.factor_confirm_permissions', 'INSERT')
+             and has_table_privilege('service_role', 'public.factor_confirm_permissions', 'DELETE')
+             and has_table_privilege('service_role', 'public.factor_confirm_permissions', 'SELECT'))::text,
+  '1|1|true:false:0:0|true',
+  'INV-65: the factor gate is definer with an empty search_path, executable by no one, refuses with 42501 and catches nothing; one enabled BEFORE UPDATE OF status trigger on auth.mfa_factors calls it on a change to verified; the permission table has row security on, no policy, and only service_role SELECT, INSERT and DELETE'
+);
+
+-- INV-65b. VACUITY + MUTATION CONTROL for INV-65: a planted SELECT grant to
+-- authenticated on the permission table, a gate body without its refusal and
+-- a trigger made inert (WHEN false) are each seen by the same reads. Each is
+-- undone at once.
+grant select on table public.factor_confirm_permissions to authenticated;
+create or replace trigger trg_aa_factor_confirm_permission before update of status on auth.mfa_factors for each row when (false) execute function public.tg_factor_confirm_permission();
+select is(
+  has_table_privilege('authenticated', 'public.factor_confirm_permissions', 'SELECT')::text
+  || '|' || (replace(pg_get_functiondef('public.tg_factor_confirm_permission()'::regprocedure), 'if v_n = 0 then', 'if false then') !~ 'if v_n = 0 then')::text
+  || '|' || (select (pg_get_triggerdef(t.oid) like '%''verified''::text%')::text from pg_trigger t where t.tgname = 'trg_aa_factor_confirm_permission' and not t.tgisinternal),
+  'true|true|false',
+  'INV-65b control: a planted SELECT grant to authenticated, a gate without its refusal and a trigger made inert are each seen'
+);
+revoke select on table public.factor_confirm_permissions from authenticated;
+create or replace trigger trg_aa_factor_confirm_permission before update of status on auth.mfa_factors for each row when (old.status::text is distinct from new.status::text and new.status::text = 'verified') execute function public.tg_factor_confirm_permission();
 
 select * from finish();
 rollback;

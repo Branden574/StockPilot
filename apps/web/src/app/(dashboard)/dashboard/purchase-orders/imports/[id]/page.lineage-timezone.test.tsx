@@ -74,6 +74,10 @@ vi.mock('@/server/services/inventory', () => ({
 vi.mock('@/server/services/charters', () => ({
   ChartersService: { forCurrentUser: vi.fn(async () => ({ list: async () => [] })) },
 }));
+// Re-pinned by fix/charter-picker-s10
+vi.mock('@/server/services/warehouse-charters', () => ({
+  WarehouseChartersService: { forCurrentUser: vi.fn(async () => ({ charterChooser: async () => null })) },
+}));
 vi.mock('@/server/services/locations', () => ({
   LocationsService: { forCurrentUser: vi.fn(async () => ({ list: async () => [] })) },
 }));

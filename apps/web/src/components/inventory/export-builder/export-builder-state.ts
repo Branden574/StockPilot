@@ -1,3 +1,4 @@
+import { EXPORT_FILE_ROW_LIMIT, formatCount } from '@/lib/exports/export-limits';
 import type { InventoryExportRequest } from '@/lib/download-export';
 import {
   defaultFieldKeysFor,
@@ -253,7 +254,7 @@ export function scopeSummary(input: {
   if (input.count === null) {
     return `Exporting: the ${input.scope} ${noun(input.itemTypeKind, 2)}`;
   }
-  return `Exporting: ${input.count} ${input.scope} ${noun(input.itemTypeKind, input.count)}`;
+  return `Exporting: ${formatCount(input.count)} ${input.scope} ${noun(input.itemTypeKind, input.count)}`;
 }
 
 /** Brief section 19's summary line, as parts the dialog joins with a middot. */
@@ -264,11 +265,11 @@ export function builderSummaryParts(input: {
 }): string[] {
   const { state, itemTypeKind, rowCount } = input;
   const parts: string[] = [];
-  if (rowCount !== null) parts.push(`${rowCount} ${noun(itemTypeKind, rowCount)}`);
+  if (rowCount !== null) parts.push(`${formatCount(rowCount)} ${noun(itemTypeKind, rowCount)}`);
   parts.push(
     `${state.fieldKeys.length} selected field${state.fieldKeys.length === 1 ? '' : 's'}`,
   );
-  if (state.options.includeImages) {
+  if (state.options.includeImages && state.format !== 'csv') {
     parts.push(itemTypeKind === 'book' ? 'Cover images included' : 'Images included');
   }
   if (state.format === 'pdf') {
@@ -288,7 +289,7 @@ export function builderSummaryParts(input: {
       catalogColumns: state.options.pdf.catalogColumns,
     });
     if (rowCount !== null) {
-      const pages = estimateExportPdfPages(layout, rowCount, {
+      const pages = estimateExportPdfPages(layout, Math.min(rowCount, EXPORT_FILE_ROW_LIMIT), {
         catalogColumns:
           state.options.pdf.layout === 'catalog' ? state.options.pdf.catalogColumns : 1,
       });
@@ -323,6 +324,8 @@ export function toExportRequest(
     itemType: input.itemType,
     ...(input.scope === 'selected' ? { ids: input.ids ?? [] } : {}),
     ...(input.scope === 'filtered' ? { filters: input.filters } : {}),
+    // A selection is written in the sort the list was showing; nothing else of the view.
+    ...(input.scope === 'selected' && input.filters?.sort ? { filters: { sort: input.filters.sort } } : {}),
     fields: [...state.fieldKeys],
     options: {
       ...state.options,

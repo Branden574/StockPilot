@@ -50,6 +50,75 @@ export function canWorkInCharter(input: CharterScopeInput): boolean {
   );
 }
 
+/** Who is choosing: the role and the person's own assignment rows. */
+export interface CharterChooser {
+  role: Role;
+  assignments: readonly CharterScopeAssignment[];
+}
+
+/**
+ * The charters a form offers one person for an item in one warehouse: the
+ * ones canWorkInCharter allows, so a picker never offers what the save then
+ * refuses. `keepCharterId` is the record's own stored charter on an edit
+ * form: it stays in the list (selected, not silently changed) whether or not
+ * the person could pick it afresh. Generic stock is not in this list; each
+ * form offers it where it did before.
+ *
+ * With no warehouse chosen yet (the server may fill in the person's own
+ * warehouse), a charter is offered when the person works in it at any
+ * warehouse they are assigned to.
+ */
+export function chartersMemberMayPick<C extends { id: string }>(
+  charters: readonly C[],
+  who: CharterChooser,
+  warehouseId: string | null,
+  keepCharterId: string | null = null,
+): C[] {
+  const warehouses: Array<string | null> =
+    warehouseId === null ? [...new Set(who.assignments.map((a) => a.warehouseId))] : [warehouseId];
+  return charters.filter(
+    (c) =>
+      c.id === keepCharterId ||
+      (warehouseId === null && isManagerOrAbove(who.role)) ||
+      warehouses.some((w) =>
+        canWorkInCharter({ role: who.role, assignments: who.assignments, warehouseId: w, charterId: c.id }),
+      ),
+  );
+}
+
+/** A warehouse and charter link, as warehouse_charters rows come back. */
+export interface WarehouseCharterLink {
+  warehouse_id: string;
+  charter_id: string;
+}
+
+/**
+ * The warehouse and charter links a form works from, narrowed to the ones the
+ * person may save under (canWorkInCharter). The form lists a warehouse's
+ * charters from these links, so narrowing them narrows its charter list in
+ * every warehouse at once. `keep` is the record being edited: its own link
+ * stays, so the stored charter stays visible and selected.
+ */
+export function pairsMemberMayPick<P extends WarehouseCharterLink>(
+  pairs: readonly P[],
+  who: CharterChooser,
+  keep: { warehouseId: string | null; charterId: string | null } | null = null,
+): P[] {
+  return pairs.filter(
+    (p) =>
+      (keep !== null &&
+        keep.charterId !== null &&
+        p.warehouse_id === keep.warehouseId &&
+        p.charter_id === keep.charterId) ||
+      canWorkInCharter({
+        role: who.role,
+        assignments: who.assignments,
+        warehouseId: p.warehouse_id,
+        charterId: p.charter_id,
+      }),
+  );
+}
+
 /** What a refused save says when the charter is not one of the person's. */
 export const CHARTER_NOT_YOURS_COPY =
   'You can only save items under charters you work in. Pick one of your charters, or mark the item as Generic.';

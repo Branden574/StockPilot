@@ -6,6 +6,7 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { newSignTally, runWithSignTally } from '@/server/services/lib/sign-tally';
 import {
   cronAttemptRecorder,
   readCronAttempts,
@@ -111,7 +112,29 @@ function isAuthorized(req: Request): boolean {
   return secrets.some((secret) => secretsEqual(auth, `Bearer ${secret}`));
 }
 
+/**
+ * One line per run for storage signing: batch calls with the paths asked
+ * and answered, and the single signing calls (every storage signing slot not
+ * taken by a batch, whichever signer took it) with how many failed. Counts
+ * only. Written only when signing reached storage in this run. Work that
+ * finishes after the response is not in it.
+ */
 export async function GET(req: Request) {
+  const tally = newSignTally();
+  try {
+    return await runWithSignTally(tally, () => handlePrewarm(req));
+  } finally {
+    if (tally.batchCalls > 0 || tally.singleCalls > 0) {
+      console.info(
+        `[prewarm] image signing: batch_calls=${tally.batchCalls} ` +
+          `batch_asked=${tally.batchAsked} batch_answered=${tally.batchAnswered} ` +
+          `single_calls=${tally.singleCalls} single_failed=${tally.singleFailed}`,
+      );
+    }
+  }
+}
+
+async function handlePrewarm(req: Request) {
   if (!isAuthorized(req)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }

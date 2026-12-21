@@ -14,6 +14,13 @@ import {
   SESSION_REFUSAL_CHECK_TIMEOUT_MS,
   type SessionRefusalCheck,
 } from './session-refusal';
+import { endStoredSessionOnServer } from './end-stored-session';
+import {
+  checkInstallationAtStart,
+  readInstallationMarker,
+  recordInstallation,
+  START_CHECK_TIMEOUT_MS,
+} from './install-marker';
 import { writeTrackingFetch } from './update-prompt-holds';
 
 import type { Database } from '@stockpilot/core';
@@ -127,9 +134,64 @@ export function setSessionRefusalCheck(check: SessionRefusalCheck | null): void 
   sessionRefusalCheck = check;
 }
 
+/**
+ * The start check (install-marker.ts): a start that finds a stored session and
+ * no installation record asks for sign-in; the record is written after the
+ * check. It runs once, here, before the client exists, and every use of the
+ * stored session below waits for its answer (bounded, never rejects). It acts
+ * on the storage itself, not through the client: the client's own sign-out
+ * waits on this storage, and it keeps the session when the network is down.
+ */
+const SESSION_KEY_SUFFIXES = ['', '-code-verifier', '-user'];
+
+const installationCheck = checkInstallationAtStart({
+  readMarker: readInstallationMarker,
+  readSession: async () => {
+    // Rejects when the Keychain cannot be read: the check then changes nothing.
+    const present = (await SecureStore.getItemAsync(AUTH_STORAGE_KEY)) !== null;
+    if (!present) return { present, accessToken: null, refreshToken: null };
+    // The tokens are read before the removal, for ending the session on the
+    // server; a value that cannot be read or parsed gives none.
+    try {
+      const tokens = storedSessionTokens(await ExpoSecureStoreAdapter.getItem(AUTH_STORAGE_KEY));
+      return { present, accessToken: tokens?.accessToken ?? null, refreshToken: tokens?.refreshToken ?? null };
+    } catch {
+      return { present, accessToken: null, refreshToken: null };
+    }
+  },
+  // The entries auth-js removes when a session ends, by the same adapter.
+  removeSession: async () => {
+    for (const suffix of SESSION_KEY_SUFFIXES) {
+      await ExpoSecureStoreAdapter.removeItem(`${AUTH_STORAGE_KEY}${suffix}`);
+    }
+  },
+  // Plain fetch, never the client's (which counts writes and checks refused
+  // sessions): see end-stored-session.ts.
+  endOnServer: (tokens) =>
+    endStoredSessionOnServer({ authUrl: AUTH_URL, publicKey: PROJECT_PUBLIC_KEY, ...tokens }),
+  writeMarker: recordInstallation,
+  timeoutMs: START_CHECK_TIMEOUT_MS,
+});
+
+/** The storage the client gets: every call waits for the start check first. */
+const SessionStorageAfterCheck = {
+  async getItem(key: string): Promise<string | null> {
+    await installationCheck;
+    return ExpoSecureStoreAdapter.getItem(key);
+  },
+  async setItem(key: string, value: string): Promise<void> {
+    await installationCheck;
+    return ExpoSecureStoreAdapter.setItem(key, value);
+  },
+  async removeItem(key: string): Promise<void> {
+    await installationCheck;
+    return ExpoSecureStoreAdapter.removeItem(key);
+  },
+};
+
 export const supabase = createClient<Database>(url, anon, {
   auth: {
-    storage: ExpoSecureStoreAdapter as never,
+    storage: SessionStorageAfterCheck as never,
     storageKey: AUTH_STORAGE_KEY,
     autoRefreshToken: true,
     persistSession: true,
@@ -156,9 +218,11 @@ export const supabase = createClient<Database>(url, anon, {
  * Rejects when SecureStore cannot be read.
  */
 export function readDeviceAuthSession(): Promise<StoredAuthSession> {
-  return readStoredAuthSession(
-    { head: (key) => SecureStore.getItemAsync(key), full: (key) => ExpoSecureStoreAdapter.getItem(key) },
-    AUTH_STORAGE_KEY,
+  return installationCheck.then(() =>
+    readStoredAuthSession(
+      { head: (key) => SecureStore.getItemAsync(key), full: (key) => ExpoSecureStoreAdapter.getItem(key) },
+      AUTH_STORAGE_KEY,
+    ),
   );
 }
 
@@ -170,7 +234,7 @@ export function readDeviceAuthSession(): Promise<StoredAuthSession> {
  * through the client.
  */
 export async function readDeviceSessionTokens(): Promise<StoredSessionTokens | null> {
-  return storedSessionTokens(await ExpoSecureStoreAdapter.getItem(AUTH_STORAGE_KEY));
+  return storedSessionTokens(await SessionStorageAfterCheck.getItem(AUTH_STORAGE_KEY));
 }
 
 /**

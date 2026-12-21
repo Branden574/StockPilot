@@ -74,6 +74,10 @@ vi.mock('@/server/services/platform/held-uploads', () => ({
 vi.mock('@/server/security/auto-response/upkeep', () => ({
   runAutoResponsePurge: () => h.autoResponse(),
 }));
+// Re-pinned by web/factor-confirm-permission: the permission step is mocked here; its tests are route.permissions.test.ts.
+vi.mock('@/server/security/factor-confirm-permission', () => ({
+  sweepFactorConfirmPermissions: async () => ({ ok: true, missing: false }),
+}));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     rpc: (fn: string, ...rest: unknown[]) =>

@@ -83,6 +83,11 @@ export interface FakeBridge {
   key_version: number;
   created_at: string;
 }
+export interface FakePermission {
+  factor_id: string;
+  user_id: string;
+  expires_at: string;
+}
 export interface FakeChallenge {
   id: string;
   user_id: string;
@@ -131,6 +136,8 @@ export function makeWorld() {
     passkeys: [] as FakePasskeyRow[],
     bridges: new Map<string, FakeBridge>(),
     challenges: [] as FakeChallenge[],
+    /** The rows of the service role's permission table (written by delete and insert, never read back). */
+    permissions: [] as FakePermission[],
     auditLogs: [] as Array<{
       id: string;
       user_id: string;
@@ -162,6 +169,12 @@ export function makeWorld() {
       }>,
       /** The database functions called, by name (a list: not a client). */
       fns: [] as Array<{ name: string; args: Record<string, unknown> }>,
+      /**
+       * Every database function, permission-table write and Auth call in the
+       * order it was made ('rpc:<name>', 'permission:delete', 'permission:insert',
+       * 'auth:<METHOD> <path>' with factor ids as ':id'), so a test can pin order.
+       */
+      timeline: [] as string[],
       deleteFactor: [] as string[],
       /** The member's own unenrolls (DELETE /factors/{id} as the token), by factor id. */
       unenrol: [] as string[],
@@ -203,6 +216,16 @@ export function makeWorld() {
       passwordRefusal: null as { code: string; reasons?: string[] } | null,
       /** Writing the session to the cookies answers an error (the cookies keep the old one). */
       setSessionFails: false,
+      /**
+       * The permission table's insert answers this code (a made-up fault such as
+       * '23505', or 'PGRST205' for a table that is not there).
+       */
+      permissionInsertError: null as string | null,
+      /**
+       * Auth confirms an unverified factor only while a live permission names it
+       * and its account, and uses the permission up; otherwise it answers a plain 500.
+       */
+      permissionGate: false,
     },
   };
 
@@ -312,6 +335,7 @@ export function makeWorld() {
       signal: Boolean(init.signal),
       token,
     });
+    w.calls.timeline.push(`auth:${method} ${path.replace(/^\/factors\/[^/]+/, '/factors/:id')}`);
     const session = sessionOf(token);
     if (!session) return json(401, { error_code: 'bad_jwt' });
     const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
@@ -362,6 +386,16 @@ export function makeWorld() {
       const f = mine().find((x) => x.id === decodeURIComponent(verifyMatch[1]!));
       if (!f || pendingChallenges.get(String(body.challenge_id)) !== f.id) {
         return json(422, { error_code: 'mfa_challenge_expired' });
+      }
+      if (w.knobs.permissionGate && f.status === 'unverified') {
+        const at = w.permissions.findIndex(
+          (p) =>
+            p.factor_id === f.id &&
+            p.user_id === f.user_id &&
+            Date.parse(p.expires_at) > Date.now(),
+        );
+        if (at < 0) return json(500, { error_code: 'unexpected_failure' });
+        w.permissions.splice(at, 1);
       }
       const key = base32Decode(f.secret)!;
       const now = Date.now() / 1000;
@@ -421,6 +455,7 @@ export function makeWorld() {
 
   function rpc(name: string, args: Record<string, unknown>): { data: unknown; error: unknown } {
     w.calls.fns.push({ name, args });
+    w.calls.timeline.push(`rpc:${name}`);
     const user = String(args.p_user_id ?? '');
     if (w.knobs.failFns.includes(name)) return err('57014', 'canceling statement due to statement timeout');
     switch (name) {
@@ -666,9 +701,49 @@ export function makeWorld() {
     return q;
   }
 
+  /** The permission table as the service role reaches it: delete and insert, nothing read back. */
+  function permissionTable() {
+    return {
+      delete: () => {
+        const filters: Array<(r: FakePermission) => boolean> = [];
+        const q = {
+          eq: (col: keyof FakePermission, v: unknown) => (
+            filters.push((r) => r[col] === v),
+            q
+          ),
+          lte: (col: keyof FakePermission, v: string) => (
+            filters.push((r) => Date.parse(r[col]) <= Date.parse(v)),
+            q
+          ),
+          lt: (col: keyof FakePermission, v: string) => (
+            filters.push((r) => Date.parse(r[col]) < Date.parse(v)),
+            q
+          ),
+          then: (
+            resolve: (v: { error: unknown }) => unknown,
+            reject?: (e: unknown) => unknown,
+          ) => {
+            w.calls.timeline.push('permission:delete');
+            w.permissions = w.permissions.filter((r) => !filters.every((f) => f(r)));
+            return Promise.resolve({ error: null }).then(resolve, reject);
+          },
+        };
+        return q;
+      },
+      insert: async (row: FakePermission) => {
+        w.calls.timeline.push('permission:insert');
+        if (w.knobs.permissionInsertError)
+          return { error: { code: w.knobs.permissionInsertError, message: 'sample failure' } };
+        w.permissions.push({ ...row });
+        return { error: null };
+      },
+    };
+  }
+
   const admin = {
     rpc: async (name: string, args: Record<string, unknown>) => rpc(name, args),
-    from: (table: string) => query(table),
+    from: (table: string) =>
+      table === 'factor_confirm_permissions' ? permissionTable() : query(table),
     auth: {
       admin: {
         mfa: {
@@ -799,6 +874,7 @@ export function makeWorld() {
     w.passkeys.length = 0;
     w.bridges.clear();
     w.challenges.length = 0;
+    w.permissions.length = 0;
     w.auditLogs.length = 0;
     w.memberships.length = 0;
     w.organizations.length = 0;
@@ -809,6 +885,7 @@ export function makeWorld() {
     w.cookies.clear();
     w.calls.auth.length = 0;
     w.calls.fns.length = 0;
+    w.calls.timeline.length = 0;
     w.calls.deleteFactor.length = 0;
     w.calls.unenrol.length = 0;
     w.calls.setSession = 0;
@@ -835,6 +912,8 @@ export function makeWorld() {
       adminDeleteDowngrades: false,
       passwordRefusal: null,
       setSessionFails: false,
+      permissionInsertError: null,
+      permissionGate: false,
     };
   }
 

@@ -127,7 +127,7 @@ export default async function NewBookPage({
     tagsSvc.list(),
     warehousesSvc.listNames(),
     chartersSvc.list(),
-    whChartersSvc.listPairs(),
+    whChartersSvc.listPairsMayPick().then((r) => r.pairs),
     // Default warehouse + primary location to the user's most-recent
     // book so the form pre-fills the picker. Scoped to itemType='book'
     // so this doesn't bleed defaults from the products tab.

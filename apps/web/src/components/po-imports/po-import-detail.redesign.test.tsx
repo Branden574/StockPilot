@@ -199,7 +199,8 @@ describe('PoImportDetail Skip boxes (shared Checkbox, keyed by line id)', () => 
     const payload = approvePoImportAction.mock.calls[0]![0] as {
       lineOverrides: Array<{ lineId: string; skip: boolean }>;
     };
-    expect(payload.lineOverrides).toEqual([{ lineId: 'line-a', itemId: null, skip: true }]);
+    // Re-pinned by fix/import-parse-claims-only-an-open-import: an override that only changes skip names no item (keep); null is the person's own unmap
+    expect(payload.lineOverrides).toEqual([{ lineId: 'line-a', skip: true }]);
   });
 });
 
