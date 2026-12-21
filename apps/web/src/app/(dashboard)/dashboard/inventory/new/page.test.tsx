@@ -86,7 +86,8 @@ vi.mock('@/server/services/warehouses', () => ({
 }));
 vi.mock('@/server/services/charters', () => ({ ChartersService: svc({ list: async () => [] }) }));
 vi.mock('@/server/services/warehouse-charters', () => ({
-  WarehouseChartersService: svc({ listPairs: async () => [] }),
+  // Re-pinned by fix/charter-picker-s10
+  WarehouseChartersService: svc({ listPairsMayPick: async () => ({ pairs: [], capped: false }) }),
 }));
 vi.mock('@/server/services/inventory', () => ({
   InventoryService: svc({ getRecentDefaults: async () => null }),

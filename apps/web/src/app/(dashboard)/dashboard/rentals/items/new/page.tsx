@@ -105,7 +105,7 @@ export default async function NewRentalItemPage() {
     tagsSvc.list(),
     warehousesSvc.listNames(),
     chartersSvc.list(),
-    whChartersSvc.listPairs(),
+    whChartersSvc.listPairsMayPick().then((r) => r.pairs),
     inventorySvc.getRecentDefaults('product'),
     customFieldsSvc.listDefinitions('item'),
     // The same size-scale read the inventory New Item page makes. This page

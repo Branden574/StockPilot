@@ -21,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   isManagerOrAbove,
   newRackBlockerFor,
+  type CharterScopeAssignment,
   SIZE_SYSTEM_LABELS,
   SIZE_SYSTEMS,
   sizePlaceholder,
@@ -35,6 +36,8 @@ import { Body, Display, Em, Eyebrow, FieldLabel, Mono } from '@/components/ui/te
 import { PHOTO_BACKGROUND } from '@/components/ui/tones';
 import { useAuth } from '@/lib/auth-context';
 import { listWarehouses, type CachedWarehouse } from '@/lib/db-reads';
+import { chartersForNewItem } from '@/lib/new-item-charters';
+import { readOwnCharterAssignments } from '@/lib/own-charter-assignments';
 import {
   apparelFallbackSizeOptions,
   buildCreateItemInput,
@@ -392,7 +395,22 @@ export default function NewItem() {
   const [supplierId, setSupplierId] = React.useState<string | null>(null);
   const [primaryLocationId, setPrimaryLocationId] = React.useState<string | null>(null);
   const [warehouseId, setWarehouseId] = React.useState<string | null>(null);
-  const [charterId, setCharterId] = React.useState<string | null>(null);
+  const [pickedCharterId, setCharterId] = React.useState<string | null>(null);
+  // The member's own warehouse assignments, for the charters the list offers
+  // (null until read, or when the read failed: nothing is narrowed then and the
+  // server's check decides).
+  const [ownAssignments, setOwnAssignments] = React.useState<CharterScopeAssignment[] | null>(null);
+  const userId = user?.id ?? null;
+  React.useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void readOwnCharterAssignments(supabase, userId).then((rows) => {
+      if (!cancelled) setOwnAssignments(rows);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
   // The rack boxes are UNCONTROLLED, and Save reads these refs, not state.
   // 2026-09-24: a create typed as 17-B reached the server as "1-B" and minted a
   // new rack. A controlled input on this form re-renders all ~30 fields per
@@ -652,6 +670,17 @@ export default function NewItem() {
   // this user has (a warehouse-scoped user's is forced server-side anyway).
   const rackWarehouseId =
     warehouseId ?? (warehouses.length === 1 ? (warehouses[0]?.id ?? null) : null);
+  // Only the charters this member may save under in that warehouse
+  // (chartersForNewItem), so the list does not offer one the save refuses.
+  const offeredCharters = React.useMemo(
+    () => chartersForNewItem({ charters, role, assignments: ownAssignments, warehouseId: rackWarehouseId }),
+    [charters, role, ownAssignments, rackWarehouseId],
+  );
+  // A warehouse change that leaves the picked charter unoffered drops it to
+  // Generic: what the list shows and what Save sends is this one value, never
+  // a charter the list does not offer.
+  const charterId =
+    pickedCharterId && offeredCharters.some((c) => c.id === pickedCharterId) ? pickedCharterId : null;
   const rackWarehouseName = warehouses.find((w) => w.id === rackWarehouseId)?.name ?? null;
   // That warehouse's racks, for the line under the rack boxes. Keyed by the
   // warehouse it was read for, so a chip change never shows the old list.
@@ -1305,10 +1334,12 @@ export default function NewItem() {
 
           <ChipPickerField
             label="CHARTER"
-            options={charters}
+            options={offeredCharters}
             valueId={charterId}
             onChange={setCharterId}
-            emptyText="No charters configured."
+            emptyText={
+              charters.length > 0 ? 'No charters you work in here.' : 'No charters configured.'
+            }
             clearable
             clearLabel="Generic"
           />

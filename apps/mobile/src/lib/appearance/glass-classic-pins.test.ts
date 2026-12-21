@@ -28,6 +28,7 @@ const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 
 /** File (from apps/mobile) -> classic-projection SHA-256 of that file at b64bd37cc. */
 export const CLASSIC_PINS: Readonly<Record<string, string>> = {
+  // Re-pinned by fix/charter-picker-s10
   // Re-pinned by phone/sitting-1215-c: po/[id].tsx's load error says "tap Try again" instead of "pull to retry"; Classic code changes, no look changes.
   // Re-pinned by phone/sitting-1215-b: po/[id].tsx reads every line of an order and po-import/[id].tsx says when a scan kept only part of the document; Classic code changes, no look changes.
   // Re-pinned by phone/sitting-1215: po-import/[id].tsx (every line of a long import is shown or said not to be, F9) and notifications.tsx (one read per burst of changes) change Classic code; no look changes.
@@ -656,7 +657,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // sentence that is true for the member, the web's no-assigned-warehouses sentence, Pick a warehouse
   // first. or No warehouses cached. Refresh and try again., not the schema's validation text; owner's
   // delegation 2026-12-08). Before this the pin was bc500d0e...9f03.
-  'app/item/new.tsx': '6169b9c8cfe13d0c2d6a269c558887d3ef4fef2ca109be791bfda249e509b751',
+  'app/item/new.tsx': 'c40817553c884c945c1d03b2fb61923bdafdd3247f5f6546b555efaa3a6aa3ac',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, search line, rows, empty state, pager and
   // selection bar are laid out again at the new size instead of keeping the old size and clipping;
@@ -809,7 +810,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Before B57 the projection was bef95c29...9d7, the pin it had.
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 68c8b229...f562.
-  'app/po-import/[id].tsx': '6a7dd653475c80ad359bef2995ce2db52bdd20afe47f7cc2fac412ce05f39327',
+  'app/po-import/[id].tsx': '7ba6fccbd40432d013c8aacc3686492fae81de70ee593485992c25131a7fd034',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.
