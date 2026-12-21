@@ -242,7 +242,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned by fix/n158-count-header-ax5 (N158: Classic is meant to change: from the first accessibility size the AI Scan and Scan buttons take their own row under the title; every ordinary size draws as before). Before this the pin was 5fee218b...733d.
   // Re-pinned by phone/adjustments-retry-safely (Classic is meant to change: a count the server cut at 1,000 lines says so on the count screen, its Post confirm and the scan alert, in app/cycle-count/[id].tsx and app/cycle-count/scan/[id].tsx; every whole count draws as before). Before this the pins were 2590283f...5e20 and 9c93db12...3b8e.
   // Re-pinned by phone/long-counts-open-quickly
-  'app/cycle-count/[id].tsx': '745609470571a9ccf74bc8f1000ec8812af09cd310f206729f87d2133f1fabd0',
+  // Re-pinned by phone/count-box-done-bar
+  'app/cycle-count/[id].tsx': '287bc2e8461698fe4ebd46ca0d9fd01aeb5748d5b4f15c494e2988ca356c1c0d',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
