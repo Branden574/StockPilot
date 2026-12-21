@@ -735,10 +735,11 @@ select is(
      from pg_attribute a where a.attrelid = 'public.stock_movements'::regclass and a.attname = 'draw' and not a.attisdropped),
   'stock_draw|false|false|false',
   'A2: stock_movements.draw is a nullable stock_draw with no default (a metadata-only column: no rewrite, no missing value)');
+-- Re-pinned by stack/0640: the three foreign key indexes of 0640 (from_location_id, to_location_id, user_id) are in the list; still no index on draw.
 select is(
   (select string_agg(i.indexrelid::regclass::text, ',' order by i.indexrelid::regclass::text)
      from pg_index i where i.indrelid = 'public.stock_movements'::regclass),
-  'stock_movements_item_created_idx,stock_movements_org_created_idx,stock_movements_org_type_created_idx,stock_movements_pkey,stock_movements_reference_idx',
+  'stock_movements_from_location_id_idx,stock_movements_item_created_idx,stock_movements_org_created_idx,stock_movements_org_type_created_idx,stock_movements_pkey,stock_movements_reference_idx,stock_movements_to_location_id_idx,stock_movements_user_id_idx',
   'A3: stock_movements keeps exactly its pre-0373 indexes (no composite key, no index on draw)');
 select is(
   (select string_agg(c.conname || ':' || c.contype::text || ':' || c.condeferrable::text, ',' order by c.conname)

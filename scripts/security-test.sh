@@ -2470,6 +2470,10 @@ PGTAP_TESTS=(
   # its meaning. The lock footprint is
   # scripts/db-concurrency/0639_migration_lock_footprint.sh.
   supabase/tests/0639_policies_evaluate_the_caller_once.test.sql
+  # Foreign key indexes (0640): a performance change. 31 keys on the large
+  # tables get an index that starts with their columns; nothing is dropped, and
+  # no row, rule, grant or constraint changes.
+  supabase/tests/0640_foreign_key_indexes.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
