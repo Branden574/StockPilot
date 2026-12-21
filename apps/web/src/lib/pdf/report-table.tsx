@@ -218,20 +218,22 @@ function renderCellValue(value: string | number | null | undefined): string {
 }
 
 /**
- * How many rows go in one chunk View, and why the table is chunked.
+ * How many rows go in one chunk View, and why no View wraps the section.
  *
- * react-pdf's paginator turns a column into one unbreakable block when a child
- * starts more than 0.001 pt above where the one before it ends, and yoga's
- * 32-bit positions drift by that much once a parent is taller than 2^16 pt
- * (65,536). A flat table of about 2,900 ordinary rows (fewer with photos) is
- * that tall, and the whole table then lands on one page, off the paper, with
- * only a console warning (N84, the same trap as the cycle count sheet's
- * CC_ROWS_PER_CHUNK). So the rows are cut into chunks that sit directly in
- * the page flow, none of them near that height: 20 rows of 31 pt are about
- * 620 pt, and a chunk would need rows over 800 pt each to reach 16,384 pt,
- * where a float step is still under 0.001 pt. Rows keep their order and their
- * page breaks (a row is never split; a page may end between two rows of one
- * chunk).
+ * Under the page layout's pagination, react-pdf's paginator turns a column
+ * into one unbreakable block when a child starts more than 0.001 pt above
+ * where the one before it ends, and yoga's 32-bit positions drift by that much
+ * once a parent is taller than 2^16 pt (65,536): the same trap as the cycle
+ * count sheet's CC_ROWS_PER_CHUNK (N84). Measured here with the layout and the
+ * section still wrapped in one View (the old structure, a table of 4,000 rows
+ * with photos, 122,000 pt tall): the whole table landed on 3 pages, off the
+ * paper, with only a console warning. The section's title, header and rows are
+ * therefore direct children of the page (whose own tops are never checked),
+ * and the rows are cut into chunks of 20 so that no View of rows is anywhere
+ * near that height whatever the rows' heights (20 rows of 31 pt are about 620
+ * pt; a chunk would need rows over 800 pt each to reach 16,384 pt, where a
+ * float step is still under 0.001 pt). Rows keep their order and their page
+ * breaks (a row is never split; a page may end between two rows of one chunk).
  */
 export const REPORT_ROWS_PER_CHUNK = 20;
 

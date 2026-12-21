@@ -45,11 +45,15 @@ async function pagesOf(pdf: Buffer): Promise<string[][]> {
   return pages;
 }
 
+// A 1 x 1 PNG, as the route hands over a photo: bytes in a data: URI.
+const PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
 const sku = (n: number) => `LW-${String(n).padStart(5, '0')}`;
 
 function shrinkageRows(n: number): ReportRow[] {
   return Array.from({ length: n }, (_, i) => ({
-    imageUrl: null,
+    imageUrl: PNG,
     cells: {
       when: 'Dec 1, 2026',
       sku: sku(i + 1),
@@ -97,18 +101,19 @@ describe('report table render time', () => {
   });
 
   it(
-    '3,300 rows (a table past 2^16 pt tall) print every SKU once, in order, on a plausible number of pages, in well under the old time',
+    '4,000 rows (a table about 122,000 pt tall, past 2^16) print every SKU once, in order, on a plausible number of pages, in well under the old time',
     async () => {
-      // 3,300 rows is where a flat table collapsed (N84). A correct sheet is
-      // about 16 rows a page; the collapse puts every row on 2 or 3 pages.
-      // The old pagination took about 70 s for this many rows; now about 5 s.
+      // A flat table of 4,000 rows (30.5 pt each) collapsed onto 3 pages with
+      // a layout and no chunks (N84). A correct report is about 16 rows a
+      // page. The old pagination took about 100 s for this many rows; now
+      // about 8 s.
       const t = Date.now();
-      const pdf = await render(shrinkageRows(3_300));
+      const pdf = await render(shrinkageRows(4_000));
       expect(Date.now() - t).toBeLessThan(30_000);
       const pages = await pagesOf(pdf);
-      expect(pages.length).toBeGreaterThan(3_300 / 25);
+      expect(pages.length).toBeGreaterThan(4_000 / 25);
       const skus = pages.flat().filter((s) => /^LW-\d{5}$/.test(s));
-      expect(skus).toEqual(Array.from({ length: 3_300 }, (_, i) => sku(i + 1)));
+      expect(skus).toEqual(Array.from({ length: 4_000 }, (_, i) => sku(i + 1)));
       // The header and the footer note print once each.
       expect(pages.flat().filter((s) => s === 'made up')).toHaveLength(1);
       expect(pages[0]).toContain('SKU');
