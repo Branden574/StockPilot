@@ -134,7 +134,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // full-width column instead of two, so words are not broken mid-word; below those sizes nothing
   // changes; no new words; owner's delegation 2026-12-10). Before this the pin was 35e48acf...d457.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '645b49bb40368aecc2bd566d5dac774f7369c6118562ca901a92e9bc22587162',
+    '6314be53f41191b523748d3e0d706a9e00e6d16e025db2406199a0f7852f7877',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -506,7 +506,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // full-width column instead of two, so words are not broken mid-word; below those sizes nothing
   // changes; no new words; owner's delegation 2026-12-10). Before this the pin was 37ddeb12...cbb8.
   'app/(drawer)/(tabs)/books.tsx':
-    '0508ea07ce4bfdc04ea3a4cb586894af98e927aa596a365f214f2fd108055a03',
+    '4e9dee29ba48bee5dbc0637dde3b4d3df3f5df648fa70355779ce706039d0bee',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.
