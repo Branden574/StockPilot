@@ -586,7 +586,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // shows a plain sentence; the owner's yes of 2026-12-05, Group 2 row "Count screen and AI shelf scan
   // screen"). Before this the pin was 74960d4d...4b87.
   'app/cycle-count/ai-scan/[id].tsx':
-    'af2b12c6f4178045911bb57c37322630c12cf8f9b7ce64548d198540bd43ccf6',
+    '43cac4f9601fbd1032bc7023508dc878b2529d30bc0dc1f90cb272ad436b43ec',
+  // Re-pinned by phone/scan-camera-off-back
   // Re-pinned for B116 (Classic is meant to change: at the accessibility text sizes the existing
   // manager-only sentence scrolls with the list instead of sitting in the pinned footer, so the list
   // keeps its room; no new words; owner's yes 2026-12-08). Before this the pin was e0f0dcbd...0072.
@@ -639,7 +640,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // scanner stops reading behind an alert and refuses a count assigned to someone else). Before
   // this the pin was f237e37f...fadf.
   'app/cycle-count/scan/[id].tsx':
-    '33ef0b4e5a59b1734d648ef3c741ca3671ad68569a711b6a68843735bf7ae119',
+    '0cd3cfed84ca557162a3df5c978bb7e6eff21c5d1d3b59c263ee37071bf1f207',
   // Re-pinned for B124 (Classic is meant to change: a member without items:create is told so
   // beside Create and refused before anything is sent). Before B124 the projection was
   // 1869d65f...7806, the pin it had.
