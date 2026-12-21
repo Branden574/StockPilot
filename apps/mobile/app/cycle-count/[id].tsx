@@ -2314,6 +2314,7 @@ const CountLineRow = React.memo(function CountLineRow({
           onChangeText={(v) => onChangeDraft(line.id, v)}
           editable={editable}
           keyboardType="numeric"
+          returnKeyType="done"
           placeholder="—"
           placeholderTextColor={c.ink3}
           accessibilityLabel={`Counted, ${line.itemName}`}
