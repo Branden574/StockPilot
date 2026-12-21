@@ -9,6 +9,7 @@ import {
   Linking,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -479,7 +480,8 @@ function CycleCountScanScreenInner() {
         edges={['top']}
       >
         {lg ? <SceneBackground /> : null}
-        <View style={styles.center}>
+        {/* Centred while it fits; scrolls when the text sizes make it taller. */}
+        <ScrollView contentContainerStyle={styles.permScroll}>
           <Text style={[styles.permTitle, { color: c.ink }]}>Camera access needed</Text>
           <Text style={[styles.permBody, { color: c.ink3 }]}>
             {permission.canAskAgain
@@ -496,7 +498,12 @@ function CycleCountScanScreenInner() {
               Open Settings
             </Button>
           )}
-        </View>
+          {/* The way out: this screen has no header, and the scanner opens as a
+              full-screen modal, which has no edge swipe back. */}
+          <Button variant="outline" onPress={leave} style={styles.cta}>
+            Done
+          </Button>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -888,6 +895,12 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     textAlign: 'center',
     marginTop: space.sm,
+  },
+  permScroll: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: space.xl,
   },
   cta: { marginTop: space.lg, minWidth: 200 },
 });

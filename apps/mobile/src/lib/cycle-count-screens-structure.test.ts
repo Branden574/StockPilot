@@ -1642,7 +1642,11 @@ describe('AI shelf scan: every word, name and step survives the restyle', () => 
     expect(styleBlock(AI_SCAN, 'rowQty')).not.toMatch(/\bwidth: 70\b/);
     // A 44pt target (it was about 29pt tall).
     expect(styleBlock(AI_SCAN, 'rowQty')).toMatch(/minHeight: 44\b/);
-    const scroll = elements(AI_SCAN, (el, s) => tagOf(el, s) === 'ScrollView').els;
+    // Re-pinned by phone/scan-camera-off-back
+    const scroll = elements(
+      AI_SCAN,
+      (el, s) => tagOf(el, s) === 'ScrollView' && attrText(el, 'contentContainerStyle', s) !== 'styles.permScroll',
+    ).els;
     expect(scroll).toHaveLength(1);
     expect(attrText(scroll[0]!, 'automaticallyAdjustKeyboardInsets', sf)).toBe('true');
   });
