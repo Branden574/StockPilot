@@ -4445,6 +4445,18 @@ WEB_TESTS=(
   # Both files carry the "Security invariant" marker.
   src/server/services/po-attachments.row-writer.test.ts
   src/server/services/order-attachments.row-writer.test.ts
+
+  # A quick stock adjustment that carries an operation id is applied once (0630):
+  # an id without a reason code is refused, a replay and the status read answer
+  # only "applied" and the time (no stock number), a conflict and a busy lock
+  # are answered as such, a missing database function is the marked refusal and
+  # never falls back to the unkeyed write, and the purge is the service-role
+  # job behind its own flag.
+  src/app/api/v1/items/[id]/adjust/route.operation-id.test.ts
+  src/app/api/v1/stock-operations/quick-adjust/[operationId]/route.test.ts
+  src/server/services/inventory.adjust-operation-id.test.ts
+  src/server/services/stock-operations.test.ts
+  src/server/services/stock-operation-retention.test.ts
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -10,6 +10,7 @@ import {
 
 import { isPastExpectedDay, isUuid, resolveOrgTimezone } from '@stockpilot/core';
 import { orgDayOf } from '@/lib/reports/org-day';
+import type { ReportReadCut } from '@/lib/reports/read-cut-copy';
 
 import {
   assertModuleEnabled,
@@ -1719,10 +1720,28 @@ export class ReportsService {
    * Bundle shortages report — every component that ran short during a
    * bundle distribution in the window, grouped by item. Surfaces the
    * "we keep running out of X during distributions" pattern.
+   *
+   * Every event of the period is read, page by page, newest first with the id
+   * breaking ties (a total order), up to `ceiling` events (BUNDLE_SHORTAGE_EVENT_CEILING). When more
+   * exist the report counts the most recent `ceiling` and says so in
+   * `readCut`: how many it counted and how many the period holds (null when
+   * that count could not be read). A page that fails fails the report. The
+   * period ends at a time fixed before the first page (also on the count), so
+   * events written during the read cannot shift later pages; an id already
+   * read is dropped as a second guard.
    */
-  async bundleShortages(days = 90): Promise<BundleShortagesReport> {
+  async bundleShortages(
+    days = 90,
+    opts: { ceiling?: number } = {},
+  ): Promise<BundleShortagesReport> {
     this.gate('bundle-shortages');
-    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const ceiling = opts.ceiling ?? BUNDLE_SHORTAGE_EVENT_CEILING;
+    const now = Date.now();
+    const since = new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
+    // The period's upper edge, fixed before the first page and put on every page
+    // and on the exact count: an event written while the report is read falls
+    // outside the set, so the offsets of later pages cannot shift under it.
+    const until = new Date(now).toISOString();
 
     type MoveRow = {
       id: string;
@@ -1732,11 +1751,9 @@ export class ReportsService {
       item: { id: string; name: string; sku: string } | { id: string; name: string; sku: string }[] | null;
     };
 
-    // PostgREST caps responses at 1000 rows; page the full window so every
-    // shortage event is counted. Rows aggregate by item and re-sort by
-    // unitsShort (lastShortAt is a max comparison) — fetch order is
-    // irrelevant; page by id.
-    const moves = await fetchAllRows<MoveRow>(
+    // PostgREST caps responses at 1000 rows, so the window is paged. One row
+    // past the ceiling is asked for, to know whether the ceiling cut anything.
+    const read = await fetchAllRows<MoveRow>(
       (from, to) =>
         this.ctx.supabase
           .from('stock_movements')
@@ -1747,10 +1764,39 @@ export class ReportsService {
           .eq('organization_id', this.ctx.organizationId)
           .eq('movement_type', 'bundle_shortage')
           .gte('created_at', since)
-          .order('id', { ascending: true })
+          .lte('created_at', until)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
           .range(from, to),
-      { cap: 5_000 },
+      { cap: ceiling + 1 },
     );
+    // The cut is judged on the rows as read (the probe row past the ceiling),
+    // before repeated ids are dropped, so a repeat can never hide a cut. The
+    // fixed upper edge keeps repeats from happening; dropping an id already
+    // seen is the second guard (fetchAllRows keeps every row it is given).
+    const cutShort = read.length > ceiling;
+    const seen = new Set<string>();
+    const moves = (cutShort ? read.slice(0, ceiling) : read).filter((m) => {
+      if (seen.has(m.id)) return false;
+      seen.add(m.id);
+      return true;
+    });
+
+    let readCut: ReportReadCut | null = null;
+    if (cutShort) {
+      // The period holds more than the ceiling: count them, to say how many.
+      const { count, error } = await this.ctx.supabase
+        .from('stock_movements')
+        .select('id', { count: 'exact', head: true })
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('movement_type', 'bundle_shortage')
+        .gte('created_at', since)
+        .lte('created_at', until);
+      readCut = {
+        counted: moves.length,
+        total: error || typeof count !== 'number' ? null : Math.max(count, moves.length + 1),
+      };
+    }
 
     const byItem = new Map<
       string,
@@ -1795,6 +1841,7 @@ export class ReportsService {
       rows,
       totalEvents: rows.reduce((s, r) => s + r.events, 0),
       totalUnitsShort: rows.reduce((s, r) => s + r.unitsShort, 0),
+      readCut,
     };
   }
 }
@@ -1832,4 +1879,14 @@ export interface BundleShortagesReport {
   rows: BundleShortageRow[];
   totalEvents: number;
   totalUnitsShort: number;
+  /** Null when every event of the period was counted; else how many of how many. */
+  readCut: ReportReadCut | null;
 }
+
+/**
+ * The most shortage events the report counts for one period (the lab's seeded
+ * mix had shortage events at 2.5 percent of movements, so about two million
+ * movements in the period). Past it the page and every download say how many
+ * of how many were counted (readCut).
+ */
+export const BUNDLE_SHORTAGE_EVENT_CEILING = 50_000;

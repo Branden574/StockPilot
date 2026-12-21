@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/table';
 import { ReportsService } from '@/server/services/reports';
 import { formatNumber, formatRelative } from '@/lib/utils';
+import { bundleShortagesCutCopy } from '@/lib/reports/read-cut-copy';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { withContext } from '@/server/services/context';
 
@@ -50,6 +51,7 @@ export default async function BundleShortagesPage({
   const days = clampDays(params.days);
   const svc = await ReportsService.forCurrentUser();
   const data = await svc.bundleShortages(days);
+  const cutCopy = bundleShortagesCutCopy(data.readCut);
 
   return (
     <div
@@ -93,6 +95,12 @@ export default async function BundleShortagesPage({
           valueTone="warning"
         />
       </StatStrip>
+
+      {cutCopy ? (
+        <p role="status" className="text-muted-foreground text-[12.5px]">
+          {cutCopy}
+        </p>
+      ) : null}
 
       <DetailSection flush>
         <Table scrollLabelledBy="bundle-shortages-title" className="min-w-[520px]">
