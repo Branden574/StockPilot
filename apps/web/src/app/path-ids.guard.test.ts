@@ -62,6 +62,8 @@ const UUID_SEGMENTS = new Set([
   'groupId',
   'itemId',
   'key',
+  // Re-pinned by 0630 (F11-4): the quick adjust status route's operation id.
+  'operationId',
 ]);
 
 /** Dynamic segments that do not, and what they carry instead. */

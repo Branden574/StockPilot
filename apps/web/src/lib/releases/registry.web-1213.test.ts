@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { connectNotice } from '@/lib/integrations/connect-notices';
 import { LOT_REPORT_WAREHOUSE_SCOPE_COPY } from '@/lib/reports/lot-scope-copy';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-report-pdfs
+// Re-pinned by docs/whats-new-reports-count-every-row
 // Re-pinned by docs/whats-new-charter-lists
 // Re-pinned by docs/whats-new-phone-reinstall-sign-in
 // Re-pinned by docs/whats-new-long-lists-load-more (2026-12-20; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-19T18:32:00Z): the published release long-lists-load-more-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release below it is one place lower, the placeholder takes its minute 2026-12-20T18:25:00Z, and a reader without Items read keeps the public order lists release or an older one as the newest notice. Nothing is loosened.
@@ -48,7 +50,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[23]!.id).toBe(ID);
+    expect(RELEASES[25]!.id).toBe(ID);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);

@@ -6,6 +6,7 @@ import { SegmentedTabs } from '@/components/patterns/segmented-tabs';
 import { StatStrip, StatStripItem } from '@/components/patterns/stat-strip';
 import { PdfDownloadDropdown } from '@/components/reports/pdf-download-dropdown';
 import { Button } from '@/components/ui/button';
+import { Pagination } from '@/components/ui/pagination';
 import {
   Table,
   TableBody,
@@ -14,6 +15,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { reportPdfTooManyRowsReason } from '@/lib/pdf/report-row-limit';
+import { clampReportPage, pageOfRows } from '@/lib/reports/row-pages';
 import { ReportsService } from '@/server/services/reports';
 import { formatCurrency, formatNumber, formatRelative } from '@/lib/utils';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
@@ -37,7 +40,7 @@ const RANGE_OPTIONS = [7, 30, 90] as const;
 export default async function ShrinkagePage({
   searchParams,
 }: {
-  searchParams: Promise<{ days?: string }>;
+  searchParams: Promise<{ days?: string; page?: string }>;
 }) {
   const blocked = await reportPageGate('shrinkage');
   if (blocked) return blocked;
@@ -51,6 +54,8 @@ export default async function ShrinkagePage({
 
   const svc = await ReportsService.forCurrentUser();
   const data = await svc.shrinkage(days);
+  // The figures above are over every event; the table draws one page.
+  const paged = pageOfRows(data.rows, clampReportPage(params.page));
 
   return (
     <div
@@ -88,7 +93,12 @@ export default async function ShrinkagePage({
                     <Download className="h-4 w-4" /> CSV
                   </a>
                 </Button>
-                <PdfDownloadDropdown baseUrl={`/api/reports/shrinkage/pdf?days=${days}`} />
+                <PdfDownloadDropdown
+                  baseUrl={`/api/reports/shrinkage/pdf?days=${days}`}
+                  disabledReason={reportPdfTooManyRowsReason(data.rows.length, {
+                    shorterPeriod: true,
+                  })}
+                />
               </>
             )}
           </>
@@ -125,7 +135,7 @@ export default async function ShrinkagePage({
                 </TableCell>
               </TableRow>
             )}
-            {data.rows.map((r) => (
+            {paged.rows.map((r) => (
               <TableRow key={r.movementId}>
                 <TableCell className="text-muted-foreground whitespace-nowrap text-[12.5px]">
                   {formatRelative(r.createdAt)}
@@ -148,6 +158,16 @@ export default async function ShrinkagePage({
             ))}
           </TableBody>
         </Table>
+        {paged.total > paged.pageSize && (
+          <Pagination
+            className="border-border border-t px-4 py-3"
+            page={paged.page}
+            pageSize={paged.pageSize}
+            total={paged.total}
+            basePath="/dashboard/reports/shrinkage"
+            baseParams={{ days: String(days) }}
+          />
+        )}
       </DetailSection>
     </div>
   );

@@ -315,6 +315,7 @@ export async function ItemDetail({
         lastUnitCost: null,
         avgUnitCost: null,
         pointCount: 0,
+        readCut: null,
       });
   // Org's ACTIVE item custom field definitions — used to render the
   // defined extra fields with their human labels (not raw jsonb keys).

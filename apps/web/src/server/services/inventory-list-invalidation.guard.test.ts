@@ -83,6 +83,8 @@ const BUILDER_VERBS = new Set(['select', ...WRITE_VERBS]);
  */
 const STOCK_RPCS: Record<string, string> = {
   adjust_stock: 'inventory_items.quantity_on_hand, item_stock_levels, stock_movements',
+  // Re-pinned by 0630 (F11-4): the keyed form of the same write; it runs adjust_stock unchanged.
+  adjust_stock_once: 'adjust_stock (the same write, recorded once per operation id)',
   transfer_stock: 'item_stock_levels (the holdings behind Staged/Unplaced/Placed), stock_movements',
   post_receipt_v2: 'adjust_stock per accepted line',
   reverse_receipt: 'adjust_stock per reversed line',

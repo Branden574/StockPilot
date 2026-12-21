@@ -5,10 +5,14 @@ const h = vi.hoisted(() => ({
   env: { CRON_SECRET: 'cron-secret-for-tests' as string | undefined },
   rpc: vi.fn(),
   retention: vi.fn(),
+  stockRetention: vi.fn(),
 }));
 vi.mock('@/lib/env', () => ({ env: h.env }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ rpc: h.rpc }) }));
 vi.mock('@/server/services/retry-key-retention', () => ({ runRetryKeyRetention: () => h.retention() }));
+vi.mock('@/server/services/stock-operation-retention', () => ({
+  runStockOperationRetention: () => h.stockRetention(),
+}));
 vi.mock('@/server/lib/api-error-response', () => ({
   internalErrorResponse: () => new Response(JSON.stringify({ error: 'internal_error' }), { status: 500 }),
 }));
@@ -23,6 +27,8 @@ beforeEach(() => {
   h.rpc.mockReset();
   h.retention.mockReset();
   h.retention.mockResolvedValue(OFF);
+  h.stockRetention.mockReset();
+  h.stockRetention.mockResolvedValue(OFF);
   h.env.CRON_SECRET = 'cron-secret-for-tests';
 });
 
@@ -33,6 +39,7 @@ describe('purge-ai-chat-history with the retry key retention', () => {
     expect((await route.GET(req())).status).toBe(401);
     expect(h.rpc).not.toHaveBeenCalled();
     expect(h.retention).not.toHaveBeenCalled();
+    expect(h.stockRetention).not.toHaveBeenCalled();
   });
   it('has a 60 s limit', () => expect(route.maxDuration).toBe(60));
   it('answers its own count and the retention counts only', async () => {
@@ -44,11 +51,20 @@ describe('purge-ai-chat-history with the retry key retention', () => {
       ok: true,
       deleted: 4,
       retryKeys: { enabled: true, ok: true, deleted: 9, calls: 1, stop: null },
+      stockOperations: { enabled: false, ok: true, deleted: 0, calls: 0, stop: null },
     });
+  });
+  it('carries the stock operation retention counts after the retry key retention, never failing the job', async () => {
+    h.rpc.mockResolvedValue({ data: 1, error: null });
+    h.stockRetention.mockResolvedValue({ ...OFF, enabled: true, ok: false, deleted: 3, calls: 2, stop: 'busy' });
+    const res = await route.GET(req());
+    expect(res.status).toBe(200);
+    expect((await res.json()).stockOperations).toEqual({ enabled: true, ok: false, deleted: 3, calls: 2, stop: 'busy' });
   });
   it('runs the retention only after its own purge succeeded', async () => {
     h.rpc.mockResolvedValue({ data: null, error: { message: 'boom' } });
     expect((await route.GET(req())).status).toBe(500);
     expect(h.retention).not.toHaveBeenCalled();
+    expect(h.stockRetention).not.toHaveBeenCalled();
   });
 });
