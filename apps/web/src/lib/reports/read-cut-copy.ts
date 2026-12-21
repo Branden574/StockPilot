@@ -67,7 +67,11 @@ const COST_HISTORY_SOURCES = [
 ] as const;
 
 /** The sentences for the cost history (page, CSV last line, workbook note, PDF footer). Null when nothing was cut. */
-export function itemCostHistoryCutCopy(cut: CostHistoryReadCut | null | undefined): string | null {
+export function itemCostHistoryCutCopy(
+  cut: CostHistoryReadCut | null | undefined,
+  /** `datePicker: false` for a surface with no date control (the item page): leaves out the clause about choosing dates. */
+  options: { datePicker?: boolean } = {},
+): string | null {
   if (!cut) return null;
   const parts = COST_HISTORY_SOURCES.flatMap(([key, noun]) => {
     const c = cut[key];
@@ -79,7 +83,8 @@ export function itemCostHistoryCutCopy(cut: CostHistoryReadCut | null | undefine
     ];
   });
   if (parts.length === 0) return null;
-  return `${parts.join(' ')} The observations, last cost and average cost do not cover every line, and choosing dates does not bring the rest in.`;
+  const tail = options.datePicker === false ? '.' : ', and choosing dates does not bring the rest in.';
+  return `${parts.join(' ')} The observations, last cost and average cost do not cover every line${tail}`;
 }
 
 /** A few words for the cost history PDF's subtitle line. Null when nothing was cut. */
