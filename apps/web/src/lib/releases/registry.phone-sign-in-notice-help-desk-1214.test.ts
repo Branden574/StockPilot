@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-report-pdfs
 // Re-pinned by docs/whats-new-reports-count-every-row
 // Re-pinned by docs/whats-new-charter-lists
 // Re-pinned by docs/whats-new-phone-reinstall-sign-in
@@ -54,18 +55,18 @@ describe('the phone release of docs/whats-new-phone-1214: where it sits', () => 
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the invitation sign-up code release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[17]!.id).toBe(WN_SETUP);
-    expect(RELEASES[18]!.id).toBe(WN_INVITATIONS);
-    expect(RELEASES[19]!.id).toBe(NEWEST);
-    expect(RELEASES[20]!.id).toBe(ID);
-    expect(RELEASES[21]!.id).toBe(PREVIOUS);
+    expect(RELEASES[18]!.id).toBe(WN_SETUP);
+    expect(RELEASES[19]!.id).toBe(WN_INVITATIONS);
+    expect(RELEASES[20]!.id).toBe(NEWEST);
+    expect(RELEASES[21]!.id).toBe(ID);
+    expect(RELEASES[22]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T13:45:00Z');
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
     expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);
-    expect(Date.parse(RELEASES[19]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[21]!.publishedAt));
+    expect(Date.parse(RELEASES[20]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[22]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -77,11 +78,11 @@ describe('the phone release of docs/whats-new-phone-1214: where it sits', () => 
       expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
       const list = buildReleaseList(RELEASES, viewer, [], null);
       // The new release reaches owners and admins only, so the admin reader meets it first and the other reader meets the authenticator code release first.
-      expect(list.releases[viewer === helpDesk ? 9 : 8]!.id).toBe(ID);
-      expect(list.latestUnread?.id).toBe('reports-count-every-row-2026-12');
+      expect(list.releases[viewer === helpDesk ? 10 : 9]!.id).toBe(ID);
+      expect(list.latestUnread?.id).toBe('report-pdfs-faster-2026-12');
     }
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`reports-count-every-row-2026-12@1:published|item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|exports-photos-accounts-counts-and-background-tabs-2026-12@1:published|item-boxes-on-five-screens-search-all-items-2026-12@1:published|${WN_SETUP}@1:published|${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`report-pdfs-faster-2026-12@1:published|reports-count-every-row-2026-12@1:published|item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|exports-photos-accounts-counts-and-background-tabs-2026-12@1:published|item-boxes-on-five-screens-search-all-items-2026-12@1:published|${WN_SETUP}@1:published|${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
   });
 });
 

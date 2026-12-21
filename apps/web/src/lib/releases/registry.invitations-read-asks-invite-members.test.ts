@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-report-pdfs
 // Re-pinned by docs/whats-new-reports-count-every-row
 // Re-pinned by docs/whats-new-charter-lists
 // Re-pinned by docs/whats-new-phone-reinstall-sign-in
@@ -47,14 +48,14 @@ describe('the release of web/whats-new-invitations-read: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the authenticator code release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[17]!.id).toBe(NEWER);
-    expect(RELEASES[18]!.id).toBe(ID);
-    expect(RELEASES[19]!.id).toBe(PREVIOUS);
+    expect(RELEASES[18]!.id).toBe(NEWER);
+    expect(RELEASES[19]!.id).toBe(ID);
+    expect(RELEASES[20]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T22:17:00Z');
     expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[19]!.publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[20]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -67,19 +68,19 @@ describe('the release of web/whats-new-invitations-read: where it sits', () => {
         const list = buildReleaseList(RELEASES, viewer, [], null);
         // The newer release reaches the owners and admins who hold Invite members, so only they meet it first.
         const newerFirst = permissions.length > 0;
-        expect(list.releases[newerFirst ? 8 : 7]!.id).toBe(ID);
-        expect(list.latestUnread?.id).toBe('reports-count-every-row-2026-12');
+        expect(list.releases[newerFirst ? 9 : 8]!.id).toBe(ID);
+        expect(list.latestUnread?.id).toBe('report-pdfs-faster-2026-12');
       }
     }
     for (const role of ['manager', 'staff', 'viewer'] as const) {
       for (const permissions of [['members:invite'] as const, []] as const) {
         const viewer: ReleaseViewer = { role, permissions: [...permissions], enabledModules: [] };
         expect(visibleReleases(RELEASES, viewer).map((r) => r.id), `${role} ${permissions.length}`).not.toContain(ID);
-        expect(buildReleaseList(RELEASES, viewer, [], null).latestUnread?.id).toBe('reports-count-every-row-2026-12');
+        expect(buildReleaseList(RELEASES, viewer, [], null).latestUnread?.id).toBe('report-pdfs-faster-2026-12');
       }
     }
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`reports-count-every-row-2026-12@1:published|item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|exports-photos-accounts-counts-and-background-tabs-2026-12@1:published|item-boxes-on-five-screens-search-all-items-2026-12@1:published|${NEWER}@1:published|${ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`report-pdfs-faster-2026-12@1:published|reports-count-every-row-2026-12@1:published|item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|exports-photos-accounts-counts-and-background-tabs-2026-12@1:published|item-boxes-on-five-screens-search-all-items-2026-12@1:published|${NEWER}@1:published|${ID}@1:published|`)).toBe(true);
   });
 
   it('has the one entry, with no link, told to the owner and admin roles', () => {
