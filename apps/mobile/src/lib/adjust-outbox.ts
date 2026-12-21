@@ -67,6 +67,14 @@ import type { AdjustStockBody } from './stock-api';
  * double count. Server-side dedupe (a key the RPC records with the movement)
  * would let this kind retry like the others; it needs a migration.
  *
+ * EXCEPTION (F11-5, adjust-operation.ts): the route now takes an operation id
+ * and applies a keyed request once. A row that is sent with its own key as that
+ * id, because the server said in a snapshot answer that it honours ids, is not
+ * parked on a lost answer: it stays queued, the status route is asked, and it
+ * is sent again with the SAME id. Every row that is not keyed (an older build's
+ * row, or any row while the server does not announce ids) follows the rules
+ * above unchanged.
+ *
  * ═══ ONE LOST ANSWER, NOT SIX ═══
  *
  * A lost answer is usually a lost CONNECTION, and every row sent after it on
@@ -422,10 +430,23 @@ export function isUnconfirmedAdjustRow(row: { kind: string; lastError: string | 
  * Exported so adjust-outbox.sqlite.test.ts runs them against the real schema.
  */
 
-/** App start: this kind's rows orphaned mid-send (db.ts initDb parks them). */
+/**
+ * A keyed adjustment (adjust-operation.ts) left 'sending': its outcome is
+ * unknown, and it waits to be asked about and sent again with the same id.
+ * Read by the drain and the waiting count (queue.ts), and not parked or reset
+ * at app start (db.ts). As pending_actions' columns.
+ */
+export const KEYED_WAITING_SQL = `(status = 'sending' and kind = 'adjust_stock'
+        and json_extract(payload_json, '$.operationId') is not null)`;
+
+/**
+ * App start: this kind's rows orphaned mid-send (db.ts initDb parks them).
+ * Not a keyed one (KEYED_WAITING_SQL): that is kept and asked about.
+ */
 export const ORPHANED_ADJUST_SELECT_SQL = `
   select id, payload_json from pending_actions
-   where status = 'sending' and kind = 'adjust_stock'`;
+   where status = 'sending' and kind = 'adjust_stock'
+     and json_extract(payload_json, '$.operationId') is null`;
 
 /** Params: (last_error, now, id). */
 export const PARK_ORPHANED_ADJUST_SQL = `

@@ -2,6 +2,7 @@ import * as SQLite from 'expo-sqlite';
 
 import {
   orphanedQueuedAdjustMessage,
+  KEYED_WAITING_SQL,
   ORPHANED_ADJUST_SELECT_SQL,
   PARK_ORPHANED_ADJUST_SQL,
 } from './adjust-outbox';
@@ -157,7 +158,11 @@ export async function initDb(): Promise<void> {
       await db.runAsync(
         "update pending_actions set sends_open = 1 where status = 'sending' and sends_open = 0",
       );
-      await db.runAsync("update pending_actions set status = 'pending' where status = 'sending'");
+      // Not a keyed adjustment (adjust-operation.ts): its outcome is unknown, it
+      // keeps 'sending', and the drain asks the server before it sends it again.
+      await db.runAsync(
+        `update pending_actions set status = 'pending' where status = 'sending' and not ${KEYED_WAITING_SQL}`,
+      );
     });
   } catch {
     /* best-effort reclaim — never block app startup */
