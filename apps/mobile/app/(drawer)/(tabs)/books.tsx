@@ -126,6 +126,16 @@ import {
   paginateGroups,
   readIsComplete,
 } from '@/lib/inventory-paging';
+import {
+  appendDroppingSeen,
+  buildPagedFilters,
+  readItemRowsByIds,
+  readPagedFirstPage,
+  readPagedPage,
+  walkFromFirstPage,
+} from '@/lib/inventory-paged-read';
+import { usePagedList } from '@/lib/use-paged-list';
+import { PagedFooter, PagedRestNote } from '@/components/paged-footer';
 import { useDisplayGroupReveal } from '@/lib/use-display-group-reveal';
 import { useKeepGridPlace } from '@/lib/use-keep-grid-place';
 import { supabase } from '@/lib/supabase';
@@ -340,6 +350,9 @@ export default function BooksScreen() {
   // org, cap 1000) this never fires; when it does it is disclosed above the
   // list AND on every collapsed header, never silently.
   const [truncated, setTruncated] = React.useState(false);
+  // F11-7: past the cap the list is read in pages (lib/inventory-paged-read.ts); see inventory.tsx. A Books
+  // search is the whole phrase, so no search is cut.
+  const [pagedFirstFailed, setPagedFirstFailed] = React.useState(false);
   // Signed thumbnail URLs, resolved for the CURRENT PAGE's rows only and kept
   // across page flips. Keyed by item id; a null value means "resolved, has no
   // image", so a coverless book is never re-queried.
@@ -512,6 +525,35 @@ export default function BooksScreen() {
     );
   }, [orgId]);
 
+  // Holdings of the rows a later page adds, read the way a load reads them (see load); a failure says so in the
+  // same notice. The rows are added first: the cards show the label from custom_fields until holdings arrive.
+  const readMoreHoldings = React.useCallback(
+    async (ids: string[]) => {
+      if (!orgId || ids.length === 0) return;
+      const read = await settleIdBatchRead(readPlaceHoldings(supabase, orgId, ids));
+      if (!read.ok) {
+        console.warn('books holdings', read.message);
+        setHoldingsError(read.message);
+        return;
+      }
+      setHoldings((prev) => new Map([...prev, ...rackHoldingsByItem(read.value)]));
+      setPlaces((prev) => new Map([...prev, ...read.value]));
+    },
+    [orgId],
+  );
+
+  // The pages after the first one of a long list (F11-7). A page's rows go under the rows shown; "Start again
+  // from the top" reads the list again from its first page.
+  const paged = usePagedList<BookRow>({
+    onRows: (more) => {
+      setRows((prev) => appendDroppingSeen(prev, more));
+      setLoadedRowCount((n) => n + more.length);
+      void readMoreHoldings(more.map((b) => b.id));
+    },
+    onRestart: () => void load(q, filter, bookCatIds),
+  });
+  const { clear: pagedClear, begin: pagedBegin } = paged;
+
   const load = React.useCallback(
     async (query: string, f: FilterState, _allBookCatIds: string[]) => {
       if (!orgId) return;
@@ -643,6 +685,83 @@ export default function BooksScreen() {
       let bookRows: BookRow[] = (data ?? []).map(toBookRow);
       const returned = bookRows.length;
 
+      // PAST THE CAP (F11-7): see inventory.tsx. A set the one request could not hold whole is read in pages by
+      // inventory_list_page as the member, and the page of rows is read by id. The function applies the phone's
+      // own rules (Low, the search phrase) itself, so the client 'low' pass below is for the plain read only.
+      let restFailed = false;
+      if (!readIsComplete({ returned, serverCount: count ?? null, limit: POSTGREST_MAX_ROWS }) && !error) {
+        const { filters: pagedFilters } = buildPagedFilters({
+          view: 'books',
+          lifecycle: pred.lifecycle,
+          awaitingFirstReceipt: pred.awaitingFirstReceipt,
+          warehouseId: activeWarehouseId,
+          query,
+          categoryIds: f.categoryIds,
+          locationIds: f.locationIds,
+          charterIds: f.charterIds,
+          genericCharterId: FILTER_GENERIC_CHARTER_ID,
+          out: f.status === 'out',
+          low: isLow,
+        });
+        const readRows = async (ids: readonly string[]) =>
+          (await readItemRowsByIds<Record<string, unknown> & { id: string }>(
+            supabase as never,
+            orgId,
+            BOOK_COLUMNS,
+            ids,
+          )).map(toBookRow);
+        const pageArgs = {
+          client: supabase as never,
+          organizationId: orgId,
+          view: 'books' as const,
+          sort: f.sort,
+          filters: pagedFilters,
+          readRows,
+        };
+        const first = await readPagedFirstPage<BookRow>(pageArgs);
+        if (!isCurrent()) return;
+        if (first.kind === 'page') {
+          pagedBegin(walkFromFirstPage(first.page.answer), (cursor) =>
+            readPagedPage<BookRow>({ ...pageArgs, cursor }),
+          );
+          setPagedFirstFailed(false);
+          // a new walk opens at the top: the list is one long scroll, and the old offset would land near its end
+          listRef.current?.scrollToOffset({ offset: 0, animated: false });
+          setTruncated(false);
+          setRows(first.page.rows);
+          setDisplayGroups(nextDisplayGroups);
+          setServerRowCount(first.page.answer.total);
+          setLoadedRowCount(first.page.rows.length);
+          const pageIds = first.page.rows.map((b) => b.id);
+          setHoldings(new Map());
+          setPlaces(new Map());
+          if (pageIds.length > 0) {
+            const holdingsRead = await settleIdBatchRead(readPlaceHoldings(supabase, orgId, pageIds));
+            if (!isCurrent()) return;
+            if (holdingsRead.ok) {
+              // merged, not replaced: a press of Load more may already have added its page's holdings
+              setHoldings((prev) => new Map([...prev, ...rackHoldingsByItem(holdingsRead.value)]));
+              setPlaces((prev) => new Map([...prev, ...holdingsRead.value]));
+            } else {
+              console.warn('books holdings', holdingsRead.message);
+              setHoldingsError(holdingsRead.message);
+            }
+          }
+          setImages(new Map());
+          setLoading(false);
+          return;
+        }
+        if (first.kind === 'failed') {
+          restFailed = true;
+          console.warn('books list, paged read', first.message);
+        }
+      }
+      // This answer is the whole list (or its first 1,000 rows): it ends the walk of the list before it, so a page
+      // that arrives later for that walk is dropped. (The walk of a new sort, filter, search or workspace, a pull
+      // to refresh and Start again from the top ends here, when its answer replaces the rows, not while it waits.)
+      pagedClear();
+      setPagedFirstFailed(restFailed);
+
       // 'low' stays a client pass (reorder_point is per-row and cannot be
       // expressed in a PostgREST filter) — but it now runs over the COMPLETE
       // set rather than a widened window, so it is an ordinary filter like any
@@ -697,7 +816,7 @@ export default function BooksScreen() {
       setImages(new Map());
       setLoading(false);
     },
-    [orgId, activeWarehouseId],
+    [orgId, activeWarehouseId, pagedClear, pagedBegin],
   );
 
   React.useEffect(() => {
@@ -900,17 +1019,29 @@ export default function BooksScreen() {
     },
     [ungroupFacts],
   );
+  // A list past the cap is one scrolling list of the rows loaded so far (Load more under it, no page numbers),
+  // so every loaded unit sits on one page; a list read whole keeps its pages of 50 groups.
+  const pagedActive = paged.walk !== null;
   const pageView = React.useMemo(
-    () => paginateGroups(units, { page, groupsPerPage: GROUPS_PER_PAGE }),
-    [units, page],
+    () =>
+      pagedActive
+        ? paginateGroups(units, { page: 1, groupsPerPage: Math.max(units.length, 1) })
+        : paginateGroups(units, { page, groupsPerPage: GROUPS_PER_PAGE }),
+    [units, page, pagedActive],
   );
+  // The rows are a prefix of the matching placements (the read hit the cap and the pages did not load), or a list
+  // too long for whole groups (plain mode, above the function's ceiling) whose later rows are not loaded yet.
+  const groupsCutShort = truncated || (paged.walk?.mode === 'plain' && paged.walk.next !== null);
   // Rows in the filtered set. Exact from the rows themselves in the normal
   // case (we hold all of them); the server's count only when they are a prefix.
   // Mirrors inventory.tsx: under LOW the server count describes the pre-filter
   // population, so adopting it would make the eyebrow and the paginator quote
   // different totals on one screen.
-  const datasetRowCount =
-    truncated && filter.status !== 'low' ? (serverRowCount ?? rows.length) : rows.length;
+  const datasetRowCount = paged.walk
+    ? paged.walk.total
+    : truncated && filter.status !== 'low'
+      ? (serverRowCount ?? rows.length)
+      : rows.length;
 
   // Thumbnails are resolved for the PAGE's rows only. The set read can return
   // up to 1000 rows and signing a transformed URL costs one request per path
@@ -976,7 +1107,7 @@ export default function BooksScreen() {
         placementLabelFor,
         groupPlacesFor,
         enableSizeRuns: false,
-        datasetIsTruncated: truncated,
+        datasetIsTruncated: groupsCutShort,
       }),
     [
       pageRows,
@@ -984,7 +1115,7 @@ export default function BooksScreen() {
       expandedExplicitGroups,
       placementLabelFor,
       groupPlacesFor,
-      truncated,
+      groupsCutShort,
     ],
   );
 
@@ -1232,9 +1363,19 @@ export default function BooksScreen() {
           Book {lg ? 'catalog' : <Em>catalog.</Em>}
         </Display>
         {truncated ? <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} /> : null}
+        {truncated && pagedFirstFailed ? <PagedRestNote /> : null}
       </View>
     ),
-    [lg, scaleKey, listFailed, datasetRowCount, truncated, loadedRowCount, serverRowCount],
+    [
+      lg,
+      scaleKey,
+      listFailed,
+      datasetRowCount,
+      truncated,
+      loadedRowCount,
+      serverRowCount,
+      pagedFirstFailed,
+    ],
   );
 
   return (
@@ -1391,6 +1532,7 @@ export default function BooksScreen() {
           {truncated && !headScrolls ? (
             <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} />
           ) : null}
+          {truncated && !headScrolls && pagedFirstFailed ? <PagedRestNote /> : null}
 
           {/* A READ that failed is not an empty shelf. */}
           {noWorkspace ? (
@@ -1469,15 +1611,26 @@ export default function BooksScreen() {
                pages are counted in GROUPS and the row range comes from the
                slice, because group-whole pages hold a variable number of
                rows and `page × pageSize` would be a fiction. */
-            <Paginator
-              key={`pager-${scaleKey}`}
-              page={pageView.page}
-              pageCount={pageView.pageCount}
-              rangeStart={pageView.rangeStart}
-              rangeEnd={pageView.rangeEnd}
-              total={pageView.totalRows}
-              onPageChange={onPageChange}
-            />
+            paged.walk ? (
+              <PagedFooter
+                key={`pager-${scaleKey}`}
+                shown={rows.length}
+                walk={paged.walk}
+                searchCut={false}
+                onLoadMore={paged.loadMore}
+                onStartAgain={paged.startAgain}
+              />
+            ) : (
+              <Paginator
+                key={`pager-${scaleKey}`}
+                page={pageView.page}
+                pageCount={pageView.pageCount}
+                rangeStart={pageView.rangeStart}
+                rangeEnd={pageView.rangeEnd}
+                total={pageView.totalRows}
+                onPageChange={onPageChange}
+              />
+            )
           }
           renderItem={gridMode ? renderBookGridItem : renderBookItem}
           onScrollToIndexFailed={onGridScrollFailed}
