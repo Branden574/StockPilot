@@ -3,6 +3,8 @@ import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { EXPORT_CSV_ROW_LIMIT, EXPORT_FILE_ROW_LIMIT, EXPORT_SORTED_ROW_LIMIT, formatCount } from '@/lib/exports/export-limits';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-report-pdfs
+// Re-pinned by docs/whats-new-reports-count-every-row
 // Re-pinned by docs/whats-new-charter-lists
 // Re-pinned by docs/whats-new-phone-reinstall-sign-in
 // Re-pinned by docs/whats-new-long-lists-load-more (2026-12-20; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and fingerprints without the new web release, and the Liquid Glass placeholder minute 2026-12-19T18:32:00Z): the published release long-lists-load-more-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release below it is one place lower, the placeholder takes its minute 2026-12-20T18:25:00Z, and a reader without Items read keeps the public order lists release or an older one as the newest notice. Nothing is loosened.
@@ -51,13 +53,13 @@ describe('the exports, photos, Accounts counts and tabs release: where it sits',
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the item boxes release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[14]!.id).toBe(ID);
-    expect(RELEASES[15]!.id).toBe(PREVIOUS);
+    expect(RELEASES[16]!.id).toBe(ID);
+    expect(RELEASES[17]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe(AT);
     expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[15]!.publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[17]!.publishedAt));
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
@@ -94,9 +96,9 @@ describe('the exports, photos, Accounts counts and tabs release: who is told wha
     expect(entryIdsFor(viewer('manager', ['orders:request'], []))).toEqual([EXCEL, TABS]);
     expect(entryIdsFor(viewer('manager', ['orders:request'], ['orders']))).toEqual([EXCEL, PHOTOS, TABS]);
     expect(entryIdsFor(viewer('manager', ['customers:manage'], ['b2b_portal']))).toEqual([EXCEL, ACCOUNTS, TABS]);
-    expect(buildReleaseList(RELEASES, nobody, [], null).latestUnread?.id).toBe('item-forms-offer-your-charters-2026-12');
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('item-forms-offer-your-charters-2026-12');
-    expect(registryFingerprint(RELEASES).startsWith(`item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
+    expect(buildReleaseList(RELEASES, nobody, [], null).latestUnread?.id).toBe('report-pdfs-faster-2026-12');
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('report-pdfs-faster-2026-12');
+    expect(registryFingerprint(RELEASES).startsWith(`report-pdfs-faster-2026-12@1:published|reports-count-every-row-2026-12@1:published|item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
   });
 });
 
