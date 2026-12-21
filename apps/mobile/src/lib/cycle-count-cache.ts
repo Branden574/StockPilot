@@ -43,6 +43,9 @@ export interface CachedCycleCountHeader {
   countNumber?: number | null;
   /** The count's notes, when known (offline search looks at them). */
   notes?: string | null;
+  /** The count's exact line total when the snapshot cut its list (lines-cut.ts);
+   *  null for a whole list. The phone may hold fewer lines than this. */
+  linesTotal?: number | null;
   cachedAt: number;
 }
 
@@ -267,9 +270,10 @@ export async function getCycleCount(
     cached_at: number | null;
     count_number: number | null;
     notes: string | null;
+    lines_total: number | null;
   }>(
     `select id, organization_id, status, warehouse_id, warehouse_name,
-            started_at, posted_at, assigned_to, cached_at, count_number, notes
+            started_at, posted_at, assigned_to, cached_at, count_number, notes, lines_total
        from cycle_counts where id = ?`,
     [id],
   );
@@ -313,6 +317,7 @@ export async function getCycleCount(
       assignedTo: headerRow.assigned_to ?? null,
       countNumber: headerRow.count_number ?? null,
       notes: headerRow.notes ?? null,
+      linesTotal: headerRow.lines_total ?? null,
       cachedAt: headerRow.cached_at,
     },
     lines: lineRows.map((r) => ({

@@ -1,5 +1,7 @@
 import { cycleCountScopeLabel, formatCycleCountNumber } from '@stockpilot/core';
 
+import { partialCountSentence } from './lines-cut';
+
 /**
  * The count screen's header (app/cycle-count/[id].tsx), decided here so it
  * is tested.
@@ -39,7 +41,14 @@ export type CycleCountHeaderView =
 
 export function cycleCountHeaderView(
   header: CycleCountHeaderFacts | null,
-  o: { loading: boolean; scope: string | null; countedCount: number; lineTotal: number },
+  o: {
+    loading: boolean;
+    scope: string | null;
+    countedCount: number;
+    lineTotal: number;
+    /** The count's exact line total when this phone holds fewer (lines-cut.ts); else null. */
+    linesTotal?: number | null;
+  },
 ): CycleCountHeaderView {
   if (!header) {
     return o.loading ? { kind: 'loading', text: CYCLE_COUNT_LOADING_COPY } : { kind: 'unknown' };
@@ -53,11 +62,14 @@ export function cycleCountHeaderView(
         scope: o.scope,
       })
     : (header.warehouseName ?? (header.warehouseId ? '—' : 'No single warehouse'));
+  const partial = partialCountSentence(o.lineTotal, o.linesTotal ?? null);
   return {
     kind: 'known',
     reference: formatCycleCountNumber(header.countNumber),
     place,
-    progress: `${o.countedCount}/${o.lineTotal} counted`,
+    progress: partial
+      ? `${o.countedCount}/${o.lineTotal} counted. ${partial}`
+      : `${o.countedCount}/${o.lineTotal} counted`,
   };
 }
 

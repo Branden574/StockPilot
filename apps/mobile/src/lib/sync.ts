@@ -4,7 +4,6 @@ import { getAccountDisabled } from './account-disabled-state';
 import { accountEpoch } from './account-epoch';
 import {
   ADJUST_STOCK_KIND,
-  adjustDrainVerdict,
   adjustRateLimitedNoted,
   adjustRetriesExhausted,
   adjustSendGate,
@@ -20,7 +19,28 @@ import {
   unconfirmedQueuedAdjustMessage,
   wasAnswered,
 } from './adjust-outbox';
+import {
+  adjustLostAnswersExhausted,
+  changedQueuedAdjustMessage,
+  conflictQueuedAdjustMessage,
+  forgetLostAnswers,
+  adjustVerdictFor,
+  lostAnswerCount,
+  lostAnswerDue,
+  lostAnswersQueuedAdjustMessage,
+  noteLostAnswer,
+  noteServerIgnoredAdjustId,
+  noteSnapshotForAdjustIds,
+  planAdjustSend,
+  readPostAnswer,
+  readStatusAnswer,
+  readStatusFailure,
+  serverAcceptsAdjustIds,
+  tooOldQueuedAdjustMessage,
+  type AdjustSendPlan,
+} from './adjust-operation';
 import { api } from './api';
+import { COUNT_LINES_TOTAL_SET_SQL, PO_LINE_UPSERT_SQL, readLinesCut } from './lines-cut';
 import {
   CYCLE_COUNT_HEADER_UPSERT_SQL,
   CYCLE_COUNT_LINE_UPSERT_SQL,
@@ -116,6 +136,13 @@ import { WAREHOUSE_SCOPE_META_KEY, refreshWarehouseScope } from './warehouse-sco
 interface SnapshotResponse {
   serverTime: string;
   /**
+   * This server applies a quick stock adjustment that carries an operation id
+   * once, and answers a repeat of it without moving the stock again (F11-4).
+   * Absent from servers before it; read only through noteSnapshotForAdjustIds
+   * (adjust-operation.ts), where absent means false.
+   */
+  acceptsAdjustOperationIds?: boolean;
+  /**
    * The org's enabled module ids. Drives the drawer (derived from the
    * shared @stockpilot/core registry) + gates the optional bottom tabs.
    * Absent in snapshots cached before this field existed — readers must
@@ -149,6 +176,9 @@ interface SnapshotResponse {
   }[];
   openPOs: {
     id: string;
+    /** Set only when the order's lines were not read in full (lines-cut.ts). */
+    linesCut?: boolean;
+    lineCount?: number;
     poNumber: string | null;
     status: string;
     expectedAt: string | null;
@@ -163,6 +193,9 @@ interface SnapshotResponse {
   }[];
   openCycleCounts: {
     id: string;
+    /** As an order's: set only when the count's lines were not read in full. */
+    linesCut?: boolean;
+    lineCount?: number;
     /** Permanent reference number (server 0358). Absent from older servers. */
     countNumber?: number | null;
     status: string;
@@ -586,6 +619,9 @@ export async function pullSnapshot(
     // Answered for the account recorded as the cache's owner below, or not at
     // all: a session that changed since the check refuses before sending.
     snap = await api<SnapshotResponse>(path, liveUserId ? { asUserId: liveUserId } : {});
+    // What this server does with an operation id on a queued adjustment,
+    // learned from its own answer and never guessed (adjust-operation.ts).
+    noteSnapshotForAdjustIds(snap);
     // This pull is the drain's probe of the link (adjust-outbox.ts
     // adjustSendGate): queued stock adjustments, which cannot be retried, are
     // handed off only after the server has just answered this phone.
@@ -679,11 +715,17 @@ export async function pullSnapshot(
          values (?, ?, ?, ?, ?, ?)`,
         [p.id, p.poNumber, p.status, p.warehouseId, p.expectedAt, now],
       );
-      await db.runAsync('delete from po_lines where po_id = ?', [p.id]);
+      // An order whose lines were cut keeps the lines already stored: the
+      // snapshot carries the first 1,000 only, and replacing them would drop
+      // the rest (lines-cut.ts). A whole order replaces its lines as before.
+      const poCut = readLinesCut(p).cut;
+      if (!poCut) await db.runAsync('delete from po_lines where po_id = ?', [p.id]);
       for (const l of p.lines) {
         if (moved()) return;
         await db.runAsync(
-          `insert into po_lines
+          poCut
+            ? PO_LINE_UPSERT_SQL
+            : `insert into po_lines
            (id, po_id, item_id, qty_ordered, qty_received, unit_cost)
            values (?, ?, ?, ?, ?, ?)`,
           [l.id, p.id, l.itemId, l.qtyOrdered, l.qtyReceived, l.unitCost],
@@ -719,10 +761,24 @@ export async function pullSnapshot(
           l.counted,
         ]);
       }
-      await db.runAsync(CYCLE_COUNT_STALE_LINES_DELETE_SQL, [
-        c.id,
-        JSON.stringify(c.lines.map((l) => l.id)),
-      ]);
+      // A count whose lines were cut keeps the lines already stored (the
+      // count screen's own read of the rest), and says how many it has: the
+      // snapshot carried the first 1,000 only (lines-cut.ts). A whole count is
+      // trimmed to what the snapshot lists, as before.
+      const cut = readLinesCut(c);
+      if (!cut.cut) {
+        await db.runAsync(CYCLE_COUNT_STALE_LINES_DELETE_SQL, [
+          c.id,
+          JSON.stringify(c.lines.map((l) => l.id)),
+        ]);
+      }
+      try {
+        await db.runAsync(COUNT_LINES_TOTAL_SET_SQL, [cut.total, c.id]);
+      } catch (e) {
+        // A display column that could not be added (db.ts addDisplayColumn):
+        // the lines are kept all the same, and the pull goes on.
+        console.warn('[sync] could not store a count line total', e);
+      }
     }
 
     // Bundles + components (replace on bundle id)
@@ -1098,6 +1154,7 @@ async function continuePagedPull(
         ...(rec.userId ? { asUserId: rec.userId } : {}),
         ...(rec.orgId ? { orgId: rec.orgId } : {}),
       });
+      noteSnapshotForAdjustIds(page);
       adjustSendGate.serverAnswered();
     } catch (e) {
       if (wasAnswered(e)) adjustSendGate.serverAnswered();
@@ -1262,19 +1319,136 @@ export async function drainQueue(): Promise<{
       }
     }
 
+    // F11-5 (adjust-operation.ts): how THIS adjustment is sent. A row never
+    // handed off goes with its own key as an operation id when the server said
+    // it accepts ids; a row whose outcome is unknown asks the server first.
+    // Everything else is today's request under today's rules.
+    let plan: AdjustSendPlan | null = null;
+    if (action.kind === ADJUST_STOCK_KIND) {
+      plan = planAdjustSend(
+        {
+          status: action.status,
+          createdAt: action.createdAt,
+          idempotencyKey: action.idempotencyKey,
+          sendsOpen: action.sendsOpen,
+          payload: action.payload,
+        },
+        { accepts: serverAcceptsAdjustIds(), now: Date.now() },
+      );
+      if (plan.kind === 'park') {
+        // Never sent (again): it may have been applied, so it is listed as
+        // not confirmed, with the reason it was not sent.
+        await markRejected(
+          action.id,
+          plan.why === 'too-old'
+            ? tooOldQueuedAdjustMessage(action.payload)
+            : plan.why === 'changed'
+              ? changedQueuedAdjustMessage(action.payload)
+              : unconfirmedQueuedAdjustMessage(action.payload),
+        );
+        forgetRowRefusal(action.idempotencyKey);
+        forgetAdjustRetryMarks(action.idempotencyKey);
+        forgetLostAnswers(action.idempotencyKey);
+        rejected += 1;
+        continue;
+      }
+      if (plan.kind === 'wait') {
+        // No snapshot answer of this run has said whether the server honours
+        // ids (the pull got an error, not its answer): the row is left as it
+        // is, and its scope's later adjustments wait behind it.
+        heldScopes.add(scopeOf(decision));
+        continue;
+      }
+      if (plan.kind === 'status-first') {
+        // The outcome of an earlier send is unknown. Wait out the backoff of
+        // the last lost answer, then ask the server whether the id was applied.
+        if (!lostAnswerDue(action.idempotencyKey, Date.now())) {
+          heldScopes.add(scopeOf(decision));
+          continue;
+        }
+        if (restartPaused) break;
+        let answer: ReturnType<typeof readStatusAnswer>;
+        try {
+          const res = await api(`/api/v1/stock-operations/quick-adjust/${plan.operationId}`, {
+            orgId: decision.orgId,
+            asUserId: decision.userId,
+          });
+          answer = readStatusAnswer(res, decision.orgId);
+        } catch (e) {
+          // The account changed at that moment: nothing was asked, nothing counted.
+          if (e instanceof OutboxSessionChangedError) continue;
+          answer = readStatusFailure(e);
+        }
+        if (answer === 'applied') {
+          // It was applied: the row is done. The next pull brings the item's
+          // new total (the answer carries none).
+          await markOk(action.id);
+          forgetRowRefusal(action.idempotencyKey);
+          forgetAdjustRetryMarks(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
+          ok += 1;
+          continue;
+        }
+        if (answer !== 'none') {
+          // No answer to the question: the row stays as it is, and is asked
+          // about again after a backoff. A 429 is not a lost answer.
+          if (answer === 'unavailable') {
+            const n = noteLostAnswer(action.idempotencyKey, Date.now());
+            if (adjustLostAnswersExhausted(n)) {
+              await markRejected(action.id, lostAnswersQueuedAdjustMessage(action.payload));
+              forgetRowRefusal(action.idempotencyKey);
+              forgetAdjustRetryMarks(action.idempotencyKey);
+              forgetLostAnswers(action.idempotencyKey);
+              rejected += 1;
+              continue;
+            }
+          }
+          heldScopes.add(scopeOf(decision));
+          failed += 1;
+          continue;
+        }
+        // Not recorded. At the cap of lost answers the question has now been
+        // asked once more and the row is parked rather than sent again.
+        if (adjustLostAnswersExhausted(lostAnswerCount(action.idempotencyKey))) {
+          await markRejected(action.id, lostAnswersQueuedAdjustMessage(action.payload));
+          forgetRowRefusal(action.idempotencyKey);
+          forgetAdjustRetryMarks(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
+          rejected += 1;
+          continue;
+        }
+        // Otherwise: send it again with the SAME id. The server answers
+        // replayed if it committed in the meantime, and holds a second send of
+        // the same id while the first is still being written.
+        plan = { kind: 'keyed', operationId: plan.operationId, first: false, request: '' };
+      }
+    }
+    const keyedPlan = plan?.kind === 'keyed' ? plan : null;
+    // A row that already left once with this id: its outcome is unknown until
+    // an answer says otherwise, so it stays 'sending' (never 'failed') through
+    // every answer that proves nothing.
+    const outcomeUnknown = keyedPlan !== null && action.status === 'sending';
+    // What markSending writes into the row with the hand-off (queue.ts).
+    const sendMark: { mark?: { keyed: { operationId: string; request: string } } | { strip: true } } =
+      keyedPlan?.first
+        ? { mark: { keyed: { operationId: keyedPlan.operationId, request: keyedPlan.request } } }
+        : plan?.kind === 'unkeyed' && plan.strip
+          ? { mark: { strip: true } }
+          : {};
+
     // Restart now is waiting to restart the app into an update
     // (pauseSyncForRestart): this row and the rest stay queued, untouched,
     // for the next drain. A restart cuts a send in flight.
     if (restartPaused) break;
     // Stamps a legacy row with this account, so it is never sent as another.
-    await markSending(action.id, { orgId: decision.orgId, userId: decision.userId });
+    await markSending(action.id, { orgId: decision.orgId, userId: decision.userId, ...sendMark });
     // When api() handed this row's request to fetch (null: not yet). Before
     // that moment nothing can have reached the server; an adjust_stock row's
     // failure is judged on it (adjust-outbox.ts), since its route cannot dedupe
     // a replay, and its "may still land" window starts there.
     let handedOffAt: number | null = null;
     try {
-      await sendOne(
+      const answer = await sendOne(
         action.kind,
         action.idempotencyKey,
         action.payload,
@@ -1282,17 +1456,26 @@ export async function drainQueue(): Promise<{
         () => {
           handedOffAt = Date.now();
         },
+        keyedPlan?.operationId ?? null,
       );
+      // Written once, either way. An answer that does not echo the id is a
+      // server that does not honour ids: none is sent again this run.
+      if (keyedPlan && readPostAnswer(answer, keyedPlan.operationId) === 'not-honoured') {
+        noteServerIgnoredAdjustId();
+      }
       await markOk(action.id);
       // Out of the queue: its kept-refusal mark goes with it.
       forgetRowRefusal(action.idempotencyKey);
       forgetAdjustRetryMarks(action.idempotencyKey);
+      forgetLostAnswers(action.idempotencyKey);
       ok += 1;
     } catch (e) {
       // The account changed between the decision above and the moment api()
       // read the bearer: nothing left the device. Back in the queue, untouched.
       if (e instanceof OutboxSessionChangedError) {
-        await markHeld(action.id, true);
+        // A row whose outcome is unknown stays 'sending': markHeld would put it
+        // back as an ordinary pending row.
+        if (!outcomeUnknown) await markHeld(action.id, true);
         continue;
       }
       const msg = e instanceof Error ? e.message : String(e);
@@ -1305,11 +1488,16 @@ export async function drainQueue(): Promise<{
       // have been; each parked row names the item and the change, so the
       // operator knows what to check.
       if (action.kind === ADJUST_STOCK_KIND) {
-        const verdict = adjustDrainVerdict(e, {
+        const verdict = adjustVerdictFor(keyedPlan !== null, e, {
           accountDisabled: getAccountDisabled(),
           handedOff: handedOffAt !== null,
           setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
         });
+        // A keyed row's answer that proves nothing about an earlier send leaves
+        // the row 'sending' (outcomeUnknown above): no markFailed.
+        const keepSending = async () => {
+          if (!outcomeUnknown) await markFailed(action.id, msg, refused);
+        };
         // The retry cap (adjust-outbox.ts, N28, N56): refusals before any
         // write, counted IN A ROW for this row only. A 429 is never counted: it
         // waits out a backoff above, and holds its scope's later adjustments in
@@ -1328,22 +1516,49 @@ export async function drainQueue(): Promise<{
         }
         if (gaveUp) {
           // Settle this send's record first, as a retried one is, then park.
-          await markFailed(action.id, msg, refused);
-          await markRejected(action.id, gaveUpQueuedAdjustMessage(action.payload));
+          await keepSending();
+          // "Nothing was changed" is true only of a row never sent before.
+          await markRejected(
+            action.id,
+            outcomeUnknown
+              ? lostAnswersQueuedAdjustMessage(action.payload)
+              : gaveUpQueuedAdjustMessage(action.payload),
+          );
           forgetRowRefusal(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
           rejected += 1;
+        } else if (verdict === 'conflict') {
+          // The id belongs to another change on the server: nothing was
+          // written by this send, and it is never sent again.
+          await markRejected(action.id, conflictQueuedAdjustMessage(action.payload));
+          forgetRowRefusal(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
+          rejected += 1;
+        } else if (verdict === 'unknown') {
+          // Keyed, handed off, and no answer that proves either way. NOT
+          // parked: the row stays 'sending' with its id, the link is probed
+          // by the next pull, and then the status route is asked.
+          adjustSendGate.noAnswer();
+          const itemId = typeof action.payload.itemId === 'string' ? action.payload.itemId : '';
+          if (itemId) unconfirmedStock.recordUnconfirmed(itemId, handedOffAt ?? Date.now());
+          noteLostAnswer(action.idempotencyKey, Date.now());
+          heldScopes.add(scopeOf(decision));
+          failed += 1;
         } else if (verdict === 'failed') {
           // Provably not written (a 401 on a live account, a framework 404, a
           // send that never left the phone, a 429): this scope's later
           // adjustments wait for the next pass, where this one goes first
           // again, so they keep the order they were made in (N61).
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg, refused);
+          await keepSending();
           failed += 1;
         } else if (verdict === 'held-for-set-up') {
           // Refused at the permission check, before any write: kept for the
           // authenticator check (drain-failure.ts), and this scope's later
           // adjustments wait behind it, as below.
+          // A keyed row too, even one left 'sending': the route looks the id up
+          // BEFORE its permission check, so this refusal proves the id is not
+          // recorded, and the row is provably not written.
           noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
           heldScopes.add(scopeOf(decision));
           await markFailed(action.id, msg, refused);
@@ -1354,7 +1569,7 @@ export async function drainQueue(): Promise<{
           // send gate stays open. The row stays queued, and this scope's later
           // adjustments wait for the next pass.
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg, refused);
+          await keepSending();
           failed += 1;
         } else if (verdict === 'unconfirmed') {
           // The link just lost an answer: no further adjustment is handed off
@@ -1376,6 +1591,7 @@ export async function drainQueue(): Promise<{
             refusedQueuedAdjustMessage(action.payload, queuedAdjustRefusalReason(e, msg)),
           );
           forgetRowRefusal(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
           rejected += 1;
         }
         continue;
@@ -1423,7 +1639,9 @@ async function sendOne(
   scope: OutboxSendScope,
   /** Called by api() as the request is handed to fetch (adjust_stock only). */
   onSend: () => void,
-): Promise<void> {
+  /** adjust_stock only: the operation id to send with the request (adjust-operation.ts). */
+  operationId: string | null = null,
+): Promise<unknown> {
   switch (kind) {
     case 'receive_po_line': {
       const poId = String(payload.poId ?? '');
@@ -1469,13 +1687,14 @@ async function sendOne(
       const { itemId, body } = parseQueuedAdjust(payload);
       // Encoded: the id comes from the device's own SQLite, and a path segment
       // is all it may ever be.
-      await api(`/api/v1/items/${encodeURIComponent(itemId)}/adjust`, {
+      return api(`/api/v1/items/${encodeURIComponent(itemId)}/adjust`, {
         method: 'POST',
-        body,
+        // The id is added only when the plan keyed this send; without one the
+        // body is today's, byte for byte.
+        body: operationId === null ? body : { ...body, operationId },
         ...scope,
         onSend,
       });
-      return;
     }
     case 'size_count_event': {
       // RETIRED 2026-08-24 with the mobile size-count screens. Kept as a

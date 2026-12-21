@@ -61,7 +61,7 @@ async function loader(
   const leave = vi.fn();
   const shown: unknown[] = [];
   const getCycleCount = vi.fn(async () =>
-    opts.stored === undefined ? { lines: LINES } : opts.stored,
+    opts.stored === undefined ? { header: {}, lines: LINES } : opts.stored,
   );
   const run = screenFunction<() => Promise<void>>(file, name, {
     id: COUNT_ID,
@@ -77,6 +77,7 @@ async function loader(
     openNotice: opts.shared ? opts.shared.notice : await oneAlert(alert),
     router: { back },
     leave,
+    setLinesTotal: () => undefined,
     setLines: (v: unknown) => shown.push(v),
     setCachedLines: (v: unknown) => shown.push(v),
     setScannedMap: () => undefined,
@@ -176,7 +177,7 @@ describe('the barcode scanner: lines only from a read for the account signed in'
         NOT_SYNCED_YET,
         SAVED_ACCESS_UNREADABLE: 'y',
         countStoredForLiveAccount: async () => false,
-        getCycleCount: async () => ({ lines: LINES }),
+        getCycleCount: async () => ({ header: {}, lines: LINES }),
         mergeScannedCounts,
         // The effect notes the key before it reads; the read keeps it.
         lastLinesKey,
@@ -185,6 +186,7 @@ describe('the barcode scanner: lines only from a read for the account signed in'
         openNotice: await oneAlert(h.alert),
         router: { back: h.back },
         leave: h.leave,
+        setLinesTotal: () => undefined,
         setLines: (v: unknown[]) => {
           drawn.lines = v;
         },
@@ -203,6 +205,7 @@ describe('the barcode scanner: lines only from a read for the account signed in'
         lastLinesKey,
         countLoadClearsScreen,
         loadLines,
+        setLinesTotal: () => undefined,
         setLines: (v: unknown[]) => {
           drawn.lines = v;
         },

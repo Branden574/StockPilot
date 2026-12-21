@@ -87,6 +87,7 @@ import {
   type CachedCycleCountLine,
 } from '@/lib/cycle-count-cache';
 import { cycleCountHeaderView, cycleCountIsOpen } from '@/lib/cycle-count-header';
+import { partialCountSentence, POST_PARTIAL_LINES_SENTENCE } from '@/lib/lines-cut';
 import { bookReportExportMode } from '@/lib/book-order-totals-view';
 import { takeFilterStartNotice } from '@/lib/count-filter';
 import {
@@ -1115,13 +1116,18 @@ export default function CycleCountDetail() {
     const places = await readLandingPlaces(supabase, header.id);
     if (!stillHere()) return;
     const landing = places ? postLandingLines(lines, places) : [];
+    // This phone may hold fewer lines than the count has (lines-cut.ts): then
+    // "all lines" is not what it can say.
+    const partialList = partialCountSentence(lines.length, header.linesTotal ?? null) !== null;
     const proceed = await new Promise<boolean>((resolve) => {
       Alert.alert(
         'Post cycle count?',
         postConfirmMessage(
           uncounted.length > 0
-            ? `${uncounted.length} line${uncounted.length === 1 ? '' : 's'} not counted will be skipped (no variance applied).`
-            : 'All lines will be applied as adjustments to inventory.',
+            ? `${uncounted.length} line${uncounted.length === 1 ? '' : 's'} not counted will be skipped (no variance applied).${partialList ? ` ${POST_PARTIAL_LINES_SENTENCE}` : ''}`
+            : partialList
+              ? POST_PARTIAL_LINES_SENTENCE
+              : 'All lines will be applied as adjustments to inventory.',
           landing,
         ),
         [
@@ -1170,6 +1176,7 @@ export default function CycleCountDetail() {
     scope,
     countedCount,
     lineTotal: lines.length,
+    linesTotal: header?.linesTotal ?? null,
   });
   const offline = syncSnapshot.status === 'offline';
   const hasPending = pendingForThis > 0;
