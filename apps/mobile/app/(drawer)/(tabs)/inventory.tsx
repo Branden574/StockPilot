@@ -814,6 +814,8 @@ export default function Inventory() {
             readPagedPage<Item>({ ...pageArgs, cursor }),
           );
           setPagedFirstFailed(false);
+          // a new walk opens at the top: the list is one long scroll, and the old offset would land near its end
+          listRef.current?.scrollToOffset({ offset: 0, animated: false });
           setPagedSearchCut(searchCut);
           setTruncated(false);
           setItems(first.page.rows);

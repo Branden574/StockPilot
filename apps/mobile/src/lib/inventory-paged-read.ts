@@ -334,6 +334,20 @@ export function walkFromFirstPage(answer: Pick<PagedAnswer, 'mode' | 'total' | '
   return { mode: answer.mode, total: answer.total, next: answer.next, more: 'idle' };
 }
 
+/**
+ * The walk as the person should see it, given the rows the list shows. ONE rule: a walk that has reached its end
+ * (no next page) while the list shows fewer rows than the answer's total asks to start again, never ends
+ * silently. How it happens: rows edited while the person read can move across the cursor (the answer then ends
+ * early). The rule is deliberately not narrower: a row the phone dropped as already shown, or one deleted between
+ * the function's answer and the read by id, also leaves shown a little under total with nothing wrong, and the
+ * person cannot tell the difference; a restart is cheap, and it is a button the person presses (nothing here, or
+ * anywhere, starts a walk by itself), so a list that is edited without pause costs a press, never a loop.
+ */
+export function walkShownState(w: PagedWalk, shown: number): PagedWalk {
+  if (w.next === null && w.more === 'idle' && shown < w.total) return { ...w, more: 'again' };
+  return w;
+}
+
 /** A press of "Load more": the cursor to read and the walk while it loads, or null when there is nothing to
  *  start (the end, a page already loading, or a walk that has to start again). */
 export function walkMoreStarted(w: PagedWalk): { walk: PagedWalk; cursor: string } | null {

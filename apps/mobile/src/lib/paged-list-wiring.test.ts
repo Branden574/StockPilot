@@ -101,6 +101,25 @@ describe('both lists — a list past the server cap is read in pages', () => {
   });
 });
 
+describe('a walk that ends short, and a new walk starts at the top', () => {
+  const footer = read('../components/paged-footer.tsx');
+  it('the footer takes its state from the one rule, not from a condition of its own', () => {
+    expect(footer).toContain('walkShownState(walkAsRead, shown)');
+  });
+  for (const [name, src] of screens) {
+    it(`${name}: a walk that begins scrolls the list to the top`, () => {
+      const body = loadBody(src);
+      const begin = body.indexOf('pagedBegin(');
+      expect(begin).toBeGreaterThan(-1);
+      const scroll = body.indexOf(
+        'listRef.current?.scrollToOffset({ offset: 0, animated: false })',
+        begin,
+      );
+      expect(scroll).toBeGreaterThan(begin);
+    });
+  }
+});
+
 describe('the footer and the hook', () => {
   const footer = read('../components/paged-footer.tsx');
   const hook = read('./use-paged-list.ts');

@@ -3,7 +3,12 @@ import { View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Body, Mono } from '@/components/ui/text';
-import { PAGED_SENTENCES, pagedShowingLine, type PagedWalk } from '@/lib/inventory-paged-read';
+import {
+  PAGED_SENTENCES,
+  pagedShowingLine,
+  walkShownState,
+  type PagedWalk,
+} from '@/lib/inventory-paged-read';
 import { TYPE_CEILING, capTo } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -14,7 +19,7 @@ import { useTheme } from '@/lib/use-theme';
  */
 export function PagedFooter({
   shown,
-  walk,
+  walk: walkAsRead,
   searchCut,
   onLoadMore,
   onStartAgain,
@@ -28,6 +33,8 @@ export function PagedFooter({
   onStartAgain: () => void;
 }) {
   const { c } = useTheme();
+  // the one rule: a walk that ends with fewer rows shown than its total asks to start again
+  const walk = walkShownState(walkAsRead, shown);
   return (
     <View style={{ paddingVertical: 18, alignItems: 'center', gap: 12 }}>
       <Mono

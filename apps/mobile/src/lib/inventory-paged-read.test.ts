@@ -24,6 +24,7 @@ import {
   readPagedFirstPage,
   readPagedPage,
   walkFromFirstPage,
+  walkShownState,
   walkMoreArrived,
   walkMoreFailed,
   walkMoreStarted,
@@ -791,6 +792,40 @@ describe('PagedWalkController: the presses of Load more, and a walk that ends', 
     for (let i = 0; i < 100 && c.walk?.next; i++) await c.loadMore();
     expect(c.walk?.next).toBeNull();
     expect(shown.map((r) => r.id)).toEqual(seed.ids);
+  });
+});
+
+describe('walkShownState: a walk that ends short is never a silent dead end', () => {
+  const walk = (over: Partial<PagedWalk> = {}): PagedWalk => ({
+    mode: 'units',
+    total: 1500,
+    next: null,
+    more: 'idle',
+    ...over,
+  });
+
+  it('at the end with fewer rows shown than the total, the person is offered a restart', () => {
+    expect(walkShownState(walk(), 725).more).toBe('again');
+  });
+
+  it('at the end with every row shown, nothing is offered', () => {
+    expect(walkShownState(walk(), 1500).more).toBe('idle');
+    expect(walkShownState(walk(), 1501).more).toBe('idle');
+  });
+
+  it('with a next page, short is normal: Load more stays', () => {
+    expect(walkShownState(walk({ next: 'c9' }), 100).more).toBe('idle');
+  });
+
+  it('a page that is loading or failed keeps its own state (the cursor is still there anyway)', () => {
+    expect(walkShownState(walk({ next: 'c9', more: 'loading' }), 100).more).toBe('loading');
+    expect(walkShownState(walk({ next: 'c9', more: 'failed' }), 100).more).toBe('failed');
+  });
+
+  it('a restart is only ever a state the person presses: the walk itself never starts again', () => {
+    const w = walk();
+    expect(walkShownState(w, 10)).toEqual({ ...w, more: 'again' });
+    expect(walkMoreStarted(walkShownState(w, 10))).toBeNull();
   });
 });
 
