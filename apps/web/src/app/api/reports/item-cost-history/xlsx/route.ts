@@ -8,6 +8,7 @@ import { escapeForSpreadsheet } from '@/lib/csv';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { reportExportErrorResponse, reportExportUnauthenticated } from '@/lib/reports/export-errors';
 import { orgDayOf } from '@/lib/reports/org-day';
+import { itemCostHistoryCutCopy } from '@/lib/reports/read-cut-copy';
 import { costHistoryRows } from '@/lib/reports/row-order';
 import { assertPermission, ServiceError, type ServiceContext } from '@/server/services/context';
 import { ReportsService } from '@/server/services/reports';
@@ -95,6 +96,15 @@ export async function GET(request: Request) {
           return v ?? '';
         }),
       );
+    }
+
+    // A source whose read reached its ceiling says so on a second sheet, so the
+    // data sheet stays rows only.
+    const cutCopy = itemCostHistoryCutCopy(data.readCut);
+    if (cutCopy) {
+      const note = wb.addWorksheet('Read note');
+      note.getColumn(1).width = 120;
+      note.getCell('A1').value = cutCopy;
     }
 
     // Bold + freeze header row for readability on large exports.

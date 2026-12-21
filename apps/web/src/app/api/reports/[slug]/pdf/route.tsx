@@ -23,7 +23,14 @@ import {
   reportExportUnauthenticated,
 } from '@/lib/reports/export-errors';
 import { type ReportSlug } from '@/lib/reports/report-access';
-import { bundleShortagesCutCopy, bundleShortagesCutSubtitle } from '@/lib/reports/read-cut-copy';
+import {
+  bundleShortagesCutCopy,
+  bundleShortagesCutSubtitle,
+  itemCostHistoryCutCopy,
+  itemCostHistoryCutSubtitle,
+  supplierScorecardCutCopy,
+  supplierScorecardCutSubtitle,
+} from '@/lib/reports/read-cut-copy';
 import { costHistoryRows } from '@/lib/reports/row-order';
 import { audit } from '@/server/services/audit';
 import { assertPermission, ServiceError, type ServiceContext } from '@/server/services/context';
@@ -276,7 +283,11 @@ export async function GET(
       const data = await reportsSvc.supplierScorecard(days);
       refuseTooManyRows(data.rows.length, false);
       title = 'Supplier scorecard';
-      subtitle = `Last ${days} days`;
+      const scorecardCutSubtitle = supplierScorecardCutSubtitle(data.readCut);
+      subtitle = scorecardCutSubtitle
+        ? `Last ${days} days · ${scorecardCutSubtitle}`
+        : `Last ${days} days`;
+      footerNote = supplierScorecardCutCopy(data.readCut) ?? undefined;
       suffix = `${days}d`;
       sections = [
         {
@@ -470,13 +481,18 @@ export async function GET(
 
       title = `Item cost history: ${itemLabel}`;
       const dateRange = since && until ? ` · ${since} – ${until}` : since ? ` · from ${since}` : until ? ` · until ${until}` : '';
-      subtitle = `${data.series.length} supplier${data.series.length !== 1 ? 's' : ''} · ${data.pointCount} observation${data.pointCount !== 1 ? 's' : ''}${dateRange}`;
-      footerNote = [
-        data.lastUnitCost != null ? `Last: ${formatCurrencyForPdf(data.lastUnitCost)}` : null,
-        data.avgUnitCost != null ? `Average: ${formatCurrencyForPdf(data.avgUnitCost)}` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ') || undefined;
+      const costCutSubtitle = itemCostHistoryCutSubtitle(data.readCut);
+      subtitle = `${data.series.length} supplier${data.series.length !== 1 ? 's' : ''} · ${data.pointCount} observation${data.pointCount !== 1 ? 's' : ''}${dateRange}${costCutSubtitle ? ` · ${costCutSubtitle}` : ''}`;
+      const costFigures =
+        [
+          data.lastUnitCost != null ? `Last: ${formatCurrencyForPdf(data.lastUnitCost)}` : null,
+          data.avgUnitCost != null ? `Average: ${formatCurrencyForPdf(data.avgUnitCost)}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined;
+      // A source whose read reached its ceiling says so under the figures.
+      footerNote =
+        [costFigures, itemCostHistoryCutCopy(data.readCut)].filter(Boolean).join('\n') || undefined;
 
       // Every supplier's points in one chronological list, in the page's
       // order (costHistoryRows).
