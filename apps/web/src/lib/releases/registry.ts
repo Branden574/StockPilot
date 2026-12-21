@@ -343,7 +343,9 @@ export const RELEASES: Release[] = [
     // published at the minute below, directly below this one, above the item forms charter lists release, so the placeholder is that same minute. The minute is the first whole minute after pull request #1258 (squash bf67ae13e9) went live at 2026-12-21T06:45:10Z.
     // Moved again by docs/whats-new-report-pdfs (2026-12-21; was: '2026-12-21T06:46:00Z'): the report PDFs release is
     // published at the minute below, directly below this one, above the reports count every row release, so the placeholder is that same minute. The minute is the entry minute given for pull request #1259 (squash 18bf7cd3c4), which went live on 2026-12-21.
-    publishedAt: '2026-12-21T07:23:00Z',
+    // Moved again by docs/whats-new-phone-lists-and-retry (2026-12-21; was: '2026-12-21T07:23:00Z'): the phone lists and retry release is
+    // published at the minute below, directly below this one, above the report PDFs release, so the placeholder is that same minute. PLACEHOLDER MINUTE: the phone update is not live yet; the reviewer replaces it with the first whole minute after the phone update goes live, here and in the release below.
+    publishedAt: '2026-12-21T10:51:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -428,6 +430,52 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-21T10:51:00Z: the real minute, the first whole minute after the phone update was served (runtime 1.5.0, served from 2026-12-21T10:50Z). The Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from (apps/mobile at 666bbb47d, which holds the phone changes of phone/lists-past-the-cap, pull request #1265, and phone/adjustments-retry-safely; plain descriptions in DK f11/phonelists/body.md and f11/phoneretry/body.md):
+  // - entry 1 'no longer stop at 1,000 rows', 'more than 1,000 rows': src/lib/inventory-paged-read.ts (a list past 1,000 rows is read in further steps; up to 1,000 rows nothing changes). 'Showing 60 of 3,100' is pagedShowingLine (the shown and total numbers are made up here; the phone prints it in capital letters); 'Load more', 'Try again', 'That did not load. Try again.', 'This list changed while you were reading it. Start again from the top.' and 'Start again from the top' are PAGED_SENTENCES (loadMore, retry, failed, changed, startAgain), used by src/components/paged-footer.tsx (the button reads Try again after a failed load, Load more otherwise; the changed sentence comes with the Start again from the top button).
+  // - entry 1 'lists of 1,000 rows or fewer look the same as before': the body says up to 1,000 rows nothing changes.
+  // - entry 2 'applied once', 'finishes the job itself': src/lib/adjust-operation.ts (a queued adjustment carries its own reference; when the answer is lost the phone asks whether it was applied, then sends again or drops the row). The online tap on the item screen is not touched, so the entry says a change saved without a connection.
+  // - entry 2 'Not confirmed' and the sentence 'Check the item’s on-hand quantity and history, and adjust again only if the change is missing.': adjust-operation.ts UNCONFIRMED_ADJUST_PREFIX (adjust-outbox.ts, 'Not confirmed: ') and CHECK_THEN_ADJUST (with the typographic apostrophe, as the phone has it). The rare cases are 12 lost answers in a row, a change queued more than a year ago and sent before, a change that no longer matches what was first sent, and a server that does not take references; the entry says only 'rare cases where the phone cannot be sure'.
+  // - entry 2 'This count has 5,100 lines; this phone has 1,000 of them.': src/lib/lines-cut.ts partialCountSentence, shown after '0/1,000 counted. ' in the count header (src/lib/cycle-count-header.ts). The numbers are made up, as in the phone's own description.
+  // - audience: entry 1 items:read, as the web long lists entry; entry 2 stock:adjust (the permission the phone's adjust and count posting need). The release has none.
+  // - deliberately NOT mentioned (internal): the operation reference, the waits between sends, the 12-send limit, the 400 days, the walk through the list in steps of 50 and its 10,000-row ceiling, the Low filter, and the simulator walks.
+  {
+    id: 'phone-long-lists-and-adjustments-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: long Items and Books lists load more rows, and a saved stock adjustment is applied once',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), the Items and Books lists load more rows past 1,000, and a stock adjustment saved without a connection is applied exactly once.',
+    publishedAt: '2026-12-21T10:51:00Z',
+    entries: [
+      {
+        id: 'phone-long-lists-load-more',
+        category: 'improved',
+        area: 'Items and Books',
+        title: 'On the phone, the Items and Books lists load more rows past 1,000',
+        whatChanged:
+          'In the iPhone app, the Items and Books lists no longer stop at 1,000 rows. A list of more than 1,000 rows now ends with a line such as "Showing 60 of 3,100" and a "Load more" button. Each press adds the next rows below the ones shown. If rows do not load, the list says "That did not load. Try again." and the button reads "Try again". If the list changed while you were reading it, it says "This list changed while you were reading it. Start again from the top." and shows a "Start again from the top" button.',
+        whyItMatters: 'You can keep loading until every row of a long list is shown.',
+        howItAffectsYou:
+          'Lists of 1,000 rows or fewer look the same as before. When you change the search, a filter or the sort on a long list, it starts again from the top.',
+        whatToDo: 'No action needed. Press "Load more" to see the next rows of a long list.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-adjustment-applied-once',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'On the phone, a stock adjustment saved without a connection is applied exactly once',
+        whatChanged:
+          'In the iPhone app, a quick stock adjustment saved without a connection is now applied exactly once, even if the connection drops while it is being sent. Before, such a change could be marked "Not confirmed", and you had to check the item and enter the change again by hand. Now the phone checks whether the change was applied and finishes the job itself. A count that is too long to hold whole on the phone now says how many of its lines the phone has, for example "This count has 5,100 lines; this phone has 1,000 of them."',
+        whyItMatters: 'A change made without a connection is not lost, and it is not applied twice.',
+        howItAffectsYou:
+          'You see "Not confirmed" only in rare cases, when the phone cannot be sure the change was saved. Then it says: "Check the item’s on-hand quantity and history, and adjust again only if the change is missing." Adjustments you make with a connection work as before.',
+        whatToDo: 'No action needed. If you see "Not confirmed", check the item’s on-hand quantity and history.',
+        audience: { anyPermission: ['stock:adjust'] },
       },
     ],
   },

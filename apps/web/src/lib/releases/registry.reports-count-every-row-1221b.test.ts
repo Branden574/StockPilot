@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-phone-lists-and-retry
 // Re-pinned by docs/whats-new-report-pdfs
 import { bundleShortagesCutCopy } from '../reports/read-cut-copy';
 import { movementsExportCutCopy } from '../movements-export-limit';
@@ -36,13 +37,13 @@ describe('the reports count every row release: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the item forms release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[2]!.id).toBe(ID);
-    expect(RELEASES[3]!.id).toBe(PREVIOUS);
+    expect(RELEASES[3]!.id).toBe(ID);
+    expect(RELEASES[4]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe(AT);
-    expect(Date.parse(RELEASES[1]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    expect(Date.parse(RELEASES[2]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -71,7 +72,7 @@ describe('the reports count every row release: who is told what', () => {
   });
 
   it('leads the key the version route serves', () => {
-    expect(registryFingerprint(RELEASES).startsWith(`report-pdfs-faster-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`phone-long-lists-and-adjustments-2026-12@1:published|report-pdfs-faster-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
   });
 });
