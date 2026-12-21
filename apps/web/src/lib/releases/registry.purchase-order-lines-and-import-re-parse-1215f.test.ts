@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-report-pdfs
 // Re-pinned by docs/whats-new-reports-count-every-row
 // Re-pinned by docs/whats-new-charter-lists
 // Re-pinned by docs/whats-new-phone-reinstall-sign-in
@@ -47,12 +48,12 @@ describe('the purchase order lines and import re-parse release: where it sits', 
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the phone photos release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[12]!.id).toBe(ID);
-    expect(RELEASES[13]!.id).toBe(PREVIOUS);
+    expect(RELEASES[13]!.id).toBe(ID);
+    expect(RELEASES[14]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[13]!.publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[14]!.publishedAt));
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
@@ -98,8 +99,8 @@ describe('the purchase order lines and import re-parse release: who is told what
     expect(entryIdsFor(viewer('staff', ['stock:adjust'], ['cycle_counts']))).toEqual([COUNTS]);
     expect(entryIdsFor(viewer('manager', ['purchase_orders:manage'], []))).toEqual([]);
     expect(visibleReleases(RELEASES, nobody).map((r) => r.id)).not.toContain(ID);
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('reports-count-every-row-2026-12');
-    expect(registryFingerprint(RELEASES).startsWith(`reports-count-every-row-2026-12@1:published|item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('report-pdfs-faster-2026-12');
+    expect(registryFingerprint(RELEASES).startsWith(`report-pdfs-faster-2026-12@1:published|reports-count-every-row-2026-12@1:published|item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
   });
 });

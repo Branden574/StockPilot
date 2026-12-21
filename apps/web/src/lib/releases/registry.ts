@@ -341,7 +341,9 @@ export const RELEASES: Release[] = [
     // published at the minute below, directly below this one, above the phone reinstall sign-in release, so the placeholder is that same minute. The minute is the first whole minute after the phone update went live at 2026-12-21T00:13:52Z.
     // Moved again by docs/whats-new-reports-count-every-row (2026-12-21; was: '2026-12-21T00:14:00Z'): the reports count every row release is
     // published at the minute below, directly below this one, above the item forms charter lists release, so the placeholder is that same minute. The minute is the first whole minute after pull request #1258 (squash bf67ae13e9) went live at 2026-12-21T06:45:10Z.
-    publishedAt: '2026-12-21T06:46:00Z',
+    // Moved again by docs/whats-new-report-pdfs (2026-12-21; was: '2026-12-21T06:46:00Z'): the report PDFs release is
+    // published at the minute below, directly below this one, above the reports count every row release, so the placeholder is that same minute. The minute is the entry minute given for pull request #1259 (squash 18bf7cd3c4), which went live on 2026-12-21.
+    publishedAt: '2026-12-21T07:23:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -426,6 +428,37 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-21T07:23:00Z: the real minute (the entry minute given for the web release of pull request #1259, squash 18bf7cd3c4 on main, which went live on 2026-12-21). The Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from (18bf7cd3c4, which holds pull request #1259):
+  // - 'Report PDFs are now made much faster': apps/web/src/lib/pdf/report-table.tsx (the shared report table is laid out once per row, in short chunks). No timing is stated on purpose.
+  // - 'more than 4,000 rows' and the sentences 'Too many rows for one PDF (4,512; the limit is 4,000). Choose a shorter period, or download the CSV instead.' and '... Download the CSV instead.': apps/web/src/lib/pdf/report-row-limit.ts reportPdfTooManyRowsText (limit REPORT_PDF_MAX_ROWS = 4,000; 4,512 is the example number of its comment). The route api/reports/[slug]/pdf/route.tsx answers with it; the Shrinkage & adjustments, velocity class and bundle shortages pages switch the PDF button off with it.
+  // - '100 rows a page, with page controls': the Shrinkage & adjustments page (reports/shrinkage/page.tsx) and the Reorder Planning page (planning/page.tsx) use pageOfRows and Pagination like the velocity class page; the figures at the top still read every row.
+  // - 'The CSV download still holds every row': the CSV routes are untouched by the pull request.
+  // - audience: none; the report pages have different permissions, and everyone who uses the web app is told.
+  // - deliberately NOT mentioned (internal): the layout change inside the PDF builder, the memory and time measurements, and every figure measured on invented data.
+  {
+    id: 'report-pdfs-faster-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Report PDFs are made faster and say when a report is too long for one PDF',
+    summary:
+      'On the web: report PDFs are made much faster, a report with more than 4,000 rows says it is too long for one PDF instead of failing, and the Shrinkage and Reorder Planning pages show 100 rows a page.',
+    publishedAt: '2026-12-21T07:23:00Z',
+    entries: [
+      {
+        id: 'report-pdfs-faster-and-row-limit',
+        category: 'improved',
+        area: 'Reports',
+        title: 'Report PDFs are made faster, and a report that is too long for one PDF says so',
+        whatChanged:
+          'Report PDFs are now made much faster than before. If a report has more than 4,000 rows, the PDF no longer spins and then fails. It tells you right away, for example: "Too many rows for one PDF (4,512; the limit is 4,000). Choose a shorter period, or download the CSV instead." Some reports leave out the part about a shorter period and say "Download the CSV instead." The Shrinkage & adjustments and Reorder Planning pages now show 100 rows a page, with page controls under the table.',
+        whyItMatters: 'Before, a long report could spin for a long time and then fail without saying why.',
+        howItAffectsYou:
+          'You will see PDFs arrive sooner. You see the new sentence only when a report has more than 4,000 rows. The CSV download still holds every row, and the totals at the top of the Shrinkage & adjustments and Reorder Planning pages still count every row, not just the ones on the page.',
+        whatToDo: 'No action needed. If you see the sentence, choose a shorter period or download the CSV.',
       },
     ],
   },
