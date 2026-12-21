@@ -107,7 +107,9 @@ import {
   type InstantModeRow,
 } from '@/lib/inventory/instant-mode';
 import { isSiteLocation } from '@/lib/locations/groups';
+import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { readAllTrendRows, TrendReadIncomplete } from '@/server/loaders/inventory-trend-read';
 import { withContext, type ServiceContext } from '@/server/services/context';
 import { ItemImagesService } from '@/server/services/item-images';
 import {
@@ -1811,16 +1813,37 @@ async function loadInventoryTrendBucketsUncached(
   // test. SECURITY: execute is revoked from anon/authenticated; only
   // this service-role client may call it, and the ORG SCOPE comes from
   // the loader's own cache key — never from user input.
-  const { data, error } = await admin.rpc('inventory_trend_buckets', {
-    p_organization_id: organizationId,
-    p_days: TREND_WINDOW_DAYS,
-  });
-  // THROW-DON'T-CACHE: an RPC error must skip the unstable_cache write.
-  if (error) {
-    throw new Error(`inventory-list trend-buckets rpc failed: ${error.message}`);
+  // The function takes only the organization and the window, so the read is
+  // paged (the Data API answers 1,000 rows to one request) in the order the
+  // function's own key gives: item, then day. A failed page or a read past
+  // TREND_ROW_CEILING throws, and every caller then reads the trend of the
+  // items it shows live (getItemTrends) or shows none; a clipped read is
+  // never answered as if it were the whole.
+  let data: TrendAggregateRow[];
+  try {
+    data = await readAllTrendRows((from, to) =>
+      admin
+        .rpc('inventory_trend_buckets', {
+          p_organization_id: organizationId,
+          p_days: TREND_WINDOW_DAYS,
+        })
+        .order('item_id', { ascending: true })
+        .order('day_index', { ascending: true })
+        .range(from, to),
+    );
+  } catch (err) {
+    if (err instanceof TrendReadIncomplete) {
+      void reportError(err, {
+        tag: 'inventory_trend_buckets.ceiling',
+        level: 'warning',
+        organizationId,
+      });
+    }
+    // THROW-DON'T-CACHE: a failed or incomplete read must skip the unstable_cache write.
+    throw err;
   }
 
-  const buckets = bucketsFromTrendAggregates((data ?? []) as TrendAggregateRow[]);
+  const buckets = bucketsFromTrendAggregates(data);
   return watchEntrySize(
     'items_list_trend_buckets',
     buckets,
