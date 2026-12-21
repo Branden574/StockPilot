@@ -1,3 +1,4 @@
+// Re-pinned by fix/reports-read-every-row-or-say-so
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { createAdminClientMock, signedUrlsMock, reportError } = vi.hoisted(() => ({
@@ -260,6 +261,34 @@ function makeBuilder(result: unknown) {
   return builder;
 }
 
+function rpcAnswer(result: unknown) {
+  const r = result as { data: unknown; error: unknown };
+  let from = 0;
+  let to = Number.POSITIVE_INFINITY;
+  const answer = {
+    order: () => answer,
+    range: (f: number, t: number) => {
+      from = f;
+      to = t;
+      return answer;
+    },
+    then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
+      const rows = r.data;
+      if (!Array.isArray(rows)) return Promise.resolve(result).then(resolve, reject);
+      const sorted = [...rows].sort(
+        (a, b) =>
+          (a.item_id < b.item_id ? -1 : a.item_id > b.item_id ? 1 : 0) ||
+          Number(a.day_index) - Number(b.day_index),
+      );
+      return Promise.resolve({ ...r, data: sorted.slice(from, Math.min(to, from + 999) + 1) }).then(
+        resolve,
+        reject,
+      );
+    },
+  };
+  return answer;
+}
+
 function makeAdmin(
   resultsByTable: Record<string, unknown>,
   rpcResults: Record<string, unknown> = {},
@@ -268,7 +297,7 @@ function makeAdmin(
     from: vi.fn((table: string) =>
       makeBuilder(resultsByTable[table] ?? { data: [], error: null }),
     ),
-    rpc: vi.fn((fn: string) => Promise.resolve(rpcResults[fn] ?? { data: [], error: null })),
+    rpc: vi.fn((fn: string) => rpcAnswer(rpcResults[fn] ?? { data: [], error: null })),
   };
 }
 
@@ -592,7 +621,7 @@ describe('loadInventoryList (cached payload shape)', () => {
         }
         return makeBuilder({ data: [], error: null });
       }),
-      rpc: vi.fn(() => Promise.resolve({ data: [], error: null })),
+      rpc: vi.fn(() => rpcAnswer({ data: [], error: null })),
     });
 
     const payload = await loadInventoryList('org-1', 'all', 'items');
@@ -1741,7 +1770,7 @@ describe('Items list cache entries: the 2 MB tripwire', () => {
       move_count: 1,
     }));
     createAdminClientMock.mockReturnValue({
-      rpc: vi.fn(async () => ({ data: rows, error: null })),
+      rpc: vi.fn(() => rpcAnswer({ data: rows, error: null })),
     });
 
     const buckets = await loadInventoryTrendBuckets('org-2');
@@ -1757,7 +1786,7 @@ describe('Items list cache entries: the 2 MB tripwire', () => {
   });
 
   it('the trend buckets: a normal organization reports nothing', async () => {
-    createAdminClientMock.mockReturnValue({ rpc: vi.fn(async () => ({ data: [], error: null })) });
+    createAdminClientMock.mockReturnValue({ rpc: vi.fn(() => rpcAnswer({ data: [], error: null })) });
     await loadInventoryTrendBuckets('org-2');
     expect(sizeReports()).toEqual([]);
   });

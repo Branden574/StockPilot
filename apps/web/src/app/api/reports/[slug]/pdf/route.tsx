@@ -23,6 +23,7 @@ import {
   reportExportUnauthenticated,
 } from '@/lib/reports/export-errors';
 import { type ReportSlug } from '@/lib/reports/report-access';
+import { bundleShortagesCutCopy, bundleShortagesCutSubtitle } from '@/lib/reports/read-cut-copy';
 import { costHistoryRows } from '@/lib/reports/row-order';
 import { audit } from '@/server/services/audit';
 import { assertPermission, ServiceError, type ServiceContext } from '@/server/services/context';
@@ -395,7 +396,9 @@ export async function GET(
       const days = parseDays(url.searchParams.get('days'));
       const data = await reportsSvc.bundleShortages(days);
       title = 'Bundle shortages';
-      subtitle = `Last ${days} days`;
+      const cutSubtitle = bundleShortagesCutSubtitle(data.readCut);
+      subtitle = cutSubtitle ? `Last ${days} days · ${cutSubtitle}` : `Last ${days} days`;
+      footerNote = bundleShortagesCutCopy(data.readCut) ?? undefined;
       suffix = `${days}d`;
       refuseTooManyRows(data.rows.length, true);
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
