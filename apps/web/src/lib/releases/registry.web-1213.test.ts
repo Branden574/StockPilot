@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { connectNotice } from '@/lib/integrations/connect-notices';
 import { LOT_REPORT_WAREHOUSE_SCOPE_COPY } from '@/lib/reports/lot-scope-copy';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-phone-lists-and-retry
 // Re-pinned by docs/whats-new-report-pdfs
 // Re-pinned by docs/whats-new-reports-count-every-row
 // Re-pinned by docs/whats-new-charter-lists
@@ -50,7 +51,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[25]!.id).toBe(ID);
+    expect(RELEASES[26]!.id).toBe(ID);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(RELEASES[1]!.publishedAt).toBe(RELEASES[0]!.publishedAt);
