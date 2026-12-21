@@ -12,8 +12,7 @@
  * 12 s of the route's 60 s, and about 0.8 GB is left for the request, the
  * photos and the server itself. Before the table was made linear, 4,000 rows
  * took 60 to 110 s and 1.9 to 2.1 GB, and 3,000 rows was already near the 60 s
- * limit, so no report that could be made before is refused now. The limit sits
- * at four times the largest organization's item count today.
+ * limit, so no report that could be made before is refused now.
  *
  * Browser-safe (no server imports): the report pages read the same limit to
  * switch their PDF button off with the same sentence.
