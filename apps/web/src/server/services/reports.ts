@@ -1722,11 +1722,13 @@ export class ReportsService {
    * "we keep running out of X during distributions" pattern.
    *
    * Every event of the period is read, page by page, newest first with the id
-   * breaking ties (a total order, so no event repeats or is skipped between
-   * pages), up to `ceiling` events (BUNDLE_SHORTAGE_EVENT_CEILING). When more
+   * breaking ties (a total order), up to `ceiling` events (BUNDLE_SHORTAGE_EVENT_CEILING). When more
    * exist the report counts the most recent `ceiling` and says so in
    * `readCut`: how many it counted and how many the period holds (null when
-   * that count could not be read). A page that fails fails the report.
+   * that count could not be read). A page that fails fails the report. The
+   * period ends at a time fixed before the first page (also on the count), so
+   * events written during the read cannot shift later pages; an id already
+   * read is dropped as a second guard.
    */
   async bundleShortages(
     days = 90,
@@ -1734,7 +1736,12 @@ export class ReportsService {
   ): Promise<BundleShortagesReport> {
     this.gate('bundle-shortages');
     const ceiling = opts.ceiling ?? BUNDLE_SHORTAGE_EVENT_CEILING;
-    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const now = Date.now();
+    const since = new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
+    // The period's upper edge, fixed before the first page and put on every page
+    // and on the exact count: an event written while the report is read falls
+    // outside the set, so the offsets of later pages cannot shift under it.
+    const until = new Date(now).toISOString();
 
     type MoveRow = {
       id: string;
@@ -1757,13 +1764,23 @@ export class ReportsService {
           .eq('organization_id', this.ctx.organizationId)
           .eq('movement_type', 'bundle_shortage')
           .gte('created_at', since)
+          .lte('created_at', until)
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
           .range(from, to),
       { cap: ceiling + 1 },
     );
+    // The cut is judged on the rows as read (the probe row past the ceiling),
+    // before repeated ids are dropped, so a repeat can never hide a cut. The
+    // fixed upper edge keeps repeats from happening; dropping an id already
+    // seen is the second guard (fetchAllRows keeps every row it is given).
     const cutShort = read.length > ceiling;
-    const moves = cutShort ? read.slice(0, ceiling) : read;
+    const seen = new Set<string>();
+    const moves = (cutShort ? read.slice(0, ceiling) : read).filter((m) => {
+      if (seen.has(m.id)) return false;
+      seen.add(m.id);
+      return true;
+    });
 
     let readCut: ReportReadCut | null = null;
     if (cutShort) {
@@ -1773,7 +1790,8 @@ export class ReportsService {
         .select('id', { count: 'exact', head: true })
         .eq('organization_id', this.ctx.organizationId)
         .eq('movement_type', 'bundle_shortage')
-        .gte('created_at', since);
+        .gte('created_at', since)
+        .lte('created_at', until);
       readCut = {
         counted: moves.length,
         total: error || typeof count !== 'number' ? null : Math.max(count, moves.length + 1),

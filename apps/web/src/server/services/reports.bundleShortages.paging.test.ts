@@ -38,9 +38,21 @@ function sumTo(n: number): number {
 }
 
 /** Serves the events like PostgREST, and answers the exact count for a head request. */
-function answer(rows: Row[], hooks: { failFrom?: number; failCount?: boolean; pages?: number[] } = {}) {
+function answer(
+  rows: Row[],
+  hooks: {
+    failFrom?: number;
+    failCount?: boolean;
+    pages?: number[];
+    /** A new newest event is written after page 1 is served: later pages see it at the front. */
+    newest?: Row;
+    calls?: MockCall[];
+  } = {},
+) {
   const served = servedLikePostgrest(rows);
+  const servedAfterWrite = hooks.newest ? servedLikePostgrest([hooks.newest, ...rows]) : served;
   return (call: MockCall) => {
+    hooks.calls?.push(call);
     const select = call.args[call.methods.indexOf('select')] as unknown[] | undefined;
     const options = select?.[1] as { head?: boolean } | undefined;
     if (options?.head) {
@@ -52,7 +64,7 @@ function answer(rows: Row[], hooks: { failFrom?: number; failCount?: boolean; pa
     if (hooks.failFrom !== undefined && range?.[0] === hooks.failFrom) {
       return { data: null, error: { message: 'page failed' } };
     }
-    return served(call);
+    return (range?.[0] ?? 0) > 0 ? servedAfterWrite(call) : served(call);
   };
 }
 
@@ -131,5 +143,56 @@ describe('bundleShortages: every event of the period', () => {
   it('fails when a later page fails, never answering a partial total as the whole', async () => {
     const { result } = run(events(3500), { failFrom: 2000 });
     await expect(result).rejects.toMatchObject({ code: 'internal_error' });
+  });
+
+  it('counts no event twice when a newer event is written between two pages (it falls after the fixed upper edge)', async () => {
+    const rows = events(2500);
+    const newest = {
+      ...events(1)[0],
+      id: 'ev-999999',
+      notes: 'short 100000 units during bundle distribution',
+      created_at: new Date(Date.now() + 60_000).toISOString(),
+    };
+    const report = await run(rows, { newest }).result;
+    expect(report.totalEvents).toBe(2500);
+    expect(report.totalUnitsShort).toBe(sumTo(2500));
+  });
+
+  it('drops an event id it has already read, as a second guard, when a write inside the edge shifts the pages', async () => {
+    const rows = events(2500);
+    const newest = {
+      ...events(1)[0],
+      id: 'ev-999999',
+      notes: 'short 100000 units during bundle distribution',
+      created_at: new Date(Date.UTC(2026, 11, 2)).toISOString(),
+    };
+    const report = await run(rows, { newest }).result;
+    // Page 2 starts with page 1's last event again; it is counted once.
+    expect(report.totalEvents).toBe(2500);
+    expect(report.totalUnitsShort).toBe(sumTo(2500));
+  });
+
+  it('keeps the cut right when repeated ids use up rows of the read', async () => {
+    const rows = events(2600);
+    const newest = {
+      ...events(1)[0],
+      id: 'ev-999999',
+      notes: 'short 100000 units during bundle distribution',
+      created_at: new Date(Date.UTC(2026, 11, 2)).toISOString(),
+    };
+    const report = await run(rows, { newest }, 2500).result;
+    expect(report.readCut).toEqual({ counted: 2499, total: 2600 });
+  });
+
+  it('puts the same upper edge on every page and on the exact count', async () => {
+    const calls: MockCall[] = [];
+    await run(events(2600), { calls }, 2500).result;
+    const edges = calls.map((c) => {
+      const i = c.methods.indexOf('lte');
+      return i < 0 ? null : (c.args[i] as unknown[]).join('|');
+    });
+    expect(edges.length).toBeGreaterThanOrEqual(4);
+    expect(edges.every((e) => e !== null && e === edges[0])).toBe(true);
+    expect(edges[0]).toMatch(/^created_at\|\d{4}-/);
   });
 });
