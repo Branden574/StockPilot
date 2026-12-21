@@ -337,7 +337,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-20T18:25:00Z, directly below this one, above the public order lists and rental items release, so the placeholder is that same minute. The minute is the first whole minute after pull request #1249 (squash b324bbe523) went live at 2026-12-20T18:24:43Z.
     // Moved again by docs/whats-new-phone-reinstall-sign-in (2026-12-20; was: '2026-12-20T18:25:00Z'): the phone reinstall sign-in release is
     // published at the minute below, directly below this one, above the long Items and Books lists release, so the placeholder is that same minute. The minute is the first whole minute after the phone update went live at 2026-12-20T20:51:55Z.
-    publishedAt: '2026-12-20T20:52:00Z',
+    // Moved again by docs/whats-new-charter-lists (2026-12-21; was: '2026-12-20T20:52:00Z'): the item forms charter lists release is
+    // published at the minute below, directly below this one, above the phone reinstall sign-in release, so the placeholder is that same minute. The minute is the first whole minute after the phone update went live at 2026-12-21T00:13:52Z.
+    publishedAt: '2026-12-21T00:14:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -422,6 +424,42 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-21T00:14:00Z: the real minute, the first whole minute after the phone update went live at 2026-12-21T00:13:52Z (web: pull request #1255, squash e746a8789b on main). The Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from (e746a8789b, which holds pull request #1255):
+  // - 'the charter list now offers only the charters you work in': packages/core/src/inventory/charter-scope.ts, chartersMemberMayPick and pairsMemberMayPick (the same canWorkInCharter rule the save applies); the web lists come from apps/web/src/server/services/warehouse-charters.ts (listPairsMayPick) and the phone's from apps/mobile/src/lib/new-item-charters.ts (chartersForNewItem).
+  // - 'Items (new and edit), Books (new, edit and import), and a new Rentals item': app/(dashboard)/dashboard/inventory/new/page.tsx and inventory/[id]/edit/page.tsx, books/new, books/[id]/edit and books/import, rentals/items/new (each reads the narrowed pairs).
+  // - 'the charter for items choice when you approve a purchase order import': components/po-imports/po-import-detail.tsx (itemCharters, from chartersMemberMayPick; the bill-to choice keeps the full list); the page passes charterChooser from purchase-orders/imports/[id]/page.tsx.
+  // - 'the phone: New item and the purchase order import approve sheet': apps/mobile/app/item/new.tsx (offeredCharters) and apps/mobile/app/po-import/[id].tsx.
+  // - 'owners, admins, managers and members assigned to a whole warehouse see the same lists as before': charter-scope.ts canWorkInCharter (manager or above, and an assignment with no charter limit, work in every charter) and chartersMemberMayPick (warehouse null and manager or above offers all).
+  // - 'Generic is still offered': each form keeps its Generic choice (new-item screen clearLabel="Generic"; the web forms add it themselves); the list narrows only the named charters.
+  // - 'on an edit form the item's own charter stays in the list': chartersMemberMayPick keepCharterId and pairsMemberMayPick keep, passed from the edit pages with the record's own charter.
+  // - 'No charters you work in here.': apps/mobile/app/item/new.tsx emptyText (shown when the organization has charters but none is offered).
+  // - 'Before, ... was offered every charter and told so on save': the refusal sentence is CHARTER_NOT_YOURS_COPY in charter-scope.ts, the one the earlier release item-saves-need-a-charter-the-member-works-in describes.
+  // - audience: none on the entry or the release; everyone who uses the web app or the phone app, as the phone reinstall sign-in and phone sync label entries (the forms it names are on several screens with different permissions, so no one permission names them all).
+  // - deliberately NOT mentioned (internal): the assignment read, the warehouse links the lists are built from, and what a save accepted before.
+  {
+    id: 'item-forms-offer-your-charters-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Item forms offer only the charters you work in',
+    summary:
+      'On the web and in the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), when you add or edit an item, the charter list offers only the charters you work in.',
+    publishedAt: '2026-12-21T00:14:00Z',
+    entries: [
+      {
+        id: 'item-forms-offer-your-charters',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'The charter list on item forms offers only your charters',
+        whatChanged:
+          'When you add or edit an item, the charter list now offers only the charters you work in. This is on Items (new and edit), Books (new, edit and import), a new Rentals item, and the "charter for items" choice when you approve a purchase order import, and on the phone in New item and the purchase order import approve sheet. On the phone, if none is offered the list says "No charters you work in here."',
+        whyItMatters: 'Before, you were offered charters you could not save under, and a save under one of them was refused.',
+        howItAffectsYou:
+          'Owners, admins, managers and members assigned to a whole warehouse see the same lists as before. Generic (no charter) is still offered, and on an edit form the item\'s own charter stays in the list.',
+        whatToDo: 'No action needed. If a charter you expect is missing, ask a workspace admin for access to it.',
       },
     ],
   },
