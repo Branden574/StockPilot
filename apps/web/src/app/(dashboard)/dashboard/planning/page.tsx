@@ -6,6 +6,7 @@ import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { StatePanel } from '@/components/patterns/state-panel';
+import { Pagination } from '@/components/ui/pagination';
 import {
   Table,
   TableBody,
@@ -17,6 +18,7 @@ import {
 import { requireOrgContext } from '@/lib/auth/session';
 import { reportError } from '@/lib/error-reporter';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
+import { clampReportPage, pageOfRows } from '@/lib/reports/row-pages';
 import { cn, formatNumber } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/server';
 import { readAutoReorderSettings } from '@/server/services/auto-reorder';
@@ -43,7 +45,11 @@ const NUM = 'whitespace-nowrap text-right font-mono text-[13px] tabular-nums';
  * lets a buyer draft POs for the below-par set in one click. Gated behind the
  * `planning` module (which dependsOn inventory + purchase_orders).
  */
-export default async function PlanningPage() {
+export default async function PlanningPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ page?: string }>;
+} = {}) {
   const moduleAccess = await checkModuleAccess('planning');
   if (!moduleAccess.enabled) {
     return <ModuleUnavailable moduleId="planning" access={moduleAccess} />;
@@ -78,6 +84,9 @@ export default async function PlanningPage() {
     }),
   ]);
   const { suggestions, truncated } = plan;
+  // The count and the draft button above read every ranked item; the table
+  // draws one page of them.
+  const paged = pageOfRows(suggestions, clampReportPage((await searchParams)?.page));
 
   // The two settings panels below are seeded from these reads, and each Save
   // sends its whole setting. A failed read hands back the defaults (which the
@@ -160,8 +169,9 @@ export default async function PlanningPage() {
       )}
 
       {/* Distinct from Reports > Reorder forecast: this ranks by demand
-          velocity. Up to PLANNING_MAX_ITEMS rows in one server-rendered table
-          that scrolls sideways inside its card on a narrow screen. */}
+          velocity. One page of the ranked rows (up to PLANNING_MAX_ITEMS
+          items in all) in a server-rendered table that scrolls sideways
+          inside its card on a narrow screen. */}
       <DetailSection
         headingId="planning-suggestions-heading"
         title="Reorder suggestions"
@@ -183,7 +193,7 @@ export default async function PlanningPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {suggestions.map((s) => (
+            {paged.rows.map((s) => (
               <TableRow key={s.itemId}>
                 <TableCell className="text-foreground max-w-[200px] truncate font-medium">
                   {s.name}
@@ -226,6 +236,15 @@ export default async function PlanningPage() {
             ))}
           </TableBody>
         </Table>
+        {paged.total > paged.pageSize && (
+          <Pagination
+            className="border-border border-t px-4 py-3"
+            page={paged.page}
+            pageSize={paged.pageSize}
+            total={paged.total}
+            basePath="/dashboard/planning"
+          />
+        )}
         {/* Outside the table's scroll wrapper, so the line centres in the
             card's visible width on a phone instead of across 860 px. */}
         {suggestions.length === 0 ? (
