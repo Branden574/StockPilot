@@ -94,6 +94,7 @@ Or run `node apps/web/scripts/perf-lab/seed.mjs --target=local` for a workspace 
 | File | Audience |
 |---|---|
 | [`docs/SYSTEM-GUIDE.md`](./docs/SYSTEM-GUIDE.md) | Engineers / architecture deep-dive |
+| [`docs/architecture/capacity-atlas.md`](./docs/architecture/capacity-atlas.md) | Engineers / where each scale-sensitive path lives and its stated limits |
 | [`docs/WAREHOUSING-OVERVIEW.md`](./docs/WAREHOUSING-OVERVIEW.md) | Operators / what the system does in plain English |
 | [`docs/COST-AND-VALUE.md`](./docs/COST-AND-VALUE.md) | Investors / customers — operating cost vs. commercial WMS |
 | [`BLUEPRINT.md`](./BLUEPRINT.md) | Historical — pre-pivot architecture plan (superseded 2026-05-04) |
