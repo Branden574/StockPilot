@@ -6,10 +6,10 @@ import {
   ActionSheetIOS,
   ActivityIndicator,
   Alert,
+  FlatList,
   Keyboard,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -109,8 +109,10 @@ import { postCycleCount } from '@/lib/cycle-counts-api';
 import {
   getCountLinkedExceptions,
   linkedLineDestination,
+  type MobileCountLinkedException,
   type MobileCountLinkedExceptions,
 } from '@/lib/exceptions-api';
+import { LINKS_NONE, exceptionsByItem, findConflicts } from '@/lib/cycle-count-line-lookups';
 import { createDraftDebouncer } from '@/lib/draft-debouncer';
 import { reportPhoneSaveFailure } from '@/lib/phone-save-report';
 import { supabase } from '@/lib/supabase';
@@ -278,7 +280,7 @@ export default function CycleCountDetail() {
   // ended part under the keyboard, and further under when typing grew its row.
   // The box being typed in is kept whole above the keyboard, with room
   // (lib/keyboard-clearance.ts), when the keyboard shows and when its row moves.
-  const scrollRef = React.useRef<ScrollView>(null);
+  const scrollRef = React.useRef<FlatList<UiLine>>(null);
   const scrollY = React.useRef(0);
   const keyboardTop = React.useRef<number | null>(null);
   const focusedLine = React.useRef<string | null>(null);
@@ -290,7 +292,9 @@ export default function CycleCountDetail() {
     if (top === null || !input) return;
     input.measureInWindow((_x, y, _w, h) => {
       const by = scrollToClearKeyboard(y + h, top);
-      if (by > 0) scrollRef.current?.scrollTo({ y: scrollY.current + by, animated: true });
+      if (by > 0) {
+        scrollRef.current?.scrollToOffset({ offset: scrollY.current + by, animated: true });
+      }
     });
   }, []);
   React.useEffect(() => {
@@ -309,7 +313,6 @@ export default function CycleCountDetail() {
   }, [keepFocusedBoxClear]);
   const outline = buttonTone('outline', c);
   const post = buttonTone('primary', c);
-  const warnPill = pillTone('warn', c);
   const insets = useSafeAreaInsets();
   // A cold-start link (a notification tap with the app closed) opens this
   // screen with no history under it, and going back is then a no-op that
@@ -824,13 +827,7 @@ export default function CycleCountDetail() {
     // server-side counted_quantity is newer than what we cached AND
     // differs from the value we're about to push? Surface a banner.
     if (cached) {
-      const conflicts = fetchedLines.filter((s) => {
-        const local = cached.lines.find((c) => c.id === s.id);
-        if (!local || !local.localDirty) return false;
-        if (s.counted === null) return false;
-        if (s.counted === local.counted) return false;
-        return true;
-      });
+      const conflicts = findConflicts(fetchedLines, cached.lines);
       if (conflicts.length > 0) {
         setConflictBanner(
           `${conflicts.length} line${conflicts.length === 1 ? '' : 's'} updated on the server while you were offline — your local edits will overwrite when synced.`,
@@ -1046,12 +1043,17 @@ export default function CycleCountDetail() {
     };
   }, [lineSaver, lineGoneNotice]);
 
-  function setDraftValue(lineId: string, v: string) {
-    setDraft((d) => ({ ...d, [lineId]: v }));
+  // The same function every render (the rows are memoized on it): a keystroke
+  // re-renders the one row typed in, not every line.
+  const onChangeDraft = React.useCallback(
+    (lineId: string, v: string) => {
+      setDraft((d) => ({ ...d, [lineId]: v }));
 
-    // Debounced persist + outbox enqueue. Local-only, no network.
-    lineSaver.schedule(lineId, v);
-  }
+      // Debounced persist + outbox enqueue. Local-only, no network.
+      lineSaver.schedule(lineId, v);
+    },
+    [lineSaver],
+  );
 
   async function postCount() {
     if (!header) return;
@@ -1275,6 +1277,90 @@ export default function CycleCountDetail() {
   // pinned; there they go to the end of the lines, read after them as before.
   // Post stays pinned at every size, and every ordinary size is unchanged.
   const footerNoteInScroll = countFooterNoteScrolls(footer.kind, fontScale);
+
+  // THE ROWS (docket F11 count-open). A count of thousands of lines was every
+  // line mounted at once in a plain scroll, every one re-rendered by every
+  // state change. They are a FlatList of memoized rows now: only a window of
+  // rows exists, and a row re-renders only when its own props change, so a
+  // keystroke renders the one row typed in. Everything a row is given is a
+  // value of its own line or a function that is the same on every render.
+  const onFocusLine = React.useCallback(
+    (lineId: string) => {
+      focusedLine.current = lineId;
+      // Box to box with the keyboard already up.
+      if (keyboardTop.current !== null) keepFocusedBoxClear();
+    },
+    [keepFocusedBoxClear],
+  );
+  const onBlurLine = React.useCallback((lineId: string) => {
+    if (focusedLine.current === lineId) focusedLine.current = null;
+  }, []);
+  const onRowLayout = React.useCallback(
+    (lineId: string) => {
+      if (focusedLine.current === lineId) keepFocusedBoxClear();
+    },
+    [keepFocusedBoxClear],
+  );
+  const registerInput = React.useCallback((lineId: string, input: TextInput | null) => {
+    if (input) countInputs.current.set(lineId, input);
+    else countInputs.current.delete(lineId);
+  }, []);
+  const onOpenException = React.useCallback(
+    (occurrenceId: string) => router.push(`/exceptions/${occurrenceId}`),
+    [router],
+  );
+  // The exceptions a recount linked to each item, grouped once (not filtered per row).
+  const linksByItem = React.useMemo(
+    () => (linked.kind === 'ready' ? exceptionsByItem(linked.data.exceptions) : null),
+    [linked],
+  );
+  const linkedStatus = linked.kind === 'ready' ? linked.data.status : null;
+  const finishedCount = !!header && isFinishedCount(header.status);
+  const lastLineIndex = lines.length - 1;
+  const lineEditable = isOpen && canAdjust;
+  const lineKey = React.useCallback((l: UiLine) => `${l.id}-${scaleKey}`, [scaleKey]);
+  const renderLine = React.useCallback(
+    ({ item, index }: { item: UiLine; index: number }) => (
+      <CountLineRow
+        line={item}
+        index={index}
+        isLast={index === lastLineIndex}
+        draftVal={draft[item.id]}
+        links={linksByItem?.get(item.itemId) ?? LINKS_NONE}
+        linkedStatus={linkedStatus}
+        countedLocationId={serverLocations.get(item.id)}
+        lineNote={finishedCount ? lineNotes.get(item.id) : undefined}
+        finished={finishedCount}
+        orgTimeZone={orgTimeZone}
+        editable={lineEditable}
+        c={c}
+        onChangeDraft={onChangeDraft}
+        onFocusLine={onFocusLine}
+        onBlurLine={onBlurLine}
+        onRowLayout={onRowLayout}
+        registerInput={registerInput}
+        onOpenException={onOpenException}
+      />
+    ),
+    [
+      lastLineIndex,
+      draft,
+      linksByItem,
+      linkedStatus,
+      serverLocations,
+      finishedCount,
+      lineNotes,
+      orgTimeZone,
+      lineEditable,
+      c,
+      onChangeDraft,
+      onFocusLine,
+      onBlurLine,
+      onRowLayout,
+      registerInput,
+      onOpenException,
+    ],
+  );
 
   if (emptyState === 'read-failed') {
     const failedView = countReadFailedView(readError);
@@ -1792,8 +1878,14 @@ export default function CycleCountDetail() {
         // lower lines with no way to scroll the last ones above it. The scroll
         // insets itself by the keyboard on iOS and brings the box being typed
         // in into view.
-        <ScrollView
+        <FlatList
           ref={scrollRef}
+          data={lines}
+          renderItem={renderLine}
+          keyExtractor={lineKey}
+          initialNumToRender={20}
+          maxToRenderPerBatch={10}
+          windowSize={7}
           automaticallyAdjustKeyboardInsets
           onScroll={(e) => {
             scrollY.current = e.nativeEvent.contentOffset.y;
@@ -1804,288 +1896,90 @@ export default function CycleCountDetail() {
             // No pinned footer while its words scroll: only the floor.
             paddingBottom: footerReservation(footerNoteInScroll ? null : footerHeight, 140),
           }}
-        >
-          {headerInScroll ? (
-            // The header's own side padding, and the content's, would double.
-            <View
-              style={{ marginHorizontal: -space.md, marginTop: -space.md, marginBottom: space.md }}
-            >
-              {headerBlock}
-            </View>
-          ) : null}
-          {lines.length > 0 ? (
-            <Text
-              key={`hint-${scaleKey}`}
-              style={[
-                styles.expectedHint,
-                { color: c.ink3 },
-                lg && glassCountStyles(lg).expectedHint,
-              ]}
-            >
-              Expected is the system quantity when the line was counted (the quantity at session
-              start until then). Stock that moves after a line is counted is kept when the count is
-              posted.
-            </Text>
-          ) : null}
-          {linked.kind === 'failed' ? (
-            <Text
-              key={`linked-failed-${scaleKey}`}
-              style={[styles.linkedNote, { color: c.ink3 }, lg && glassCountStyles(lg).linkedNote]}
-              accessibilityRole="alert"
-            >
-              {COUNT_LINKED_EXCEPTIONS_UNAVAILABLE_COPY}
-            </Text>
-          ) : linked.kind === 'ready' && exceptionUnrecognizedCopy(linked.data.unrecognized) ? (
-            <Text
-              key={`linked-unrecognized-${scaleKey}`}
-              style={[styles.linkedNote, { color: c.ink3 }, lg && glassCountStyles(lg).linkedNote]}
-            >
-              {exceptionUnrecognizedCopy(linked.data.unrecognized)}
-            </Text>
-          ) : null}
-          {header && isFinishedCount(header.status) ? (
-            <FinishedCountNotes
-              countId={header.id}
-              notes={header.notes ?? null}
-              canAdd={canAddCountNote({ status: header.status, canWrite })}
-            />
-          ) : null}
-          {lines.map((l, i) => {
-            const draftVal = draft[l.id];
-            const isDrafting = draftVal !== undefined;
-            const display = isDrafting ? draftVal : l.counted !== null ? String(l.counted) : '';
-            // Live variance — reflect whatever is currently in the box
-            // (the draft while typing, else the persisted count) so the
-            // delta updates immediately instead of only after the
-            // debounce/sync. Shown for every counted line, including a
-            // zero "matches expected". The draft is read by the saver's own
-            // rule (countFromBox), so a box the saver will not save (a
-            // negative number) shows no variance it will never apply.
-            const effectiveCounted = isDrafting ? countFromBox(draftVal) : l.counted;
-            const variance = effectiveCounted !== null ? effectiveCounted - l.expected : null;
-            // A count synced from an offline phone was measured against the
-            // book when it was taken (server 0369); the reviewer sees when.
-            // Not for a pending local edit, which is not the server's count.
-            const capturedText =
-              l.counted !== null && !l.localDirty && !isDrafting
-                ? offlineCaptureLabel({ captured_at: l.offlineCapturedAt }, orgTimeZone)
-                : null;
-            // The exceptions a recount linked to this line's item, and where
-            // its difference lands (only while the count is open and the
-            // server's answer describes the line this phone holds); once the
-            // count is closed, what it came to.
-            const links =
-              linked.kind === 'ready'
-                ? linked.data.exceptions.filter((x) => x.occurrence.itemId === l.itemId)
-                : [];
-            const destination =
-              links.length > 0 && linked.kind === 'ready'
-                ? linkedLineDestination(
-                    links[0]!,
-                    {
-                      counted: l.counted,
-                      localDirty: l.localDirty,
-                      drafting: isDrafting,
-                      countedLocationId: serverLocations.get(l.id),
-                    },
-                    linked.data.status,
-                  )
-                : null;
-            // The lines are one card with a hairline between rows (the
-            // reference count card's table, DESIGN-SPEC 6.7): the first row
-            // draws the top edge and corners, the last the bottom ones.
-            return (
-              <View
-                key={`${l.id}-${scaleKey}`}
-                onLayout={() => {
-                  if (focusedLine.current === l.id) keepFocusedBoxClear();
-                }}
-                style={[
-                  styles.line,
-                  { backgroundColor: c.card, borderColor: c.hair },
-                  i === 0 && styles.lineFirst,
-                  i === lines.length - 1 && styles.lineLast,
-                  // Liquid Glass: one grouped surface (.ios-group) of iOS rows.
-                  lg && glassCountStyles(lg).line,
-                  lg && glassCountRowEdges(lg, i === 0, i === lines.length - 1),
-                ]}
-              >
-                {lg ? i > 0 ? <GlassRowSeparator lg={lg} /> : null : null}
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={[styles.itemName, { color: c.ink }, lg && glassCountStyles(lg).itemName]}
-                    numberOfLines={2}
-                  >
-                    {l.itemName}
-                  </Text>
-                  {l.itemVariantLabel ? (
-                    <Text
-                      style={[
-                        styles.itemVariant,
-                        { color: c.ink2 },
-                        lg && glassCountStyles(lg).itemVariant,
-                      ]}
-                    >
-                      {l.itemVariantLabel}
-                    </Text>
-                  ) : null}
-                  <Text
-                    style={[styles.itemSku, { color: c.ink3 }, lg && glassCountStyles(lg).itemSku]}
-                  >
-                    {l.itemSku}
-                  </Text>
-                  {capturedText ? (
-                    <Text
-                      style={[
-                        styles.captured,
-                        { color: c.ink3 },
-                        lg && glassCountStyles(lg).captured,
-                      ]}
-                    >
-                      {capturedText}
-                    </Text>
-                  ) : null}
-                  {links.length > 0 ? (
-                    <View style={styles.linkRow}>
-                      {links.map((x) => (
-                        // A 44pt frame around the warning chip (the chip
-                        // alone was 24pt tall).
-                        <Pressable
-                          key={x.occurrence.id}
-                          onPress={() => router.push(`/exceptions/${x.occurrence.id}`)}
-                          style={styles.linkFrame}
-                          accessibilityRole="link"
-                          accessibilityLabel={`Recount for exception ${x.occurrence.reference ?? ''}`.trim()}
-                        >
-                          <View
-                            style={[
-                              styles.linkChip,
-                              { backgroundColor: warnPill.bg, borderColor: warnPill.border },
-                              lg && glassCountStyles(lg).linkChip,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.linkChipText,
-                                { color: warnPill.fg },
-                                lg && glassCountStyles(lg).linkChipText,
-                              ]}
-                              maxFontSizeMultiplier={LINK_CHIP_CAP}
-                            >
-                              {`Recount for ${x.occurrence.reference ?? 'an exception'}`}
-                            </Text>
-                          </View>
-                        </Pressable>
-                      ))}
-                    </View>
-                  ) : null}
-                  {destination ? (
-                    <Text
-                      style={
-                        destination.kind === 'review'
-                          ? [
-                              styles.destination,
-                              { color: c.ink },
-                              lg && glassCountStyles(lg).destination,
-                            ]
-                          : [
-                              styles.destinationPending,
-                              { color: c.ink3 },
-                              lg && glassCountStyles(lg).destinationPending,
-                            ]
-                      }
-                    >
-                      {destination.text}
-                    </Text>
-                  ) : null}
-                  <Text
-                    style={[
-                      styles.expected,
-                      { color: c.ink3 },
-                      lg && glassCountStyles(lg).expected,
-                    ]}
-                  >
-                    Expected: {l.expected}
-                    {l.localDirty && <Text style={{ color: c.warnText }}> · unsynced</Text>}
-                  </Text>
-                  {variance !== null && (
-                    <View style={styles.varianceRow}>
-                      {/* The check mark that led "Matches expected" is an icon
-                          now; the words are the same. */}
-                      {variance === 0 ? <Check size={14} color={c.ink3} strokeWidth={2} /> : null}
-                      <Text
-                        style={[
-                          styles.variance,
-                          lg && glassCountStyles(lg).variance,
-                          {
-                            color: variance > 0 ? c.accent : variance < 0 ? c.critText : c.ink3,
-                          },
-                        ]}
-                      >
-                        {variance === 0
-                          ? 'Matches expected'
-                          : `Variance ${variance > 0 ? '+' : ''}${variance}`}
-                      </Text>
-                    </View>
-                  )}
-                  {header && isFinishedCount(header.status) ? (
-                    <FinishedLineNote
-                      reason={lineNotes.get(l.id)?.reason ?? null}
-                      notes={lineNotes.get(l.id)?.notes ?? null}
-                    />
-                  ) : null}
+          ListHeaderComponent={
+            <>
+              {headerInScroll ? (
+                // The header's own side padding, and the content's, would double.
+                <View
+                  style={{
+                    marginHorizontal: -space.md,
+                    marginTop: -space.md,
+                    marginBottom: space.md,
+                  }}
+                >
+                  {headerBlock}
                 </View>
-                <View style={[styles.countBox, lg && glassCountStyles(lg).countBox]}>
-                  {/* The reference's count box: recessed, the stronger border,
-                      mono and right-aligned. Named for its line, so VoiceOver
-                      says which item a count is for (it read only the value). */}
-                  <TextInput
-                    ref={(input) => {
-                      if (input) countInputs.current.set(l.id, input);
-                      else countInputs.current.delete(l.id);
-                    }}
-                    onFocus={() => {
-                      focusedLine.current = l.id;
-                      // Box to box with the keyboard already up.
-                      if (keyboardTop.current !== null) keepFocusedBoxClear();
-                    }}
-                    onBlur={() => {
-                      if (focusedLine.current === l.id) focusedLine.current = null;
-                    }}
-                    style={[
-                      styles.countInput,
-                      { color: c.ink, backgroundColor: c.sunk, borderColor: c.hair2 },
-                      lg && glassCountStyles(lg).countInput,
-                      lg && glassCountBox(lg),
-                    ]}
-                    value={display}
-                    onChangeText={(v) => setDraftValue(l.id, v)}
-                    editable={isOpen && canAdjust}
-                    keyboardType="numeric"
-                    placeholder="—"
-                    placeholderTextColor={c.ink3}
-                    accessibilityLabel={`Counted, ${l.itemName}`}
-                  />
+              ) : null}
+              {lines.length > 0 ? (
+                <Text
+                  key={`hint-${scaleKey}`}
+                  style={[
+                    styles.expectedHint,
+                    { color: c.ink3 },
+                    lg && glassCountStyles(lg).expectedHint,
+                  ]}
+                >
+                  Expected is the system quantity when the line was counted (the quantity at session
+                  start until then). Stock that moves after a line is counted is kept when the count
+                  is posted.
+                </Text>
+              ) : null}
+              {linked.kind === 'failed' ? (
+                <Text
+                  key={`linked-failed-${scaleKey}`}
+                  style={[
+                    styles.linkedNote,
+                    { color: c.ink3 },
+                    lg && glassCountStyles(lg).linkedNote,
+                  ]}
+                  accessibilityRole="alert"
+                >
+                  {COUNT_LINKED_EXCEPTIONS_UNAVAILABLE_COPY}
+                </Text>
+              ) : linked.kind === 'ready' && exceptionUnrecognizedCopy(linked.data.unrecognized) ? (
+                <Text
+                  key={`linked-unrecognized-${scaleKey}`}
+                  style={[
+                    styles.linkedNote,
+                    { color: c.ink3 },
+                    lg && glassCountStyles(lg).linkedNote,
+                  ]}
+                >
+                  {exceptionUnrecognizedCopy(linked.data.unrecognized)}
+                </Text>
+              ) : null}
+              {header && isFinishedCount(header.status) ? (
+                <FinishedCountNotes
+                  countId={header.id}
+                  notes={header.notes ?? null}
+                  canAdd={canAddCountNote({ status: header.status, canWrite })}
+                />
+              ) : null}
+            </>
+          }
+          ListFooterComponent={
+            <>
+              {lines.length > 0 && isOpen && canAdjust && footerNoteInScroll ? (
+                <View key={`footer-note-${scaleKey}`} style={styles.footerNoteInScroll}>
+                  {footerNote}
                 </View>
-              </View>
-            );
-          })}
+              ) : null}
 
-          {lines.length > 0 && isOpen && canAdjust && footerNoteInScroll ? (
-            <View key={`footer-note-${scaleKey}`} style={styles.footerNoteInScroll}>
-              {footerNote}
-            </View>
-          ) : null}
-
-          {lines.length === 0 && (
-            <Text
-              key={`empty-${scaleKey}`}
-              style={[styles.emptyText, { color: c.ink3 }, lg && glassCountStyles(lg).emptyText]}
-            >
-              This count has no lines yet. Add lines from the web first.
-            </Text>
-          )}
-        </ScrollView>
+              {lines.length === 0 && (
+                <Text
+                  key={`empty-${scaleKey}`}
+                  style={[
+                    styles.emptyText,
+                    { color: c.ink3 },
+                    lg && glassCountStyles(lg).emptyText,
+                  ]}
+                >
+                  This count has no lines yet. Add lines from the web first.
+                </Text>
+              )}
+            </>
+          }
+        />
       )}
 
       {!loading && lines.length > 0 && isOpen && canAdjust && !footerNoteInScroll && (
@@ -2198,6 +2092,236 @@ const LINK_CHIP_CAP = capTo(12, TYPE_CEILING.chrome);
 
 /** The iOS minimum tap target, in points. */
 const MIN_TAP = 44;
+
+/**
+ * One line of the count. Memoized: every prop is a value of this line, or a
+ * function that is the same on every render of the screen (the screen's
+ * useCallbacks), so typing in one box re-renders that row only. Its draft is
+ * its own string, not the screen's map of them, and its linked exceptions are
+ * the shared per-item list.
+ */
+interface CountLineRowProps {
+  line: UiLine;
+  index: number;
+  isLast: boolean;
+  draftVal: string | undefined;
+  links: readonly MobileCountLinkedException[];
+  linkedStatus: string | null;
+  countedLocationId: string | null | undefined;
+  lineNote: { reason: string | null; notes: string | null } | undefined;
+  finished: boolean;
+  orgTimeZone: string | null;
+  editable: boolean;
+  c: ReturnType<typeof useTheme>['c'];
+  onChangeDraft: (lineId: string, v: string) => void;
+  onFocusLine: (lineId: string) => void;
+  onBlurLine: (lineId: string) => void;
+  onRowLayout: (lineId: string) => void;
+  registerInput: (lineId: string, input: TextInput | null) => void;
+  onOpenException: (occurrenceId: string) => void;
+}
+
+const CountLineRow = React.memo(function CountLineRow({
+  line,
+  index,
+  isLast,
+  draftVal,
+  links,
+  linkedStatus,
+  countedLocationId,
+  lineNote,
+  finished,
+  orgTimeZone,
+  editable,
+  c,
+  onChangeDraft,
+  onFocusLine,
+  onBlurLine,
+  onRowLayout,
+  registerInput,
+  onOpenException,
+}: CountLineRowProps) {
+  // The look, read here (the same one object the screen reads): a row is
+  // re-drawn when the look changes, and not otherwise.
+  const lg = useGlass();
+  const warnPill = pillTone('warn', c);
+  const isDrafting = draftVal !== undefined;
+  const display = isDrafting ? draftVal : line.counted !== null ? String(line.counted) : '';
+  // Live variance — reflect whatever is currently in the box
+  // (the draft while typing, else the persisted count) so the
+  // delta updates immediately instead of only after the
+  // debounce/sync. Shown for every counted line, including a
+  // zero "matches expected". The draft is read by the saver's own
+  // rule (countFromBox), so a box the saver will not save (a
+  // negative number) shows no variance it will never apply.
+  const effectiveCounted = isDrafting ? countFromBox(draftVal) : line.counted;
+  const variance = effectiveCounted !== null ? effectiveCounted - line.expected : null;
+  // A count synced from an offline phone was measured against the
+  // book when it was taken (server 0369); the reviewer sees when.
+  // Not for a pending local edit, which is not the server's count.
+  const capturedText =
+    line.counted !== null && !line.localDirty && !isDrafting
+      ? offlineCaptureLabel({ captured_at: line.offlineCapturedAt }, orgTimeZone)
+      : null;
+  // The exceptions a recount linked to this line's item, and where
+  // its difference lands (only while the count is open and the
+  // server's answer describes the line this phone holds); once the
+  // count is closed, what it came to.
+  const destination =
+    links.length > 0 && linkedStatus !== null
+      ? linkedLineDestination(
+          links[0]!,
+          {
+            counted: line.counted,
+            localDirty: line.localDirty,
+            drafting: isDrafting,
+            countedLocationId,
+          },
+          linkedStatus,
+        )
+      : null;
+  // The lines are one card with a hairline between rows (the
+  // reference count card's table, DESIGN-SPEC 6.7): the first row
+  // draws the top edge and corners, the last the bottom ones.
+  return (
+    <View
+      onLayout={() => onRowLayout(line.id)}
+      style={[
+        styles.line,
+        { backgroundColor: c.card, borderColor: c.hair },
+        index === 0 && styles.lineFirst,
+        isLast && styles.lineLast,
+        // Liquid Glass: one grouped surface (.ios-group) of iOS rows.
+        lg && glassCountStyles(lg).line,
+        lg && glassCountRowEdges(lg, index === 0, isLast),
+      ]}
+    >
+      {lg ? index > 0 ? <GlassRowSeparator lg={lg} /> : null : null}
+      <View style={{ flex: 1 }}>
+        <Text
+          style={[styles.itemName, { color: c.ink }, lg && glassCountStyles(lg).itemName]}
+          numberOfLines={2}
+        >
+          {line.itemName}
+        </Text>
+        {line.itemVariantLabel ? (
+          <Text
+            style={[styles.itemVariant, { color: c.ink2 }, lg && glassCountStyles(lg).itemVariant]}
+          >
+            {line.itemVariantLabel}
+          </Text>
+        ) : null}
+        <Text style={[styles.itemSku, { color: c.ink3 }, lg && glassCountStyles(lg).itemSku]}>
+          {line.itemSku}
+        </Text>
+        {capturedText ? (
+          <Text style={[styles.captured, { color: c.ink3 }, lg && glassCountStyles(lg).captured]}>
+            {capturedText}
+          </Text>
+        ) : null}
+        {links.length > 0 ? (
+          <View style={styles.linkRow}>
+            {links.map((x) => (
+              // A 44pt frame around the warning chip (the chip
+              // alone was 24pt tall).
+              <Pressable
+                key={x.occurrence.id}
+                onPress={() => onOpenException(x.occurrence.id)}
+                style={styles.linkFrame}
+                accessibilityRole="link"
+                accessibilityLabel={`Recount for exception ${x.occurrence.reference ?? ''}`.trim()}
+              >
+                <View
+                  style={[
+                    styles.linkChip,
+                    { backgroundColor: warnPill.bg, borderColor: warnPill.border },
+                    lg && glassCountStyles(lg).linkChip,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.linkChipText,
+                      { color: warnPill.fg },
+                      lg && glassCountStyles(lg).linkChipText,
+                    ]}
+                    maxFontSizeMultiplier={LINK_CHIP_CAP}
+                  >
+                    {`Recount for ${x.occurrence.reference ?? 'an exception'}`}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {destination ? (
+          <Text
+            style={
+              destination.kind === 'review'
+                ? [styles.destination, { color: c.ink }, lg && glassCountStyles(lg).destination]
+                : [
+                    styles.destinationPending,
+                    { color: c.ink3 },
+                    lg && glassCountStyles(lg).destinationPending,
+                  ]
+            }
+          >
+            {destination.text}
+          </Text>
+        ) : null}
+        <Text style={[styles.expected, { color: c.ink3 }, lg && glassCountStyles(lg).expected]}>
+          Expected: {line.expected}
+          {line.localDirty && <Text style={{ color: c.warnText }}> · unsynced</Text>}
+        </Text>
+        {variance !== null && (
+          <View style={styles.varianceRow}>
+            {/* The check mark that led "Matches expected" is an icon
+                          now; the words are the same. */}
+            {variance === 0 ? <Check size={14} color={c.ink3} strokeWidth={2} /> : null}
+            <Text
+              style={[
+                styles.variance,
+                lg && glassCountStyles(lg).variance,
+                {
+                  color: variance > 0 ? c.accent : variance < 0 ? c.critText : c.ink3,
+                },
+              ]}
+            >
+              {variance === 0
+                ? 'Matches expected'
+                : `Variance ${variance > 0 ? '+' : ''}${variance}`}
+            </Text>
+          </View>
+        )}
+        {finished ? (
+          <FinishedLineNote reason={lineNote?.reason ?? null} notes={lineNote?.notes ?? null} />
+        ) : null}
+      </View>
+      <View style={[styles.countBox, lg && glassCountStyles(lg).countBox]}>
+        {/* The reference's count box: recessed, the stronger border,
+                      mono and right-aligned. Named for its line, so VoiceOver
+                      says which item a count is for (it read only the value). */}
+        <TextInput
+          ref={(input) => registerInput(line.id, input)}
+          onFocus={() => onFocusLine(line.id)}
+          onBlur={() => onBlurLine(line.id)}
+          style={[
+            styles.countInput,
+            { color: c.ink, backgroundColor: c.sunk, borderColor: c.hair2 },
+            lg && glassCountStyles(lg).countInput,
+            lg && glassCountBox(lg),
+          ]}
+          value={display}
+          onChangeText={(v) => onChangeDraft(line.id, v)}
+          editable={editable}
+          keyboardType="numeric"
+          placeholder="—"
+          placeholderTextColor={c.ink3}
+          accessibilityLabel={`Counted, ${line.itemName}`}
+        />
+      </View>
+    </View>
+  );
+});
 
 /**
  * The look (redesign package P5.9a): the device's palette in both modes (it

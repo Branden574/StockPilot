@@ -171,12 +171,13 @@ describe('count screen: the Post fix and linked exceptions', () => {
     expect(count).toContain('COUNT_LINKED_EXCEPTIONS_UNAVAILABLE_COPY');
   });
 
+  // Re-pinned by phone/long-counts-open-quickly
   it('shows the destination only while it describes the line on the phone', () => {
-    expect(count).toContain('linkedLineDestination(\n                    links[0]!,');
+    expect(count).toContain('linkedLineDestination(\n          links[0]!,');
     // The count's status decides: a closed count reads its outcome.
-    expect(count).toContain('linked.data.status,');
-    expect(count).toContain('countedLocationId: serverLocations.get(l.id)');
-    expect(count).toContain('localDirty: l.localDirty');
+    expect(count).toContain("const linkedStatus = linked.kind === 'ready' ? linked.data.status : null;");
+    expect(count).toContain('countedLocationId={serverLocations.get(item.id)}');
+    expect(count).toContain('localDirty: line.localDirty');
     expect(count).toContain('drafting: isDrafting');
   });
 
