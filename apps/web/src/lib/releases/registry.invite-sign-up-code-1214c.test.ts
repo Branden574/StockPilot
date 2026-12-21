@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by whatsnew/phone-count-done-and-scan-back
 // Re-pinned by whatsnew/phone-long-counts
 // Re-pinned by docs/whats-new-phone-lists-and-retry
 // Re-pinned by docs/whats-new-report-pdfs
@@ -55,13 +56,13 @@ describe('the web release of docs/whats-new-invited-sign-up-code: where it sits'
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the previous web release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[24]!.id).toBe(ID);
-    expect(RELEASES[25]!.id).toBe(PREVIOUS);
+    expect(RELEASES[25]!.id).toBe(ID);
+    expect(RELEASES[26]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-14T06:39:00Z');
-    expect(Date.parse(RELEASES[23]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[25]!.publishedAt));
+    expect(Date.parse(RELEASES[24]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[26]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -73,7 +74,7 @@ describe('the web release of docs/whats-new-invited-sign-up-code: where it sits'
     expect(list.releases[12]!.id).toBe(ID);
     expect(list.latestUnread?.id).toBe('report-pdfs-faster-2026-12');
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES).startsWith(`phone-long-counts-open-quickly-2026-12@1:published|phone-long-lists-and-adjustments-2026-12@1:published|report-pdfs-faster-2026-12@1:published|reports-count-every-row-2026-12@1:published|item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|exports-photos-accounts-counts-and-background-tabs-2026-12@1:published|item-boxes-on-five-screens-search-all-items-2026-12@1:published|${WN_SETUP}@1:published|${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${'phone-sign-in-notice-help-desk-view-and-export-files-2026-12'}@1:published|${ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`phone-count-done-and-scan-way-back-2026-12@1:published|phone-long-counts-open-quickly-2026-12@1:published|phone-long-lists-and-adjustments-2026-12@1:published|report-pdfs-faster-2026-12@1:published|reports-count-every-row-2026-12@1:published|item-forms-offer-your-charters-2026-12@1:published|phone-reinstall-asks-for-sign-in-2026-12@1:published|long-lists-load-more-2026-12@1:published|public-order-lists-and-rental-orders-2026-12@1:published|purchase-order-received-line-by-line-2026-12@1:published|authenticator-changes-are-emailed-2026-12@1:published|tracking-page-return-button-for-older-orders-2026-12@1:published|assign-delivery-list-skips-disabled-members-2026-12@1:published|phone-order-load-error-try-again-2026-12@1:published|phone-receive-every-line-and-scan-notice-2026-12@1:published|purchase-order-lines-and-import-re-parse-2026-12@1:published|phone-order-photos-and-import-review-lines-2026-12@1:published|long-lists-imports-and-the-public-order-form-2026-12@1:published|exports-photos-accounts-counts-and-background-tabs-2026-12@1:published|item-boxes-on-five-screens-search-all-items-2026-12@1:published|${WN_SETUP}@1:published|${WN_INVITATIONS}@1:published|${NEWEST}@1:published|${'phone-sign-in-notice-help-desk-view-and-export-files-2026-12'}@1:published|${ID}@1:published|`)).toBe(true);
   });
 
   it('has the one entry, with no link, told to members who hold Invite members', () => {
