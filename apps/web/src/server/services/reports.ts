@@ -10,7 +10,7 @@ import {
 
 import { isPastExpectedDay, isUuid, resolveOrgTimezone } from '@stockpilot/core';
 import { orgDayOf } from '@/lib/reports/org-day';
-import type { ReportReadCut } from '@/lib/reports/read-cut-copy';
+import type { CostHistoryReadCut, ReportReadCut } from '@/lib/reports/read-cut-copy';
 
 import {
   assertModuleEnabled,
@@ -175,6 +175,8 @@ export interface SupplierScorecardReport {
   totalPos: number;
   totalSpend: number;
   totalOpenValue: number;
+  /** Null when every purchase order of the period was counted; else how many of how many. */
+  readCut: ReportReadCut | null;
 }
 
 export interface CostHistoryPoint {
@@ -206,6 +208,8 @@ export interface ItemCostHistory {
   /** The organization's zone the range days were read in. Set by the report read
    *  (itemCostHistoryReport) so the printed Date column uses the same zone (N90). */
   timeZone?: string;
+  /** Null when every line of both sources was counted; else, per source, how many of how many. */
+  readCut: CostHistoryReadCut | null;
 }
 
 /**
@@ -919,14 +923,29 @@ export class ReportsService {
    *   - Last received_at
    *
    * Only includes suppliers that had at least one PO in the window.
+   *
+   * Every purchase order of the period is read, page by page, newest first
+   * with the id breaking ties (a total order), up to `ceiling` orders
+   * (SUPPLIER_SCORECARD_PO_CEILING). When more exist the scorecard counts the
+   * most recent `ceiling` and says so in `readCut`: how many it counted and
+   * how many the period holds (null when that count could not be read). A page
+   * that fails fails the report. The period ends at a time fixed before the
+   * first page (also on the count), so an order written during the read cannot
+   * shift later pages; an id already read is dropped as a second guard.
    */
-  async supplierScorecard(days = 90): Promise<SupplierScorecardReport> {
+  async supplierScorecard(
+    days = 90,
+    opts: { ceiling?: number } = {},
+  ): Promise<SupplierScorecardReport> {
     this.gate('supplier-scorecard');
-    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const ceiling = opts.ceiling ?? SUPPLIER_SCORECARD_PO_CEILING;
+    const now = Date.now();
+    const since = new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
+    const until = new Date(now).toISOString();
 
-    // PostgREST caps every response at 1000 rows; page the full PO set so
-    // the scorecard aggregates over every PO in the window. Final rows are
-    // re-sorted by totalSpend, so fetch order is irrelevant — page by id.
+    // PostgREST caps every response at 1000 rows, so the period is paged. One
+    // row past the ceiling is asked for, to know whether the ceiling cut
+    // anything. Final rows are re-sorted by totalSpend.
     type ScorecardPoRow = {
       id: string;
       supplier_id: string;
@@ -943,7 +962,7 @@ export class ReportsService {
     };
     // The org's zone decides on which day a delivery was received; read
     // alongside the purchase orders.
-    const [poList, timeZone] = await Promise.all([
+    const [read, timeZone] = await Promise.all([
       fetchAllRows<ScorecardPoRow>(
         (from, to) =>
           this.ctx.supabase
@@ -956,12 +975,39 @@ export class ReportsService {
             .eq('organization_id', this.ctx.organizationId)
             .not('supplier_id', 'is', null)
             .gte('created_at', since)
-            .order('id', { ascending: true })
+            .lte('created_at', until)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
             .range(from, to),
-        { cap: 50_000 },
+        { cap: ceiling + 1 },
       ),
       orgTimeZoneFor(this.ctx, 'reports.supplier_scorecard.org_timezone'),
     ]);
+    // The cut is judged on the rows as read (the probe row past the ceiling),
+    // before repeated ids are dropped, so a repeat can never hide a cut.
+    const cutShort = read.length > ceiling;
+    const seenPo = new Set<string>();
+    const poList = (cutShort ? read.slice(0, ceiling) : read).filter((p) => {
+      if (seenPo.has(p.id)) return false;
+      seenPo.add(p.id);
+      return true;
+    });
+
+    let readCut: ReportReadCut | null = null;
+    if (cutShort) {
+      // The period holds more than the ceiling: count them, to say how many.
+      const { count, error } = await this.ctx.supabase
+        .from('purchase_orders')
+        .select('id', { count: 'exact', head: true })
+        .eq('organization_id', this.ctx.organizationId)
+        .not('supplier_id', 'is', null)
+        .gte('created_at', since)
+        .lte('created_at', until);
+      readCut = {
+        counted: poList.length,
+        total: error || typeof count !== 'number' ? null : Math.max(count, poList.length + 1),
+      };
+    }
 
     const poIds = poList.map((p) => p.id);
     let poItems: Array<{
@@ -1114,6 +1160,7 @@ export class ReportsService {
       totalPos: rows.reduce((s, r) => s + r.totalPos, 0),
       totalSpend: rows.reduce((s, r) => s + r.totalSpend, 0),
       totalOpenValue: rows.reduce((s, r) => s + r.openValue, 0),
+      readCut,
     };
   }
 
@@ -1137,7 +1184,7 @@ export class ReportsService {
    */
   async itemCostHistory(
     itemId: string,
-    opts?: { since?: string; until?: string },
+    opts?: { since?: string; until?: string; ceiling?: number },
   ): Promise<ItemCostHistory> {
     return this.costHistory(itemId, opts, false);
   }
@@ -1145,9 +1192,12 @@ export class ReportsService {
   /** `alwaysZone`: read the zone even with no bound (the report read, which prints days in it). */
   private async costHistory(
     itemId: string,
-    opts: { since?: string; until?: string } | undefined,
+    opts: { since?: string; until?: string; ceiling?: number } | undefined,
     alwaysZone: boolean,
   ): Promise<ItemCostHistory> {
+    // Each source reads up to this many lines (ITEM_COST_HISTORY_LINE_CEILING);
+    // one more is asked for, to know whether the ceiling cut anything.
+    const ceiling = opts?.ceiling ?? ITEM_COST_HISTORY_LINE_CEILING;
     // N90: a bound is a calendar day in the ORGANIZATION'S zone (the zone the
     // report rows print in), so the zone is read, concurrently with the data,
     // only when a bound was given. orgTimeZoneFor never throws.
@@ -1207,7 +1257,7 @@ export class ReportsService {
           .eq('item_id', itemId);
         return q.order('id', { ascending: true }).range(from, to);
       },
-      { cap: 10_000 },
+      { cap: ceiling + 1 },
     );
 
     // ── 2. Receipt lines: unit_cost actually paid at receive time ───────
@@ -1264,11 +1314,54 @@ export class ReportsService {
           .eq('receipt.status', 'posted');
         return q.order('id', { ascending: true }).range(from, to);
       },
-      { cap: 10_000 },
+      { cap: ceiling + 1 },
     );
     // Either failing fails the history, as before: allSettled is not used, so a
     // rejected read is never read as "no history".
-    const [poRows, rcRows] = await Promise.all([poRowsRead, rcRowsRead]);
+    const [poRead, rcRead] = await Promise.all([poRowsRead, rcRowsRead]);
+
+    // A source whose read reached the ceiling is counted up to it and says so:
+    // how many lines it counted and how many the item has (null when that
+    // count could not be read). The count uses the filters of its own read.
+    const poCutShort = poRead.length > ceiling;
+    const rcCutShort = rcRead.length > ceiling;
+    const poRows = poCutShort ? poRead.slice(0, ceiling) : poRead;
+    const rcRows = rcCutShort ? rcRead.slice(0, ceiling) : rcRead;
+    const cutOf = (
+      counted: number,
+      answer: PromiseLike<{ count: number | null; error: unknown }>,
+    ): Promise<ReportReadCut> =>
+      Promise.resolve(answer).then(({ count, error }) => ({
+        counted,
+        total: error || typeof count !== 'number' ? null : Math.max(count, counted + 1),
+      }));
+    const [orderLinesCut, receiptLinesCut] = await Promise.all([
+      poCutShort
+        ? cutOf(
+            poRows.length,
+            this.ctx.supabase
+              .from('purchase_order_items')
+              .select('id', { count: 'exact', head: true })
+              .eq('organization_id', this.ctx.organizationId)
+              .eq('item_id', itemId),
+          )
+        : null,
+      rcCutShort
+        ? cutOf(
+            rcRows.length,
+            this.ctx.supabase
+              .from('receipt_lines')
+              .select('id, receipt:receipts!receipt_id (id)', { count: 'exact', head: true })
+              .eq('item_id', itemId)
+              .eq('receipt.organization_id', this.ctx.organizationId)
+              .eq('receipt.status', 'posted'),
+          )
+        : null,
+    ]);
+    const readCut: CostHistoryReadCut | null =
+      orderLinesCut || receiptLinesCut
+        ? { orderLines: orderLinesCut, receiptLines: receiptLinesCut }
+        : null;
 
     const NO_SUPPLIER = '__none';
     // Per-supplier accumulator: keep the display name + the raw points.
@@ -1367,6 +1460,7 @@ export class ReportsService {
       lastUnitCost,
       avgUnitCost: count > 0 ? sum / count : null,
       pointCount: count,
+      readCut,
       ...(zone ? { timeZone: resolveOrgTimezone(zone) } : {}),
     };
   }
@@ -1385,7 +1479,7 @@ export class ReportsService {
    */
   async itemCostHistoryReport(
     itemId: string,
-    opts?: { since?: string; until?: string },
+    opts?: { since?: string; until?: string; ceiling?: number },
   ): Promise<ItemCostHistory> {
     this.gate('item-cost-history');
     if (!isUuid(itemId)) throw new ServiceError('validation_error', 'Choose an item.');
@@ -1890,3 +1984,17 @@ export interface BundleShortagesReport {
  * of how many were counted (readCut).
  */
 export const BUNDLE_SHORTAGE_EVENT_CEILING = 50_000;
+
+/**
+ * The most purchase orders the supplier scorecard counts for one period (the
+ * value its read has always had; it was never shown). Past it the page
+ * and every download say how many of how many were counted (readCut).
+ */
+export const SUPPLIER_SCORECARD_PO_CEILING = 50_000;
+
+/**
+ * The most lines the item cost history counts from EACH of its two sources (an
+ * item's purchase order lines, and its receipt lines). Past it the page and
+ * every download say how many of how many were counted (readCut).
+ */
+export const ITEM_COST_HISTORY_LINE_CEILING = 10_000;
