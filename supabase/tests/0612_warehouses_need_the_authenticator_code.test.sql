@@ -37,6 +37,20 @@
 -- a0612000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('warehouses', 'warehouses_select', '20d05de01b363d6099bab963f4c0ba02') then alter policy warehouses_select on public.warehouses using ((( SELECT public.is_org_member(warehouses.organization_id) AS is_org_member) AND (( SELECT public.has_org_role(warehouses.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), id, 'read'::text)))); end if;
+end $$;
 select plan(36);
 
 \set en '\'a0612000-0000-4000-8000-0000000000a1\''
@@ -84,9 +98,9 @@ begin
     perform set_config('search_path', 'public, extensions', true);
     select coalesce(string_agg(w.tbl, ', ' order by w.tbl), '') into v
       from (values
-    ('warehouses', '6efaee9f982b6c764d86e78a1efc9a83')) as w(tbl, want_pre)
+    ('warehouses', '6f71c40ff013b17a9686fdea6e436958')) as w(tbl, want_pre)
       join (values
-    ('warehouses', 'e48928d92ac26f7e63f1ce4602f1a32f')) as q(tbl, want_post) on q.tbl = w.tbl
+    ('warehouses', '104e9c3d1ccd944bbee586ff8b84e157')) as q(tbl, want_post) on q.tbl = w.tbl
      where case when p_which = 'pre' then w.want_pre else q.want_post end is distinct from (
             select md5(string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                               || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by case x when 0 then 'public' else x::regrole::text end)
@@ -182,6 +196,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;
     raise exception using errcode = 'XXG18', message = 'undo';

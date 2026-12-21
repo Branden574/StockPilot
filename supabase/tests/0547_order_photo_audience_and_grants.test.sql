@@ -38,6 +38,29 @@
 -- and the service role. Made-up data only.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('organization_members', 'organization_members_delete', 'cf184702c2bb3899bd2f1654aee9b710') then alter policy organization_members_delete on public.organization_members using (((user_id = auth.uid()) OR (( SELECT public.has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT public.has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))); end if;
+  if pg_temp.at0639('schedule_events', 'schedule_events_delete', 'cf17479c563e26052bdd17e0b33d0e4c') then alter policy schedule_events_delete on public.schedule_events using ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission) AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))); end if;
+  if pg_temp.at0639('schedule_events', 'schedule_events_insert', 'a48b1b9ebaf4158b9d7bd43c0da4f3a1') then alter policy schedule_events_insert on public.schedule_events with check ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND (created_by = auth.uid()) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND ( SELECT public.warehouse_in_org(schedule_events.bundle_warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT public.order_request_in_org(schedule_events.order_request_id, schedule_events.organization_id) AS order_request_in_org) AND ( SELECT public.warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT public.bundle_in_org(schedule_events.bundle_id, schedule_events.organization_id) AS bundle_in_org) AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission) AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled))); end if;
+  if pg_temp.at0639('schedule_events', 'schedule_events_select', '6aaa4f342bc40860e365813e84682a39') then alter policy schedule_events_select on public.schedule_events using ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'read'::text)))); end if;
+  if pg_temp.at0639('schedule_events', 'schedule_events_update', 'e1267d962b001068caad2a07238c47f7') then alter policy schedule_events_update on public.schedule_events using ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission) AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))) with check ((( SELECT public.is_org_member(schedule_events.organization_id) AS is_org_member) AND ( SELECT public.warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT public.warehouse_in_org(schedule_events.bundle_warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT public.order_request_in_org(schedule_events.order_request_id, schedule_events.organization_id) AS order_request_in_org) AND ( SELECT public.bundle_in_org(schedule_events.bundle_id, schedule_events.organization_id) AS bundle_in_org) AND ( SELECT public.has_permission(schedule_events.organization_id, 'schedule:manage'::text) AS has_permission) AND ( SELECT public.module_enabled(schedule_events.organization_id, 'schedule'::text) AS module_enabled) AND ((warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_orgmates', '730f6d189e4eef7fde84f84e7af684a7') then alter policy user_profiles_select_orgmates on public.user_profiles using ((EXISTS ( SELECT 1 FROM (public.organization_members me JOIN public.organization_members them ON ((them.organization_id = me.organization_id))) WHERE ((me.user_id = auth.uid()) AND (me.accepted_at IS NOT NULL) AND (them.user_id = user_profiles.id))))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_self', 'fced6467551fd197302c0fbf7098b298') then alter policy user_profiles_select_self on public.user_profiles using ((id = auth.uid())); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_update_self', '7e8f0ccaf39b6f8f4b693541ab982da6') then alter policy user_profiles_update_self on public.user_profiles using ((id = auth.uid())) with check ((id = auth.uid())); end if;
+  if pg_temp.at0639('user_warehouse_assignments', 'uwa_select_own', '77c2a4ef442e93891b23291189f8450e') then alter policy uwa_select_own on public.user_warehouse_assignments using (((user_id = auth.uid()) OR ( SELECT public.has_org_role(user_warehouse_assignments.organization_id, 'admin'::text) AS has_org_role))); end if;
+  if pg_temp.at0639('warehouses', 'warehouses_select', '20d05de01b363d6099bab963f4c0ba02') then alter policy warehouses_select on public.warehouses using ((( SELECT public.is_org_member(warehouses.organization_id) AS is_org_member) AND (( SELECT public.has_org_role(warehouses.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), id, 'read'::text)))); end if;
+end $$;
 select plan(95);
 -- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: the member insert rule and the INSERT privilege of order_request_attachments that the migration 0629 removes are put back first (rolled back with the file), as this file proves the rules and privileges as they stood before it.
 create temp table repin_no_locks as
@@ -761,7 +784,7 @@ select ok(
      from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'order-attachments %'),
   'P6: the bucket policies keep 0142''s bucket, membership and manager terms');
 select ok(
-  (select with_check like '%is_org_member%created_by = auth.uid()%user_can_access_warehouse%warehouse_in_org(schedule_events.bundle_warehouse_id%order_request_in_org%warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id)%bundle_in_org(schedule_events.bundle_id, schedule_events.organization_id)%has_permission(schedule_events.organization_id, ''schedule:manage''::text)%module_enabled(schedule_events.organization_id, ''schedule''::text)%'
+  (select with_check like '%is_org_member%created_by = ( SELECT auth.uid() AS uid)%user_can_access_warehouse%warehouse_in_org(schedule_events.bundle_warehouse_id%order_request_in_org%warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id)%bundle_in_org(schedule_events.bundle_id, schedule_events.organization_id)%has_permission(schedule_events.organization_id, ''schedule:manage''::text)%module_enabled(schedule_events.organization_id, ''schedule''::text)%'
      from pg_policies
     where schemaname = 'public' and tablename = 'schedule_events' and policyname = 'schedule_events_insert'),
   'P7: schedule_events_insert: its six terms (the member, their own event, the warehouse they may write, the bundle source warehouse, the order and the warehouse in the organization), the kit, schedule:manage and the module');
@@ -1012,6 +1035,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.back0639();
     perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;

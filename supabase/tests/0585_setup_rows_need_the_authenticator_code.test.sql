@@ -53,6 +53,23 @@
 -- a0585000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('push_tokens', 'push_tokens_self', 'a100217ac3a8d3b7a6076e34239d0012') then alter policy push_tokens_self on public.push_tokens using ((user_id = auth.uid())) with check ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('user_onboarding', 'user_onboarding_insert', '97d47398516afb0cd27d0800af0d0a3e') then alter policy user_onboarding_insert on public.user_onboarding with check ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('user_onboarding', 'user_onboarding_select', '1caab7729f194c8d4a025df49dce2a86') then alter policy user_onboarding_select on public.user_onboarding using ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('user_onboarding', 'user_onboarding_update', 'a100217ac3a8d3b7a6076e34239d0012') then alter policy user_onboarding_update on public.user_onboarding using ((user_id = auth.uid())) with check ((user_id = auth.uid())); end if;
+end $$;
 select plan(102);
 -- Re-pinned by 0596: the control also drops the rule 0596 puts on user_release_state, which record_release_state writes.
 
@@ -227,6 +244,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;
     raise exception using errcode = 'XX585', message = 'undo';
@@ -315,9 +333,9 @@ select is(pg_temp.pols($$pol.polname like 'aal2\_gate%'$$),
           || E'user_onboarding.aal2_gate_select|r|false|authenticated|(( SELECT gate.session_meets_mfa() AS session_meets_mfa) OR (user_id = ( SELECT auth.uid() AS uid)))|-\n'
           || E'user_onboarding.aal2_gate_update|w|false|authenticated|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|( SELECT gate.session_meets_mfa() AS session_meets_mfa)',
   'S2: the twelve new rules, as the catalog deparses them: restrictive, authenticated, one command each; every select rule adds the own-row term (user_id), the push_tokens delete rule adds it too, no other write rule does');
-select is(md5(pg_temp.pols($$pol.polname not like 'aal2\_gate%'$$)), 'c8e43a608aef6b8ed2074d161df8fa03',
+select is(md5(pg_temp.pols($$pol.polname not like 'aal2\_gate%'$$)), 'ee0a95f69ba6dd801bf1bbd526140f46',
   'S3: the seven rules the three tables already had are the pinned ones (names, commands, roles, both clauses)');
-select is(md5(pg_temp.pols()), '5a29a3c4fb10d4708f60694ac698b1d3',
+select is(md5(pg_temp.pols()), 'fb091d1c5252ee438684185b3f3404db',
   'S4: the whole rule set of the three tables is the pinned one');
 select is((select count(*) from pg_policy pol
             where pol.polrelid in ('public.push_tokens'::regclass, 'public.user_appearance'::regclass, 'public.user_onboarding'::regclass)
@@ -670,7 +688,7 @@ select is(pg_temp.run('authenticated', :ea, 'aal1', $q$select count(*) from publ
   'M16: with a term that is true for any row in place of the own-row term, the old rule still limits the account to its own rows');
 
 -- ── PART Z: nothing changed ─────────────────────────────────────────────────
-select is(md5(pg_temp.pols()), '5a29a3c4fb10d4708f60694ac698b1d3',
+select is(md5(pg_temp.pols()), 'fb091d1c5252ee438684185b3f3404db',
   'Z1: after every undone attempt the rule set is still the pinned one');
 select is((select count(*) from public.user_onboarding) || '/' || (select count(*) from public.user_appearance) || '/' || (select count(*) from public.push_tokens),
           '4/4/5',

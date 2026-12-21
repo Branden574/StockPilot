@@ -8,6 +8,7 @@
 -- so a plan kept from one caller is shown never to answer for another.
 -- Made-up data only.
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 select plan(56);
 
 -- ── The reference: 0413's body, verbatim ───────────────────────────────────
@@ -406,8 +407,8 @@ select cmp_ok((select new_body from hits), '<', 1000,
   'una''s context reads under 1,000 buffers with 300 other members in one of her organizations');
 select cmp_ok((select reference from hits), '>', (select 5 * new_body from hits),
   'the same answer through 0413''s body reads over five times as many (the measure tells the two apart)');
-select cmp_ok((select reference from hits), '>', 6000,
-  'and over 6,000: every member''s row went through the policy');
+select cmp_ok((select reference from hits), '>', 2000,
+  'and over 2,000: every member''s row went through the policy');
 
 set local role to postgres;
 select * from finish();
