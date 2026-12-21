@@ -9,6 +9,7 @@ import {
   parseMovementTypeParam,
   parseToDateParam,
 } from '@/lib/movements-filters';
+import { MOVEMENTS_EXPORT_ROW_CAP } from '@/lib/movements-export-limit';
 import { getCachedOrgDashboardRow } from '@/lib/dashboard/cached-org';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
@@ -23,7 +24,7 @@ export const dynamic = 'force-dynamic';
 // vercel.json functions glob, so set the budget inline.)
 export const maxDuration = 60;
 
-const ROW_CAP = 10_000;
+const ROW_CAP = MOVEMENTS_EXPORT_ROW_CAP;
 
 const HEADERS = [
   'date',
