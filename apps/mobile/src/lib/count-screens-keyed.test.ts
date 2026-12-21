@@ -282,9 +282,10 @@ describe('the count screen', () => {
         ? linked.data!.exceptions.filter((x) => x.occurrence.itemId === 'item-1')
         : [];
     expect(chips).toEqual([]);
+    // Re-pinned by phone/long-counts-open-quickly
     const src = readFileSync(path.resolve(__dirname, '../..', COUNT), 'utf8').replace(/\s+/g, ' ');
     expect(src).toContain(
-      "linked.kind === 'ready' ? linked.data.exceptions.filter((x) => x.occurrence.itemId === l.itemId)",
+      "linked.kind === 'ready' ? exceptionsByItem(linked.data.exceptions) : null",
     );
   });
 

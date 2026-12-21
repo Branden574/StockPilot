@@ -135,9 +135,10 @@ describe('cycle-count/[id].tsx: an offline capture is shown in review (0369, D7)
     expect(screen).toContain('captured_at: (r.captured_at as string | null | undefined) ?? null');
   });
 
+  // Re-pinned by phone/long-counts-open-quickly
   it('renders the shared label, in the organization\'s timezone, only for the server\'s count', () => {
-    expect(screen).toContain('offlineCaptureLabel({ captured_at: l.offlineCapturedAt }, orgTimeZone)');
-    expect(screen).toMatch(/l\.counted !== null && !l\.localDirty && !isDrafting/);
+    expect(screen).toContain('offlineCaptureLabel({ captured_at: line.offlineCapturedAt }, orgTimeZone)');
+    expect(screen).toMatch(/line\.counted !== null && !line\.localDirty && !isDrafting/);
     expect(screen).toContain('{capturedText ? (');
   });
 });

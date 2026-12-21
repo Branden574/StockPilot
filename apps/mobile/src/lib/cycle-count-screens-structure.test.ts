@@ -454,7 +454,8 @@ describe('count screen: the gates are unchanged', () => {
   });
 
   it('the count boxes are frozen unless the count is open and this reader can count', () => {
-    expect(code).toContain('editable={isOpen && canAdjust}');
+    expect(code).toContain('const lineEditable = isOpen && canAdjust;');
+    expect(code).toContain('editable={editable}');
     // The footer, pinned or (its words, at the accessibility sizes) at the end
     // of the lines, under the same gate.
     expect(code).toMatch(
@@ -645,11 +646,12 @@ describe('count screen: offline capture and the Post rule', () => {
     expect(withoutSavedDraft!({}, 'l1', '5')).toEqual({});
   });
 
+  // Re-pinned by phone/long-counts-open-quickly
   // The live variance reads a box by the same rule, so a negative number
   // (which the saver never saves) shows no variance it will never apply.
   it('the live variance reads the box by the saver’s rule', () => {
     expect(codeOnly(src)).toContain(
-      'const effectiveCounted = isDrafting ? countFromBox(draftVal) : l.counted;',
+      'const effectiveCounted = isDrafting ? countFromBox(draftVal) : line.counted;',
     );
     expect(codeOnly(src)).not.toContain('Number.parseFloat(draftVal)');
   });
@@ -664,7 +666,7 @@ describe('count screen: offline capture and the Post rule', () => {
       // said and never marked saved (count-line-gone.test.ts runs it).
       /createDraftDebouncer\(SAVE_DEBOUNCE_MS, \(lineId, raw\) => \{[\s\S]*?const num = countFromBox\(raw\);\s*if \(num === null\) \{[\s\S]*?return;\s*\}\s*let queued: Awaited<ReturnType<typeof updateLocalLine>>;\s*try \{\s*queued = await updateLocalLine\(lineId, num\);\s*\} catch \(e\) \{[\s\S]*?return;\s*\}\s*if \(!stillHere\(\)\) return;\s*if \(queued === null\) \{[\s\S]*?return;\s*\}\s*setLines\([\s\S]*?\);\s*setDraft\(\(d\) => withoutSavedDraft\(d, lineId, raw\)\);\s*await cycleCountSync\.refreshPendingCount\(\);\s*void cycleCountSync\.forceSync\(\);/,
     );
-    expect(codeOnly(src)).toContain('onChangeText={(v) => setDraftValue(l.id, v)}');
+    expect(codeOnly(src)).toContain('onChangeText={(v) => onChangeDraft(line.id, v)}');
   });
 
   // B4(a): an emptied box kept the line's saved count (the saver returned
@@ -684,7 +686,7 @@ describe('count screen: offline capture and the Post rule', () => {
     );
     // The box then shows the line's saved count, which is none.
     expect(codeOnly(src)).toMatch(
-      /const display = isDrafting\s*\? draftVal\s*: l\.counted !== null\s*\? String\(l\.counted\)\s*: '';/,
+      /const display = isDrafting\s*\? draftVal\s*: line\.counted !== null\s*\? String\(line\.counted\)\s*: '';/,
     );
   });
 
@@ -782,7 +784,7 @@ describe('count screen: offline capture and the Post rule', () => {
   // Fix: a count box opens a number pad, which covered the lower lines with
   // no way to scroll the last ones above it.
   it('the lines scroll clear of the keyboard', () => {
-    const { sf, els } = elements(COUNT, (el, s) => tagOf(el, s) === 'ScrollView');
+    const { sf, els } = elements(COUNT, (el, s) => tagOf(el, s) === 'FlatList');
     expect(els).toHaveLength(1);
     expect(attrText(els[0]!, 'automaticallyAdjustKeyboardInsets', sf)).toBe('true');
   });
@@ -792,7 +794,7 @@ describe('count screen: offline capture and the Post rule', () => {
     const { sf, els } = elements(COUNT, (el, s) => tagOf(el, s) === 'TextInput');
     expect(els).toHaveLength(1);
     const box = els[0]!;
-    expect(attrText(box, 'accessibilityLabel', sf)).toBe('`Counted, ${l.itemName}`');
+    expect(attrText(box, 'accessibilityLabel', sf)).toBe('`Counted, ${line.itemName}`');
     expect(attrText(box, 'keyboardType', sf)).toBe('numeric');
     expect(attrText(box, 'placeholder', sf)).toBe('—');
     expect(attrText(box, 'style', sf)).toContain('backgroundColor: c.sunk, borderColor: c.hair2');
@@ -846,7 +848,7 @@ describe('count screen: offline capture and the Post rule', () => {
   it('the lines are one hairline card: the first row draws the top, the last the bottom', () => {
     const code = codeOnly(src);
     expect(code).toMatch(
-      /styles\.line,\s*\{ backgroundColor: c\.card, borderColor: c\.hair \},\s*i === 0 && styles\.lineFirst,\s*i === lines\.length - 1 && styles\.lineLast,/,
+      /styles\.line,\s*\{ backgroundColor: c\.card, borderColor: c\.hair \},\s*index === 0 && styles\.lineFirst,\s*isLast && styles\.lineLast,/,
     );
     expect(styleBlock(COUNT, 'lineFirst')).toContain('borderTopWidth: 1');
   });
