@@ -160,7 +160,10 @@ describe('both lists — fetch the WHOLE filtered set, then page over GROUPS', (
       // Disclosed above the list, not only on the headers.
       // (Items: at the accessibility text sizes it sits at the top of the list, N79.)
       expect(src).toMatch(/\{truncated(?: && !headScrolls)? \? \(/);
-      expect(src).toContain('datasetIsTruncated: truncated,');
+      // F11-7: a long list read in plain mode (above the function's ceiling) marks its headers too while later
+      // rows are not loaded, so the flag is `truncated` or that.
+      expect(src).toContain('datasetIsTruncated: groupsCutShort,');
+      expect(src).toContain('const groupsCutShort = truncated ||');
     });
 
     it(`${name}: the superseded page-repair mechanisms are gone`, () => {
@@ -370,7 +373,9 @@ describe('books list — a failed read says so, never passes for an empty or cur
     // by the token check. Re-pinned 2026-10-12 (Group selected, 0400): the
     // memberships are read beside the rows and awaited after the list, with
     // their own check; it was two awaits before.
-    expect(body.match(/if \(!isCurrent\(\)\) return;/g)?.length).toBe(3);
+    // F11-7 adds two awaits behind the cap test (the first page of a long list, and its holdings), each with its
+    // own check: five in all.
+    expect(body.match(/if \(!isCurrent\(\)\) return;/g)?.length).toBe(5);
     expect(body).toMatch(
       /const nextDisplayGroups = await groupsRead;\s*if \(!isCurrent\(\)\) return;/,
     );
