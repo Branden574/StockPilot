@@ -139,6 +139,18 @@ function policyUnreadForWrite(req: Request, ctx: ServiceContext): boolean {
   );
 }
 
+/**
+ * The marker for a keyed stock adjustment the database cannot run yet (F11-4):
+ * the route has found, before anything was written, that adjust_stock_once is
+ * not in the database (a web build ahead of migration 0630). Nothing was
+ * written and the request is NEVER written unkeyed, so the phone may send it
+ * again. The only other place that builds the marker; the class name only is
+ * logged.
+ */
+export function refusedBeforeAnyWriteAnswer(className: string): NextResponse {
+  return refusedBeforeAnyWork(className).response;
+}
+
 /** The marker, and one log line that names the class and never a message. */
 function refusedBeforeAnyWork(className: string): { response: NextResponse } {
   // The class only. The read behind it has logged its own line already: a

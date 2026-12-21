@@ -135,6 +135,7 @@ import {
   writeInIdBatches,
 } from './lib/fetch-by-ids';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
+import { keyedCallFailure, readOnceAnswer, type StockOperationReplay } from './stock-operations';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
 import { checkOpenPurchaseOrdersBeforeAdd } from './lib/open-purchase-order-check';
 import {
@@ -333,6 +334,18 @@ export interface AdjustStockOptions {
   beforeWrite?: () => Promise<void>;
   /** More fields for the audit row's `extra`, read once the write is done. */
   auditExtra?: () => Record<string, unknown>;
+  /**
+   * F11-4: apply this adjustment once per operation id, through
+   * adjust_stock_once (migration 0630), which runs the unchanged adjust_stock
+   * and records the id in the same transaction. Absent: today's call, byte for
+   * byte. With it, a repeat of an id the database has already applied returns a
+   * StockOperationReplay (isStockOperationReplay) and runs NONE of the work
+   * after the write (no cache expiry, no audit row, no webhook); a function the
+   * database does not have throws StockOperationUnavailableError and NEVER falls
+   * back to the unkeyed call; the same id with another request throws
+   * StockOperationConflictError; a busy lock throws StockOperationBusyError.
+   */
+  operationId?: string;
 }
 
 export function mapMovementTypeToAuditEvent(movementType: MovementType): AuditEvent {
@@ -8025,15 +8038,27 @@ export class InventoryService {
     // deltas and explicit locations never reach this branch of the RPC.
     const drawMode = locationId == null && input.quantityChange < 0 ? 'any' : undefined;
 
-    const { data, error } = await this.ctx.supabase.rpc('adjust_stock', {
-      p_item_id: input.itemId,
-      p_quantity_change: input.quantityChange,
-      p_movement_type: input.movementType,
-      p_location_id: locationId,
-      p_reason: input.reason ?? null,
-      p_notes: input.notes ?? null,
-      ...(drawMode ? { p_mode: drawMode } : {}),
-    });
+    const keyed = opts.operationId !== undefined;
+    const { data: written, error } = keyed
+      ? await this.ctx.supabase.rpc('adjust_stock_once', {
+          p_operation_id: opts.operationId,
+          p_item_id: input.itemId,
+          p_quantity_change: input.quantityChange,
+          p_movement_type: input.movementType,
+          p_location_id: locationId,
+          p_reason: input.reason ?? null,
+          p_notes: input.notes ?? null,
+          ...(drawMode ? { p_mode: drawMode } : {}),
+        })
+      : await this.ctx.supabase.rpc('adjust_stock', {
+          p_item_id: input.itemId,
+          p_quantity_change: input.quantityChange,
+          p_movement_type: input.movementType,
+          p_location_id: locationId,
+          p_reason: input.reason ?? null,
+          p_notes: input.notes ?? null,
+          ...(drawMode ? { p_mode: drawMode } : {}),
+        });
     if (error) {
       // 0395: adjust_stock refuses a caller without stock:adjust itself (42501
       // forbidden, hint permission). assertPermission above stops that first,
@@ -8041,6 +8066,14 @@ export class InventoryService {
       // 'forbidden' arm below, which reads any other 42501 as a warehouse one.
       const guard = dbGuardRefusal(error, 'adjust');
       if (guard) throw guard;
+      // A keyed call has three refusals an unkeyed one cannot meet (the
+      // function is missing, the id was used for another request, the
+      // operation's lock was busy); each wrote nothing and none falls back to
+      // the unkeyed write.
+      if (keyed) {
+        const keyedFailure = keyedCallFailure(error);
+        if (keyedFailure) throw keyedFailure;
+      }
       // 'insufficient_placed_stock' does NOT contain the substring
       // 'insufficient_stock', so it used to fall through to internal_error and
       // reach the user as "Something went wrong". Match the specific class first.
@@ -8065,6 +8098,15 @@ export class InventoryService {
         throw new ServiceError('forbidden', 'Permission denied');
       }
       throw new ServiceError('internal_error', error.message);
+    }
+    // A keyed call answers {replay, applied_at, item}. A replay means an earlier
+    // send applied this very request: nothing was written now, so none of the
+    // work below (cache expiry, audit row, low-stock webhook) runs again.
+    let data = written;
+    if (keyed) {
+      const once = readOnceAnswer(written);
+      if (once.replay) return { replayed: true, appliedAt: once.appliedAt } as StockOperationReplay;
+      data = once.item as typeof written;
     }
     invalidateInventoryListAfterWrite(this.ctx.organizationId, 'stock.adjust');
     // adjust_stock is atomic and RETURNS the authoritative updated row (see
@@ -8102,6 +8144,7 @@ export class InventoryService {
           quantity_change: input.quantityChange,
           movement_type: input.movementType,
           location_id: locationId,
+          ...(keyed ? { operation_keyed: true } : {}),
           ...opts.auditExtra?.(),
         },
       },
@@ -8161,7 +8204,7 @@ export class InventoryService {
    * already requires its own words. The assistant's tool does share guard 2
    * (checkOpenPurchaseOrdersBeforeAdd, lib/open-purchase-order-check.ts).
    */
-  async adjustStockByHand(input: ManualAdjustStockInput) {
+  async adjustStockByHand(input: ManualAdjustStockInput, byHandOpts: { operationId?: string } = {}) {
     assertPermission(this.ctx, 'stock:adjust');
     // The type of change must go the same way as the quantity (input carries
     // movementType): a crafted "damage +5" or "add -3" is refused here.
@@ -8199,6 +8242,7 @@ export class InventoryService {
               )
           : undefined,
         auditExtra: () => ({ manual_entry: manualEntry }),
+        ...(byHandOpts.operationId !== undefined ? { operationId: byHandOpts.operationId } : {}),
       },
     );
   }
