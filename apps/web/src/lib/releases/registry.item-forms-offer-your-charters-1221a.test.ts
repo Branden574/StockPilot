@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
 import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-reports-count-every-row
 
 /**
  * Added by docs/whats-new-charter-lists (2026-12-21): the release
@@ -32,13 +33,13 @@ describe('the item forms charter lists release: where it sits', () => {
   it('is held once, at revision 1, published directly below the Liquid Glass draft and above the phone reinstall release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(ID);
-    expect(RELEASES[2]!.id).toBe(PREVIOUS);
+    expect(RELEASES[2]!.id).toBe(ID);
+    expect(RELEASES[3]!.id).toBe(PREVIOUS);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(rel().publishedAt);
-    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(RELEASES[1]!.publishedAt)).toBeGreaterThan(Date.parse(rel().publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
@@ -57,11 +58,11 @@ describe('the item forms charter lists release: who is told what', () => {
     expect(entryIdsFor(viewer('viewer', [], []))).toEqual([ENTRY]);
     expect(entryIdsFor(viewer('staff', ['items:read'], ['books']))).toEqual([ENTRY]);
     expect(entryIdsFor(viewer('manager', ['orders:approve'], ['orders']))).toEqual([ENTRY]);
-    expect(buildReleaseList(RELEASES, viewer('viewer', [], []), [], null).latestUnread?.id).toBe(ID);
+    expect(buildReleaseList(RELEASES, viewer('viewer', [], []), [], null).latestUnread?.id).toBe('reports-count-every-row-2026-12');
   });
 
   it('leads the key the version route serves', () => {
-    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`reports-count-every-row-2026-12@1:published|${ID}@1:published|${PREVIOUS}@1:published|`)).toBe(true);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
   });
 });
