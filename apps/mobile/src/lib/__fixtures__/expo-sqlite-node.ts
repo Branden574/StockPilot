@@ -101,7 +101,8 @@ export const V2_CACHE_DDL = `
   create table cycle_counts (
     id text primary key, organization_id text, status text, warehouse_id text,
     warehouse_name text, started_at text, posted_at text, assigned_to text,
-    notes text, last_synced_at integer not null, cached_at integer
+    notes text, last_synced_at integer not null, cached_at integer,
+    count_number integer, lines_total integer
   );
   create table cycle_count_lines (
     id text primary key, count_id text not null, item_id text not null,

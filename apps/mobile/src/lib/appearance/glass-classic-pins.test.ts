@@ -239,7 +239,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // b8c2e3a8...de3e.
   // Re-pinned by fix/n154-cycle-count-ax5 (N154: Classic is meant to change: from the first accessibility size the Post label takes the control cap so the pinned bar stays short; every ordinary size draws as before). Before this the pin was eca8c4b0...9cbb.
   // Re-pinned by fix/n158-count-header-ax5 (N158: Classic is meant to change: from the first accessibility size the AI Scan and Scan buttons take their own row under the title; every ordinary size draws as before). Before this the pin was 5fee218b...733d.
-  'app/cycle-count/[id].tsx': '2590283fb04b34d9bf5ba69671d82036ec925f8f3619f70399e8b0ae6a305e20',
+  // Re-pinned by phone/adjustments-retry-safely (Classic is meant to change: a count the server cut at 1,000 lines says so on the count screen, its Post confirm and the scan alert, in app/cycle-count/[id].tsx and app/cycle-count/scan/[id].tsx; every whole count draws as before). Before this the pins were 2590283f...5e20 and 9c93db12...3b8e.
+  'app/cycle-count/[id].tsx': 'd085d3f959eeeab6009f4e6444f0adb25d4ebd537e912339485c3f7dfc550b08',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
@@ -636,7 +637,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // scanner stops reading behind an alert and refuses a count assigned to someone else). Before
   // this the pin was f237e37f...fadf.
   'app/cycle-count/scan/[id].tsx':
-    '9c93db12c639f8aa5268a50f904fab08b6ed6899bc01c7606ca5639f1bf33b8e',
+    '33ef0b4e5a59b1734d648ef3c741ca3671ad68569a711b6a68843735bf7ae119',
   // Re-pinned for B124 (Classic is meant to change: a member without items:create is told so
   // beside Create and refused before anything is sent). Before B124 the projection was
   // 1869d65f...7806, the pin it had.

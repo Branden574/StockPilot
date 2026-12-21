@@ -44,6 +44,7 @@ import {
 } from '@/lib/cycle-count-cache';
 import { cycleCountSync } from '@/lib/cycle-count-sync';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { partialCountSentence, scanNotInCountMessage } from '@/lib/lines-cut';
 import {
   CYCLE_COUNTS_NOT_AVAILABLE,
   NOT_SYNCED_YET,
@@ -166,6 +167,8 @@ function CycleCountScanScreenInner() {
   const stacked = shouldStackRow(useWindowDimensions().fontScale);
 
   const [lines, setLines] = React.useState<CachedCycleCountLine[]>([]);
+  // The count's exact line total when this phone may hold fewer (lines-cut.ts).
+  const [linesTotal, setLinesTotal] = React.useState<number | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [sheet, setSheet] = React.useState<SheetState | null>(null);
   const [burstMode, setBurstMode] = React.useState(false);
@@ -275,6 +278,7 @@ function CycleCountScanScreenInner() {
       return;
     }
     setLines(snap.lines);
+    setLinesTotal(snap.header.linesTotal ?? null);
     // The per-line counted map from the cache, so the header tally reflects
     // already-counted lines, merged into what this screen scanned: read again
     // when the phone finishes syncing (not synced yet -> allowed), a count
@@ -421,9 +425,14 @@ function CycleCountScanScreenInner() {
       // Never guess. A code that matches no line in the snapshot counts
       // nothing — inventing a line would post stock against an item this
       // count never scoped.
+      // A phone holding fewer lines than the count has (lines-cut.ts) says so:
+      // the code may belong to a line it does not have.
       Alert.alert(
         'Not in this count',
-        `No item with barcode/SKU "${code}" in this cycle count's scope. Scan the barcode on the individual size or number, not a shared product label.`,
+        scanNotInCountMessage(
+          partialCountSentence(lines.length, linesTotal),
+          `No item with barcode/SKU "${code}" in this cycle count's scope. Scan the barcode on the individual size or number, not a shared product label.`,
+        ),
       );
       return;
     }

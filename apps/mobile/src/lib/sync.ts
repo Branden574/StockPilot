@@ -40,6 +40,7 @@ import {
   type AdjustSendPlan,
 } from './adjust-operation';
 import { api } from './api';
+import { COUNT_LINES_TOTAL_SET_SQL, PO_LINE_UPSERT_SQL, readLinesCut } from './lines-cut';
 import {
   CYCLE_COUNT_HEADER_UPSERT_SQL,
   CYCLE_COUNT_LINE_UPSERT_SQL,
@@ -175,6 +176,9 @@ interface SnapshotResponse {
   }[];
   openPOs: {
     id: string;
+    /** Set only when the order's lines were not read in full (lines-cut.ts). */
+    linesCut?: boolean;
+    lineCount?: number;
     poNumber: string | null;
     status: string;
     expectedAt: string | null;
@@ -189,6 +193,9 @@ interface SnapshotResponse {
   }[];
   openCycleCounts: {
     id: string;
+    /** As an order's: set only when the count's lines were not read in full. */
+    linesCut?: boolean;
+    lineCount?: number;
     /** Permanent reference number (server 0358). Absent from older servers. */
     countNumber?: number | null;
     status: string;
@@ -708,11 +715,17 @@ export async function pullSnapshot(
          values (?, ?, ?, ?, ?, ?)`,
         [p.id, p.poNumber, p.status, p.warehouseId, p.expectedAt, now],
       );
-      await db.runAsync('delete from po_lines where po_id = ?', [p.id]);
+      // An order whose lines were cut keeps the lines already stored: the
+      // snapshot carries the first 1,000 only, and replacing them would drop
+      // the rest (lines-cut.ts). A whole order replaces its lines as before.
+      const poCut = readLinesCut(p).cut;
+      if (!poCut) await db.runAsync('delete from po_lines where po_id = ?', [p.id]);
       for (const l of p.lines) {
         if (moved()) return;
         await db.runAsync(
-          `insert into po_lines
+          poCut
+            ? PO_LINE_UPSERT_SQL
+            : `insert into po_lines
            (id, po_id, item_id, qty_ordered, qty_received, unit_cost)
            values (?, ?, ?, ?, ?, ?)`,
           [l.id, p.id, l.itemId, l.qtyOrdered, l.qtyReceived, l.unitCost],
@@ -748,10 +761,24 @@ export async function pullSnapshot(
           l.counted,
         ]);
       }
-      await db.runAsync(CYCLE_COUNT_STALE_LINES_DELETE_SQL, [
-        c.id,
-        JSON.stringify(c.lines.map((l) => l.id)),
-      ]);
+      // A count whose lines were cut keeps the lines already stored (the
+      // count screen's own read of the rest), and says how many it has: the
+      // snapshot carried the first 1,000 only (lines-cut.ts). A whole count is
+      // trimmed to what the snapshot lists, as before.
+      const cut = readLinesCut(c);
+      if (!cut.cut) {
+        await db.runAsync(CYCLE_COUNT_STALE_LINES_DELETE_SQL, [
+          c.id,
+          JSON.stringify(c.lines.map((l) => l.id)),
+        ]);
+      }
+      try {
+        await db.runAsync(COUNT_LINES_TOTAL_SET_SQL, [cut.total, c.id]);
+      } catch (e) {
+        // A display column that could not be added (db.ts addDisplayColumn):
+        // the lines are kept all the same, and the pull goes on.
+        console.warn('[sync] could not store a count line total', e);
+      }
     }
 
     // Bundles + components (replace on bundle id)

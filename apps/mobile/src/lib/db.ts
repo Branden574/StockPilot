@@ -411,6 +411,9 @@ export async function ensureSchema(db: SchemaDb): Promise<void> {
   // bundles drop the outbox on one): existing rows read NULL, shown as "Reference
   // unavailable" until the next snapshot pull or online open fills them.
   await addDisplayColumn(db, 'cycle_counts', 'count_number', 'integer');
+  // The count's exact line total when its snapshot list was cut (lines-cut.ts);
+  // NULL for a whole list. Display only, added in place like the number.
+  await addDisplayColumn(db, 'cycle_counts', 'lines_total', 'integer');
 }
 
 /**
