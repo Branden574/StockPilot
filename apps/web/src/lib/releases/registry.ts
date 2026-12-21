@@ -347,7 +347,9 @@ export const RELEASES: Release[] = [
     // published at the minute below, directly below this one, above the report PDFs release, so the placeholder is that same minute. That minute is the first whole minute after the phone update went live.
     // Moved again by whatsnew/phone-long-counts (2026-12-21; was: '2026-12-21T10:51:00Z'): the long cycle counts on the phone release is
     // published at the minute below, directly below this one, above the phone lists and retry release, so the placeholder is that same minute. That minute is the first whole minute after the phone update went live.
-    publishedAt: '2026-12-21T17:22:00Z',
+    // Moved again by whatsnew/phone-count-done-and-scan-back (2026-12-21; was: '2026-12-21T17:22:00Z'): the count keyboard Done button and Scan way back release is
+    // published at the minute below, directly below this one, above the long cycle counts on the phone release, so this one takes that same minute. That minute is the first whole minute after the phone update went live.
+    publishedAt: '2026-12-21T20:59:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -432,6 +434,44 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // Published at 2026-12-21T20:59:00Z, the first whole minute after the phone update went live. The Liquid Glass draft above takes the same minute.
+  // Where each sentence comes from: two phone changes on a cycle count. Entry 1: the number keyboard on the count box has a Done button above it, which puts the keyboard away; what was typed stays and is saved as before, and moving from one box to the next keeps the keyboard up. Entry 2: the Scan and AI Scan screens of a count show a Done button that returns to the count when camera access is off or has not been asked for yet; to scan, camera access is turned on with Open Settings. No time in seconds is stated on purpose.
+  // - audience: cycle_counts:read or stock:adjust with the Cycle counts module, the same audience as the phone entry about long cycle counts opening quickly (the permissions the count screen checks). Entry 2 keeps the same audience: Scan is on every count, and people without AI Shelf Scan still have Scan.
+  {
+    id: 'phone-count-done-and-scan-way-back-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'A Done button on the count keyboard, and a way back from Scan when the camera is off',
+    summary:
+      'In the iPhone app, the number keyboard on a cycle count now has a Done button, and the Scan and AI Scan screens have a Done button when camera access is off.',
+    publishedAt: '2026-12-21T20:59:00Z',
+    entries: [
+      {
+        id: 'phone-count-box-done-button',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'A Done button on the count keyboard',
+        whatChanged:
+          'When you type a count on the phone, a Done button now sits above the number keyboard. Tap it to put the keyboard away.',
+        whyItMatters: 'Before, the only way to put the keyboard away was to tap an empty part of the list.',
+        howItAffectsYou: 'What you typed stays and is saved as before. Moving from one box to the next keeps the keyboard up.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'phone-scan-camera-off-done',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'A way back from Scan when the camera is off',
+        whatChanged:
+          'On a cycle count, the Scan and AI Scan screens now show a Done button when camera access is off or has not been asked for yet.',
+        whyItMatters: 'Before, the Scan screen had no way back in that case, and you had to close the app.',
+        howItAffectsYou: 'Tap Done to return to the count. To scan, turn camera access on with Open Settings.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
       },
     ],
   },
