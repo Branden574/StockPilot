@@ -34,6 +34,23 @@
 -- Namespace 61620000. Run via `supabase test db` after `supabase db reset`.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('organization_members', 'organization_members_delete', 'cf184702c2bb3899bd2f1654aee9b710') then alter policy organization_members_delete on public.organization_members using (((user_id = auth.uid()) OR (( SELECT public.has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT public.has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_orgmates', '730f6d189e4eef7fde84f84e7af684a7') then alter policy user_profiles_select_orgmates on public.user_profiles using ((EXISTS ( SELECT 1 FROM (public.organization_members me JOIN public.organization_members them ON ((them.organization_id = me.organization_id))) WHERE ((me.user_id = auth.uid()) AND (me.accepted_at IS NOT NULL) AND (them.user_id = user_profiles.id))))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_self', 'fced6467551fd197302c0fbf7098b298') then alter policy user_profiles_select_self on public.user_profiles using ((id = auth.uid())); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_update_self', '7e8f0ccaf39b6f8f4b693541ab982da6') then alter policy user_profiles_update_self on public.user_profiles using ((id = auth.uid())) with check ((id = auth.uid())); end if;
+end $$;
 select plan(51);
 -- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
 create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
@@ -229,6 +246,7 @@ create function pg_temp.try_block(p_tag text, p_prep text) returns text language
 declare v_state text; v_msg text; v_hint text;
 begin
   begin
+    perform pg_temp.back0639();
     perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
@@ -373,7 +391,7 @@ select is(
   'S1: reads are unchanged: every member of the organization reads its membership rows (a revoked admin included), another organization and anon read none');
 
 -- ═══ PART T: the catalog ════════════════════════════════════════════════════
-select is(pg_temp.pols('public.organization_members'), $t$organization_members_delete|d|true|authenticated|((user_id = auth.uid()) OR (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))|-
+select is(pg_temp.pols('public.organization_members'), $t$organization_members_delete|d|true|authenticated|((user_id = ( SELECT auth.uid() AS uid)) OR (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))|-
 organization_members_insert|a|true|authenticated|-|( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role)
 organization_members_select|r|true|authenticated|( SELECT is_org_member(organization_members.organization_id) AS is_org_member)|-
 organization_members_update|w|true|authenticated|(( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND (( SELECT has_permission(organization_members.organization_id, 'members:update_role'::text) AS has_permission) OR ( SELECT has_permission(organization_members.organization_id, 'members:invite'::text) AS has_permission)))|(( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND (( SELECT has_permission(organization_members.organization_id, 'members:update_role'::text) AS has_permission) OR ( SELECT has_permission(organization_members.organization_id, 'members:invite'::text) AS has_permission)))$t$,

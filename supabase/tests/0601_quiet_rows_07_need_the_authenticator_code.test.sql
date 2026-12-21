@@ -37,6 +37,24 @@
 -- a0601000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('notification_preferences', 'notification_preferences_self', 'a100217ac3a8d3b7a6076e34239d0012') then alter policy notification_preferences_self on public.notification_preferences using ((user_id = auth.uid())) with check ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('po_import_lines', 'po_import_lines_select', '57820e672208554c9a663a3d61c8b71f') then alter policy po_import_lines_select on public.po_import_lines using ((EXISTS ( SELECT 1 FROM public.po_imports i WHERE ((i.id = po_import_lines.po_import_id) AND (EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = i.organization_id) AND (m.accepted_at IS NOT NULL)))))))); end if;
+  if pg_temp.at0639('purchase_order_items', 'purchase_order_items_delete', 'e7f93e9bac2375873f7c4e54e7c95ac4') then alter policy purchase_order_items_delete on public.purchase_order_items using (((( SELECT public.has_org_role(purchase_order_items.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_order_items.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (EXISTS ( SELECT 1 FROM public.purchase_orders p WHERE ((p.id = purchase_order_items.purchase_order_id) AND (p.organization_id = purchase_order_items.organization_id) AND (( SELECT public.has_org_role(purchase_order_items.organization_id, 'manager'::text) AS has_org_role) OR (p.destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = p.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text))))))))))); end if;
+  if pg_temp.at0639('purchase_order_items', 'purchase_order_items_insert', 'cf5065e034705d172828ef52d5053217') then alter policy purchase_order_items_insert on public.purchase_order_items with check (((( SELECT public.has_org_role(purchase_order_items.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_order_items.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (EXISTS ( SELECT 1 FROM public.purchase_orders p WHERE ((p.id = purchase_order_items.purchase_order_id) AND (p.organization_id = purchase_order_items.organization_id) AND (( SELECT public.has_org_role(purchase_order_items.organization_id, 'manager'::text) AS has_org_role) OR (p.destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = p.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text))))))))))); end if;
+  if pg_temp.at0639('purchase_order_items', 'purchase_order_items_update', '40fb3c2867c05424ee759935faf671c2') then alter policy purchase_order_items_update on public.purchase_order_items using (((( SELECT public.has_org_role(purchase_order_items.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_order_items.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (EXISTS ( SELECT 1 FROM public.purchase_orders p WHERE ((p.id = purchase_order_items.purchase_order_id) AND (p.organization_id = purchase_order_items.organization_id) AND (( SELECT public.has_org_role(purchase_order_items.organization_id, 'manager'::text) AS has_org_role) OR (p.destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = p.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text))))))))))) with check (((( SELECT public.has_org_role(purchase_order_items.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_order_items.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (EXISTS ( SELECT 1 FROM public.purchase_orders p WHERE ((p.id = purchase_order_items.purchase_order_id) AND (p.organization_id = purchase_order_items.organization_id) AND (( SELECT public.has_org_role(purchase_order_items.organization_id, 'manager'::text) AS has_org_role) OR (p.destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = p.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text))))))))))); end if;
+end $$;
 select plan(61);
 
 \set en '\'a0601000-0000-4000-8000-0000000000a1\''
@@ -100,11 +118,11 @@ begin
     ('exception_occurrences', '7e9ce38c04209bd39a38323be1d4b746'),
     ('integration_endpoints', 'bed412d232747b1b4b6e9b06208f2c02'),
     ('maintenance_request_attachments', '0752bce18ac1bf123cb556fc403c07b0'),
-    ('notification_preferences', 'b41faa0f542b6956cf937da127aabdf8'),
+    ('notification_preferences', '864329c170d350e29dacc7888607ac24'),
     ('organization_invites', '05dd5cd76631a37e0a862094bb67abd2'),
-    ('po_import_lines', '07c1d59bcde98b5ae97fb311da898575'),
+    ('po_import_lines', '0b979f607f47305045bfe723e2abf0cf'),
     ('product_groups', '387f8208518029030a1da16a893811c8'),
-    ('purchase_order_items', '1d18e6fa97413f42790630dfae58067b')) as w(tbl, want_pre)
+    ('purchase_order_items', '8a54c15c78cf35b7fbd6898def92f722')) as w(tbl, want_pre)
       join (values
     ('api_keys', '7841e656949714b8a82de850729b4ad1'),
     ('bundles', '6e46ccfa00663c50733a8753abd998f4'),
@@ -113,11 +131,11 @@ begin
     ('exception_occurrences', '83f94343cd89d1195888e1052eaf9920'),
     ('integration_endpoints', 'c8c991e302d2d55adf4851046639395e'),
     ('maintenance_request_attachments', '910c91104a874037f1a1002747e5469a'),
-    ('notification_preferences', 'b03de59b91e71cc9cec139c64460d6d8'),
+    ('notification_preferences', '6c9e9e5a459d50bf4f6ad8e99978f9e2'),
     ('organization_invites', '086e12788a440e1d10e5664f764f2a38'),
-    ('po_import_lines', 'aa7b129c22d4287031c087fd119c91ed'),
+    ('po_import_lines', 'ef64c2a373985ab3e5d19d4f100c71a9'),
     ('product_groups', '4e487e6b4eadba55b2c2388fe5a3c235'),
-    ('purchase_order_items', 'f1ec13aeb476d18e0c18295956849ae5')) as q(tbl, want_post) on q.tbl = w.tbl
+    ('purchase_order_items', 'd0a47edd72fa6b2883dc291d3ce998f9')) as q(tbl, want_post) on q.tbl = w.tbl
      where case when p_which = 'pre' then w.want_pre else q.want_post end is distinct from (
             select md5(string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                               || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by case x when 0 then 'public' else x::regrole::text end)
@@ -213,6 +231,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     execute pg_temp.m24_undo();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;

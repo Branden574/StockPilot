@@ -45,6 +45,28 @@
 -- nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('inventory_items', 'inventory_items_insert', '66c938d8b1327fd690c8ef1e9743c3da') then alter policy inventory_items_insert on public.inventory_items with check (((( SELECT public.has_org_role(inventory_items.organization_id, 'staff'::text) AS has_org_role) OR ( SELECT public.has_permission(inventory_items.organization_id, 'items:create'::text) AS has_permission)) AND (( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR (warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND ( SELECT public.location_in_org(inventory_items.primary_location_id, inventory_items.organization_id) AS location_in_org) AND ( SELECT public.charter_in_org(inventory_items.charter_id, inventory_items.organization_id) AS charter_in_org) AND ( SELECT public.supplier_in_org(inventory_items.supplier_id, inventory_items.organization_id) AS supplier_in_org) AND ( SELECT public.product_group_in_org(inventory_items.group_id, inventory_items.organization_id) AS product_group_in_org) AND ( SELECT public.warehouse_in_org(inventory_items.warehouse_id, inventory_items.organization_id) AS warehouse_in_org) AND ( SELECT public.category_in_org(inventory_items.category_id, inventory_items.organization_id) AS category_in_org) AND ((charter_id IS NULL) OR ( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_inventory(auth.uid(), warehouse_id, charter_id, 'write'::text)))); end if;
+  if pg_temp.at0639('inventory_items', 'inventory_items_update', '0b3072fcf81e4f2f08914e471669b959') then alter policy inventory_items_update on public.inventory_items using (((( SELECT public.has_org_role(inventory_items.organization_id, 'staff'::text) AS has_org_role) OR ( SELECT public.has_permission(inventory_items.organization_id, 'items:update'::text) AS has_permission)) AND (( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR (warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))) with check (((( SELECT public.has_org_role(inventory_items.organization_id, 'staff'::text) AS has_org_role) OR ( SELECT public.has_permission(inventory_items.organization_id, 'items:update'::text) AS has_permission)) AND (( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR (warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND ( SELECT public.location_in_org(inventory_items.primary_location_id, inventory_items.organization_id) AS location_in_org) AND ( SELECT public.charter_in_org(inventory_items.charter_id, inventory_items.organization_id) AS charter_in_org) AND ( SELECT public.supplier_in_org(inventory_items.supplier_id, inventory_items.organization_id) AS supplier_in_org) AND ( SELECT public.product_group_in_org(inventory_items.group_id, inventory_items.organization_id) AS product_group_in_org) AND ( SELECT public.warehouse_in_org(inventory_items.warehouse_id, inventory_items.organization_id) AS warehouse_in_org) AND ( SELECT public.category_in_org(inventory_items.category_id, inventory_items.organization_id) AS category_in_org) AND ((charter_id IS NULL) OR ( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_inventory(auth.uid(), warehouse_id, charter_id, 'write'::text)))); end if;
+  if pg_temp.at0639('organization_members', 'organization_members_delete', 'cf184702c2bb3899bd2f1654aee9b710') then alter policy organization_members_delete on public.organization_members using (((user_id = auth.uid()) OR (( SELECT public.has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT public.has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))); end if;
+  if pg_temp.at0639('po_import_lines', 'po_import_lines_select', '57820e672208554c9a663a3d61c8b71f') then alter policy po_import_lines_select on public.po_import_lines using ((EXISTS ( SELECT 1 FROM public.po_imports i WHERE ((i.id = po_import_lines.po_import_id) AND (EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = i.organization_id) AND (m.accepted_at IS NOT NULL)))))))); end if;
+  if pg_temp.at0639('po_imports', 'po_imports_select', '8cabfc759e475e8b0548fc328c80d75d') then alter policy po_imports_select on public.po_imports using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = po_imports.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('purchase_orders', 'purchase_orders_insert', '632d5f9047977fc2c7ec926e848293d1') then alter policy purchase_orders_insert on public.purchase_orders with check (((( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_orders.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND ( SELECT public.location_in_org(purchase_orders.destination_location_id, purchase_orders.organization_id) AS location_in_org) AND ( SELECT public.charter_in_org(purchase_orders.charter_id, purchase_orders.organization_id) AS charter_in_org) AND ( SELECT public.supplier_in_org(purchase_orders.supplier_id, purchase_orders.organization_id) AS supplier_in_org) AND (( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = purchase_orders.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))); end if;
+  if pg_temp.at0639('purchase_orders', 'purchase_orders_update', '70db9f804592dd9925f99de496f0fa6c') then alter policy purchase_orders_update on public.purchase_orders using (((( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_orders.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND (( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = purchase_orders.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))) with check (((( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_orders.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND ( SELECT public.location_in_org(purchase_orders.destination_location_id, purchase_orders.organization_id) AS location_in_org) AND ( SELECT public.charter_in_org(purchase_orders.charter_id, purchase_orders.organization_id) AS charter_in_org) AND ( SELECT public.supplier_in_org(purchase_orders.supplier_id, purchase_orders.organization_id) AS supplier_in_org) AND (( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = purchase_orders.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))); end if;
+  if pg_temp.at0639('rentals', 'rentals_select', 'c0020382a5e3b73b630007af090a1ba8') then alter policy rentals_select on public.rentals using (public.user_can_access_warehouse(auth.uid(), warehouse_id, 'read'::text)); end if;
+  if pg_temp.at0639('warehouses', 'warehouses_select', '20d05de01b363d6099bab963f4c0ba02') then alter policy warehouses_select on public.warehouses using ((( SELECT public.is_org_member(warehouses.organization_id) AS is_org_member) AND (( SELECT public.has_org_role(warehouses.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), id, 'read'::text)))); end if;
+end $$;
 select plan(186);
 -- Re-pinned by 0601: the po_import_lines rule makes that table unchanged by the 0593 rule, so G2 and G3 do not list it.
 
@@ -227,6 +249,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;
     raise exception using errcode = 'XXS6F', message = 'undo';
@@ -301,9 +324,9 @@ $$;
 
 select is(pg_temp.pols('purchase_orders', $$pol.polname = 'aal2_gate'$$), 'aal2_gate|*|false|authenticated|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|( SELECT gate.session_meets_mfa() AS session_meets_mfa)',
   'S1 purchase_orders: the new rule is one RESTRICTIVE rule for all commands, to authenticated, with the helper''s call (in a sub-select) in both clauses');
-select is(md5(pg_temp.pols('purchase_orders', $$pol.polname <> 'aal2_gate'$$)), '3d3e6e72f02b665766d2ef5dcd09aade',
+select is(md5(pg_temp.pols('purchase_orders', $$pol.polname <> 'aal2_gate'$$)), '2e4ecdeb24ffc1393d74d2ab93d38bad',
   'S2 purchase_orders: the rules the table carried before (every other rule) are unchanged (pinned by md5)');
-select is(md5(pg_temp.pols('purchase_orders')), '254976e6e848655e4c4b05b7bc92c490',
+select is(md5(pg_temp.pols('purchase_orders')), '35bb0e0b5147749e2323141ee8f1764c',
   'S3 purchase_orders: the whole rule set is the pinned one');
 select is((select count(*) from pg_policy pol where pol.polrelid = ('public.' || 'purchase_orders')::regclass and not pol.polpermissive), 1::bigint,
   'S4 purchase_orders: exactly one restrictive rule on the table');
@@ -311,9 +334,9 @@ select is((select relrowsecurity and not relforcerowsecurity from pg_class where
   'S5 purchase_orders: row level security is on and not forced');
 select is(pg_temp.pols('rentals', $$pol.polname = 'aal2_gate'$$), 'aal2_gate|*|false|authenticated|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|( SELECT gate.session_meets_mfa() AS session_meets_mfa)',
   'S1 rentals: the new rule is one RESTRICTIVE rule for all commands, to authenticated, with the helper''s call (in a sub-select) in both clauses');
-select is(md5(pg_temp.pols('rentals', $$pol.polname <> 'aal2_gate'$$)), '08d1f7569dcade8b7f2534dde4435c41',
+select is(md5(pg_temp.pols('rentals', $$pol.polname <> 'aal2_gate'$$)), '7a2ce3b568433912117bdc5dd75f561b',
   'S2 rentals: the rules the table carried before (every other rule) are unchanged (pinned by md5)');
-select is(md5(pg_temp.pols('rentals')), '77a10179617885da1e209008654f54eb',
+select is(md5(pg_temp.pols('rentals')), '9279ab29748f4d8c911733efde4c4078',
   'S3 rentals: the whole rule set is the pinned one');
 select is((select count(*) from pg_policy pol where pol.polrelid = ('public.' || 'rentals')::regclass and not pol.polpermissive), 1::bigint,
   'S4 rentals: exactly one restrictive rule on the table');
@@ -321,9 +344,9 @@ select is((select relrowsecurity and not relforcerowsecurity from pg_class where
   'S5 rentals: row level security is on and not forced');
 select is(pg_temp.pols('po_imports', $$pol.polname = 'aal2_gate'$$), 'aal2_gate|*|false|authenticated|( SELECT gate.session_meets_mfa() AS session_meets_mfa)|( SELECT gate.session_meets_mfa() AS session_meets_mfa)',
   'S1 po_imports: the new rule is one RESTRICTIVE rule for all commands, to authenticated, with the helper''s call (in a sub-select) in both clauses');
-select is(md5(pg_temp.pols('po_imports', $$pol.polname <> 'aal2_gate'$$)), '8ea7d2e28e39a0e9d746c57479a8d50d',
+select is(md5(pg_temp.pols('po_imports', $$pol.polname <> 'aal2_gate'$$)), 'db4d5fbd13d6fc4d444f7f1d2ea9aec0',
   'S2 po_imports: the rules the table carried before (every other rule) are unchanged (pinned by md5)');
-select is(md5(pg_temp.pols('po_imports')), '4feee933ae810a11fea7e61197329a37',
+select is(md5(pg_temp.pols('po_imports')), 'f4774282c607bdba0cea98590b37015e',
   'S3 po_imports: the whole rule set is the pinned one');
 select is((select count(*) from pg_policy pol where pol.polrelid = ('public.' || 'po_imports')::regclass and not pol.polpermissive), 1::bigint,
   'S4 po_imports: exactly one restrictive rule on the table');
@@ -712,11 +735,11 @@ select is(pg_temp.cells('E1', 'purchase_orders', true, true, 'alter policy aal2_
 
 -- ── PART Z: nothing changed ─────────────────────────────────────────────────
 
-select is(md5(pg_temp.pols('purchase_orders')), '254976e6e848655e4c4b05b7bc92c490',
+select is(md5(pg_temp.pols('purchase_orders')), '35bb0e0b5147749e2323141ee8f1764c',
   'Z1 purchase_orders: after every undone attempt the rule set is still the pinned one');
-select is(md5(pg_temp.pols('rentals')), '77a10179617885da1e209008654f54eb',
+select is(md5(pg_temp.pols('rentals')), '9279ab29748f4d8c911733efde4c4078',
   'Z1 rentals: after every undone attempt the rule set is still the pinned one');
-select is(md5(pg_temp.pols('po_imports')), '4feee933ae810a11fea7e61197329a37',
+select is(md5(pg_temp.pols('po_imports')), 'f4774282c607bdba0cea98590b37015e',
   'Z1 po_imports: after every undone attempt the rule set is still the pinned one');
 select is(((select count(*) from public.purchase_orders where organization_id in ('a06f0000-0000-4000-8000-00000000000a', 'a06f0000-0000-4000-8000-00000000000b')) + (select count(*) from public.rentals where organization_id in ('a06f0000-0000-4000-8000-00000000000a', 'a06f0000-0000-4000-8000-00000000000b')) + (select count(*) from public.po_imports where organization_id in ('a06f0000-0000-4000-8000-00000000000a', 'a06f0000-0000-4000-8000-00000000000b'))), 6::bigint,
   'Z2: after every undone attempt the fixture rows are all there');

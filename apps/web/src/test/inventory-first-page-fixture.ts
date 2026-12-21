@@ -1,3 +1,4 @@
+// Re-pinned by fix/reports-read-every-row-or-say-so
 /**
  * A synthetic Items view shaped like ACE North Region's, plus a small
  * in-memory stand-in for PostgREST that answers the queries the Items list
@@ -848,7 +849,7 @@ function answerRpc(db: FixtureDb, name: string, args: Record<string, unknown>): 
 export function makeFakeAdmin(db: FixtureDb, hooks: FakeAdminHooks = {}) {
   return {
     from: (table: string) => new FakeQuery(db, table, hooks),
-    rpc: async (name: string, args: Record<string, unknown>) => {
+    rpc: (name: string, args: Record<string, unknown>) => {
       hooks.log?.push({
         table: `rpc:${name}`,
         select: '',
@@ -858,7 +859,13 @@ export function makeFakeAdmin(db: FixtureDb, hooks: FakeAdminHooks = {}) {
         orders: [],
         range: null,
       });
-      return { data: answerRpc(db, name, args), error: null };
+      const answer = {
+        order: () => answer,
+        range: () => answer,
+        then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+          Promise.resolve({ data: answerRpc(db, name, args), error: null }).then(resolve, reject),
+      };
+      return answer;
     },
   };
 }

@@ -105,6 +105,16 @@ import {
   paginateGroups,
   readIsComplete,
 } from '@/lib/inventory-paging';
+import {
+  appendDroppingSeen,
+  buildPagedFilters,
+  readItemRowsByIds,
+  readPagedFirstPage,
+  readPagedPage,
+  walkFromFirstPage,
+} from '@/lib/inventory-paged-read';
+import { usePagedList } from '@/lib/use-paged-list';
+import { PagedFooter, PagedRestNote } from '@/components/paged-footer';
 import { useDisplayGroupReveal } from '@/lib/use-display-group-reveal';
 import { useKeepGridPlace } from '@/lib/use-keep-grid-place';
 import { supabase } from '@/lib/supabase';
@@ -286,6 +296,35 @@ const ITEM_COLUMNS = `id, name, sku, quantity_on_hand, reorder_point, status, ca
 /** One definition of the Items tab, shared with the web list. */
 const ITEMS_VIEW = inventoryViewPredicate('items');
 
+/** One row of the list read (one request or one page by id) as the screen holds it. */
+function toItemRow(row: unknown): Item {
+  const r = row as Record<string, unknown>;
+  const cat = r.category as { name?: string } | { name?: string }[] | null;
+  const catName = Array.isArray(cat) ? (cat[0]?.name ?? null) : (cat?.name ?? null);
+  return {
+    id: r.id as string,
+    name: r.name as string,
+    sku: r.sku as string,
+    quantity_on_hand: Number(r.quantity_on_hand) || 0,
+    reorder_point: Number(r.reorder_point) || 0,
+    status: r.status as string,
+    item_type: (r.item_type as string | null) ?? null,
+    category_id: (r.category_id as string | null) ?? null,
+    category_name: catName,
+    primary_location_id: (r.primary_location_id as string | null) ?? null,
+    charter_id: (r.charter_id as string | null) ?? null,
+    warehouse_id: (r.warehouse_id as string | null) ?? null,
+    updated_at: (r.updated_at as string | null) ?? null,
+    auto_archived: Boolean(r.auto_archived),
+    awaiting_first_receipt: Boolean(r.awaiting_first_receipt),
+    group_id: (r.group_id as string | null) ?? null,
+    variant_size: (r.variant_size as string | null) ?? null,
+    counting_unit: readCountingUnit(r.product_group),
+    imageUrl: null,
+  } as Item;
+}
+
+
 export default function Inventory() {
   const router = useRouter();
   const navigation = useNavigation();
@@ -397,6 +436,12 @@ export default function Inventory() {
   // org, cap 1000) this never fires; when it does it is disclosed above the
   // list AND on every collapsed header, never silently.
   const [truncated, setTruncated] = React.useState(false);
+  // F11-7: past the cap the list is read in pages (lib/inventory-paged-read.ts). `paged.walk` is the walk of
+  // such a list (null for every list of 1,000 rows or fewer, which reads as it always did). `pagedFirstFailed`:
+  // the pages past the first 1,000 did not load, so the list in hand is the first 1,000 and says so.
+  // `pagedSearchCut`: an Items search with more than 8 words, of which the paged read uses the first 8.
+  const [pagedFirstFailed, setPagedFirstFailed] = React.useState(false);
+  const [pagedSearchCut, setPagedSearchCut] = React.useState(false);
   /** A refused list read, disclosed above the list. Never a silent empty state
    *  — an error is not the same claim as "this org has no items". */
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -566,6 +611,19 @@ export default function Inventory() {
     );
   }, []);
 
+  // The pages after the first one of a long list (F11-7). A page's rows go under the rows shown; "Start again
+  // from the top" reads the list again from its first page.
+  const paged = usePagedList<Item>({
+    onRows: (more) => {
+      setItems((prev) => appendDroppingSeen(prev, more));
+      setLoadedRowCount((n) => n + more.length);
+    },
+    onRestart: () => {
+      if (orgId) void load(orgId, q, filter, activeWarehouseId);
+    },
+  });
+  const { clear: pagedClear, begin: pagedBegin } = paged;
+
   const load = React.useCallback(
     async (orgIdParam: string, query: string, f: FilterState, warehouseScopeId: string | null) => {
       const seq = (loadSeq.current += 1);
@@ -709,34 +767,77 @@ export default function Inventory() {
       } else {
         setLoadError(null);
       }
-      let rows = (data ?? []).map((row) => {
-        const r = row as Record<string, unknown>;
-        const cat = r.category as { name?: string } | { name?: string }[] | null;
-        const catName = Array.isArray(cat) ? (cat[0]?.name ?? null) : (cat?.name ?? null);
-        return {
-          id: r.id as string,
-          name: r.name as string,
-          sku: r.sku as string,
-          quantity_on_hand: Number(r.quantity_on_hand) || 0,
-          reorder_point: Number(r.reorder_point) || 0,
-          status: r.status as string,
-          item_type: (r.item_type as string | null) ?? null,
-          category_id: (r.category_id as string | null) ?? null,
-          category_name: catName,
-          primary_location_id: (r.primary_location_id as string | null) ?? null,
-          charter_id: (r.charter_id as string | null) ?? null,
-          warehouse_id: (r.warehouse_id as string | null) ?? null,
-          updated_at: (r.updated_at as string | null) ?? null,
-          auto_archived: Boolean(r.auto_archived),
-          awaiting_first_receipt: Boolean(r.awaiting_first_receipt),
-          group_id: (r.group_id as string | null) ?? null,
-          variant_size: (r.variant_size as string | null) ?? null,
-          counting_unit: readCountingUnit(r.product_group),
-          imageUrl: null,
-        } as Item;
-      });
+      let rows = (data ?? []).map(toItemRow);
 
       const returned = rows.length;
+
+      // PAST THE CAP (F11-7). A set the one request could not hold whole (the exact count is above what came
+      // back) is read in pages by inventory_list_page as the member, 50 units a page with every group whole,
+      // and the page of rows is read by id. A list at or under the cap never gets here. The function applies the
+      // phone's own rules (Low, search) itself, so the client 'low' pass below is for the plain read only. When
+      // the function is not in the database, or the page does not load, the first rows in hand stay as they were
+      // with the note above them (and, if it failed, a line saying the rest did not load).
+      let restFailed = false;
+      if (!readIsComplete({ returned, serverCount: count ?? null, limit: POSTGREST_MAX_ROWS }) && !error) {
+        const { filters: pagedFilters, searchCut } = buildPagedFilters({
+          view: 'items',
+          lifecycle: pred.lifecycle,
+          awaitingFirstReceipt: pred.awaitingFirstReceipt,
+          warehouseId: warehouseScopeId,
+          query,
+          categoryIds: f.categoryIds,
+          locationIds: f.locationIds,
+          charterIds: f.charterIds,
+          genericCharterId: FILTER_GENERIC_CHARTER_ID,
+          out: f.status === 'out',
+          low: isLow,
+        });
+        const readRows = async (ids: readonly string[]) =>
+          (await readItemRowsByIds<Record<string, unknown> & { id: string }>(
+            supabase as never,
+            orgIdParam,
+            ITEM_COLUMNS,
+            ids,
+          )).map(toItemRow);
+        const pageArgs = {
+          client: supabase as never,
+          organizationId: orgIdParam,
+          view: 'items' as const,
+          sort: f.sort,
+          filters: pagedFilters,
+          readRows,
+        };
+        const first = await readPagedFirstPage<Item>(pageArgs);
+        if (seq !== loadSeq.current) return;
+        if (first.kind === 'page') {
+          pagedBegin(walkFromFirstPage(first.page.answer), (cursor) =>
+            readPagedPage<Item>({ ...pageArgs, cursor }),
+          );
+          setPagedFirstFailed(false);
+          // a new walk opens at the top: the list is one long scroll, and the old offset would land near its end
+          listRef.current?.scrollToOffset({ offset: 0, animated: false });
+          setPagedSearchCut(searchCut);
+          setTruncated(false);
+          setItems(first.page.rows);
+          setDisplayGroups(nextDisplayGroups);
+          setServerRowCount(first.page.answer.total);
+          setLoadedRowCount(first.page.rows.length);
+          setImages(new Map());
+          setPlaces(new Map());
+          setLoading(false);
+          return;
+        }
+        if (first.kind === 'failed') {
+          restFailed = true;
+          console.warn('inventory list, paged read', first.message);
+        }
+      }
+      // This answer is the whole list (or its first 1,000 rows): it ends the walk of the list before it, so a page
+      // that arrives later for that walk is dropped. (The walk of a new sort, filter, search or workspace, a pull
+      // to refresh and Start again from the top ends here, when its answer replaces the rows, not while it waits.)
+      pagedClear();
+      setPagedFirstFailed(restFailed);
+      setPagedSearchCut(false);
       if (isLow) {
         rows = rows.filter(
           (r) =>
@@ -765,7 +866,7 @@ export default function Inventory() {
       setPlaces(new Map());
       setLoading(false);
     },
-    [],
+    [pagedClear, pagedBegin],
   );
 
   // The org comes from the workspace switcher (see the derived `orgId`
@@ -963,10 +1064,20 @@ export default function Inventory() {
     },
     [ungroupFacts],
   );
+  // A list past the cap is one scrolling list of the rows loaded so far (Load more under it, no page numbers),
+  // so every loaded unit sits on one page; a list read whole keeps its pages of 50 groups.
+  const pagedActive = paged.walk !== null;
   const pageView = React.useMemo(
-    () => paginateGroups(units, { page, groupsPerPage: GROUPS_PER_PAGE }),
-    [units, page],
+    () =>
+      pagedActive
+        ? paginateGroups(units, { page: 1, groupsPerPage: Math.max(units.length, 1) })
+        : paginateGroups(units, { page, groupsPerPage: GROUPS_PER_PAGE }),
+    [units, page, pagedActive],
   );
+  // The rows are a prefix of the matching items (the read hit the cap and the pages did not load), or a list too
+  // long for whole groups (plain mode, above the function's ceiling) whose later rows are not loaded yet: a group
+  // header may gain members, so it says so. A walk that has loaded everything draws whole groups.
+  const groupsCutShort = truncated || (paged.walk?.mode === 'plain' && paged.walk.next !== null);
   // Rows in the filtered set. Exact from the rows themselves in the normal
   // case (we hold all of them); the server's count only when they are a prefix.
   //
@@ -974,8 +1085,11 @@ export default function Inventory() {
   // adopting it put a different total in the eyebrow from the one the paginator
   // prints for the same screen. There the rows in hand are the only figure that
   // describes the population actually rendered.
-  const datasetRowCount =
-    truncated && filter.status !== 'low' ? (serverRowCount ?? items.length) : items.length;
+  const datasetRowCount = paged.walk
+    ? paged.walk.total
+    : truncated && filter.status !== 'low'
+      ? (serverRowCount ?? items.length)
+      : items.length;
 
   // Thumbnails are resolved for the PAGE's rows only. The set read can return
   // up to 1000 rows and signing a transformed URL costs one request per path
@@ -1075,7 +1189,7 @@ export default function Inventory() {
         expandedExplicitGroups,
         placementLabelFor,
         groupPlacesFor,
-        datasetIsTruncated: truncated,
+        datasetIsTruncated: groupsCutShort,
       }),
     [
       pageRows,
@@ -1084,7 +1198,7 @@ export default function Inventory() {
       expandedExplicitGroups,
       placementLabelFor,
       groupPlacesFor,
-      truncated,
+      groupsCutShort,
     ],
   );
 
@@ -1368,9 +1482,19 @@ export default function Inventory() {
           </Display>
         )}
         {truncated ? <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} /> : null}
+        {truncated && pagedFirstFailed ? <PagedRestNote /> : null}
       </View>
     ),
-    [lg, scaleKey, listFailed, datasetRowCount, truncated, loadedRowCount, serverRowCount],
+    [
+      lg,
+      scaleKey,
+      listFailed,
+      datasetRowCount,
+      truncated,
+      loadedRowCount,
+      serverRowCount,
+      pagedFirstFailed,
+    ],
   );
 
   return (
@@ -1555,6 +1679,7 @@ export default function Inventory() {
           {truncated && !headScrolls ? (
             <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} />
           ) : null}
+          {truncated && !headScrolls && pagedFirstFailed ? <PagedRestNote /> : null}
 
           {/* A READ that failed is not an empty inventory. Shown here rather
               than left to the list's own "No items match." so a refused
@@ -1635,15 +1760,26 @@ export default function Inventory() {
                pages are counted in GROUPS and the row range comes from the
                slice, because group-whole pages hold a variable number of
                rows and `page × pageSize` would be a fiction. */
-            <Paginator
-              key={`pager-${scaleKey}`}
-              page={pageView.page}
-              pageCount={pageView.pageCount}
-              rangeStart={pageView.rangeStart}
-              rangeEnd={pageView.rangeEnd}
-              total={pageView.totalRows}
-              onPageChange={onPageChange}
-            />
+            paged.walk ? (
+              <PagedFooter
+                key={`pager-${scaleKey}`}
+                shown={items.length}
+                walk={paged.walk}
+                searchCut={pagedSearchCut}
+                onLoadMore={paged.loadMore}
+                onStartAgain={paged.startAgain}
+              />
+            ) : (
+              <Paginator
+                key={`pager-${scaleKey}`}
+                page={pageView.page}
+                pageCount={pageView.pageCount}
+                rangeStart={pageView.rangeStart}
+                rangeEnd={pageView.rangeEnd}
+                total={pageView.totalRows}
+                onPageChange={onPageChange}
+              />
+            )
           }
           renderItem={gridMode ? renderGridItem : renderItem}
           onScrollToIndexFailed={onGridScrollFailed}

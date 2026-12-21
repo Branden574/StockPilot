@@ -28,6 +28,7 @@ const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 
 /** File (from apps/mobile) -> classic-projection SHA-256 of that file at b64bd37cc. */
 export const CLASSIC_PINS: Readonly<Record<string, string>> = {
+  // Re-pinned by phone/lists-past-the-cap: inventory.tsx and books.tsx read a list past 1,000 rows in pages and end it with Load more; Classic code changes, no look changes.
   // Re-pinned by fix/charter-picker-s10
   // Re-pinned by phone/sitting-1215-c: po/[id].tsx's load error says "tap Try again" instead of "pull to retry"; Classic code changes, no look changes.
   // Re-pinned by phone/sitting-1215-b: po/[id].tsx reads every line of an order and po-import/[id].tsx says when a scan kept only part of the document; Classic code changes, no look changes.
@@ -133,7 +134,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // full-width column instead of two, so words are not broken mid-word; below those sizes nothing
   // changes; no new words; owner's delegation 2026-12-10). Before this the pin was 35e48acf...d457.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '15d7137ecf08fc4e6b32190aca671099790eb6c9b84c4b0ea8277670593a0730',
+    '6314be53f41191b523748d3e0d706a9e00e6d16e025db2406199a0f7852f7877',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -506,7 +507,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // full-width column instead of two, so words are not broken mid-word; below those sizes nothing
   // changes; no new words; owner's delegation 2026-12-10). Before this the pin was 37ddeb12...cbb8.
   'app/(drawer)/(tabs)/books.tsx':
-    'a435a6f4d61a4f3d225a89c0400281412ed6afaad840d619e45d5a36da51556c',
+    '4e9dee29ba48bee5dbc0637dde3b4d3df3f5df648fa70355779ce706039d0bee',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.

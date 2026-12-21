@@ -37,6 +37,26 @@
 -- a0599000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('delivery_locations', 'delivery_locations_select', '385b015105cf5ae55b679438564a8332') then alter policy delivery_locations_select on public.delivery_locations using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = delivery_locations.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('procedure_comments', 'procedure_comments_delete_own', 'dbd3f6992edcbedb7dc9ecb3e121e92d') then alter policy procedure_comments_delete_own on public.procedure_comments using ((( SELECT public.is_org_member(procedure_comments.organization_id) AS is_org_member) AND ((author_id = auth.uid()) OR ( SELECT public.has_org_role(procedure_comments.organization_id, 'admin'::text) AS has_org_role)))); end if;
+  if pg_temp.at0639('procedure_comments', 'procedure_comments_insert', '329a0339b73072e3fd5ed21f3ca2dc91') then alter policy procedure_comments_insert on public.procedure_comments with check ((( SELECT public.is_org_member(procedure_comments.organization_id) AS is_org_member) AND (author_id = auth.uid()) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('categories:manage'::text) AS rls_orgs_with_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_module('procedures'::text) AS rls_orgs_with_module)) AND (EXISTS ( SELECT 1 FROM public.procedures p WHERE ((p.id = procedure_comments.procedure_id) AND (p.organization_id = procedure_comments.organization_id)))))); end if;
+  if pg_temp.at0639('procedure_comments', 'procedure_comments_update_own', '222251e34ffa8a69b4f69da80f2ec512') then alter policy procedure_comments_update_own on public.procedure_comments using ((( SELECT public.is_org_member(procedure_comments.organization_id) AS is_org_member) AND ((author_id = auth.uid()) OR ( SELECT public.has_org_role(procedure_comments.organization_id, 'admin'::text) AS has_org_role)))) with check ((( SELECT public.is_org_member(procedure_comments.organization_id) AS is_org_member) AND ((author_id = auth.uid()) OR ( SELECT public.has_org_role(procedure_comments.organization_id, 'admin'::text) AS has_org_role)))); end if;
+  if pg_temp.at0639('purchase_orders', 'purchase_orders_insert', '632d5f9047977fc2c7ec926e848293d1') then alter policy purchase_orders_insert on public.purchase_orders with check (((( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_orders.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND ( SELECT public.location_in_org(purchase_orders.destination_location_id, purchase_orders.organization_id) AS location_in_org) AND ( SELECT public.charter_in_org(purchase_orders.charter_id, purchase_orders.organization_id) AS charter_in_org) AND ( SELECT public.supplier_in_org(purchase_orders.supplier_id, purchase_orders.organization_id) AS supplier_in_org) AND (( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = purchase_orders.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))); end if;
+  if pg_temp.at0639('purchase_orders', 'purchase_orders_update', '70db9f804592dd9925f99de496f0fa6c') then alter policy purchase_orders_update on public.purchase_orders using (((( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_orders.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND (( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = purchase_orders.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))) with check (((( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT public.has_permission(purchase_orders.organization_id, 'purchase_orders:manage'::text) AS has_permission)) AND (organization_id IN ( SELECT public.rls_orgs_with_permission('purchase_orders:read'::text) AS rls_orgs_with_permission)) AND ( SELECT public.location_in_org(purchase_orders.destination_location_id, purchase_orders.organization_id) AS location_in_org) AND ( SELECT public.charter_in_org(purchase_orders.charter_id, purchase_orders.organization_id) AS charter_in_org) AND ( SELECT public.supplier_in_org(purchase_orders.supplier_id, purchase_orders.organization_id) AS supplier_in_org) AND (( SELECT public.has_org_role(purchase_orders.organization_id, 'manager'::text) AS has_org_role) OR (destination_location_id IS NULL) OR (EXISTS ( SELECT 1 FROM public.locations l WHERE ((l.id = purchase_orders.destination_location_id) AND ((l.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), l.warehouse_id, 'write'::text)))))))); end if;
+  if pg_temp.at0639('user_category_assignments', 'user_category_assignments_select', '6be3d7c082461758e54747d0794dd850') then alter policy user_category_assignments_select on public.user_category_assignments using (((user_id = auth.uid()) OR ( SELECT public.has_org_role(user_category_assignments.organization_id, 'manager'::text) AS has_org_role))); end if;
+end $$;
 select plan(61);
 -- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: the two member insert rules and the INSERT and UPDATE privileges the migration 0629 removes are put back first (rolled back with the file), as this file proves the rules and privileges as they stood before it.
 create policy "po_attachments manage insert" on public.po_attachments for insert to authenticated
@@ -137,29 +157,29 @@ begin
       from (values
     ('bundle_components', 'a940d4b7b2910cbf6adcf993c6fa050a'),
     ('bundle_distributions', 'b01f2ac926938009193a273276eceff3'),
-    ('delivery_locations', '9b5ab5e9d9b2c253a33b32d3aee78ebb'),
+    ('delivery_locations', 'f75f967d291d0c9d9e56458edb8b6117'),
     ('integration_deliveries', '9937f071ac26fa55af0315bcaaa7e336'),
     ('item_import_batches', 'e546a2331938ef88919c9cc9aa363b7f'),
     ('item_tags', 'be0eae7334e43016eab2c9a50557485a'),
     ('order_request_attachments', '797f319c79f826d1fccfd479e9182b5f'),
     ('po_attachments', '461b960ed697a97157389d1f3d39d98b'),
-    ('procedure_comments', '6b5f8bb7e7bfa2bbf326f08a892eff57'),
+    ('procedure_comments', '33e7b2fab2f1d15a599891afb9ea3436'),
     ('public_link_catalog_entries', '49845cc76ce333f3d971b7132f88dae9'),
     ('size_scales', '7781d65e2f6e6552b1d56b80e00ba5dd'),
-    ('user_category_assignments', '793d900d937780ed1bc953aa57aecda9')) as w(tbl, want_pre)
+    ('user_category_assignments', 'cb0b488bf9b324f2ec0f4fa0c75e54d7')) as w(tbl, want_pre)
       join (values
     ('bundle_components', '5e88b7abeba2a26c4cce24ba02487f43'),
     ('bundle_distributions', 'cce8dc731cde9f60c14a2e6bc1a1dafd'),
-    ('delivery_locations', '9d078d57d58f724d520a9359a4691c16'),
+    ('delivery_locations', '7462890570c8cdcb194cd3e8823da5e1'),
     ('integration_deliveries', 'c6f60374dfa7575a085670286f4d327f'),
     ('item_import_batches', '455a372a30888cd2a9833d447c041770'),
     ('item_tags', '471edf99c1cf8e3110e8862583152998'),
     ('order_request_attachments', '28ffaab13ccc7a9860c89bcadec85668'),
     ('po_attachments', '122dcb3d8f4202ba871cab3017da6d70'),
-    ('procedure_comments', '78d864c9d1f2961e2205426cf12c5102'),
+    ('procedure_comments', 'f7c3e01e53cb20f67ce55962a95f59f2'),
     ('public_link_catalog_entries', 'bbb12eb3600bf5482bc35bed3a60b1ae'),
     ('size_scales', '90255a00b5e89aeeb9c019215f5bb21d'),
-    ('user_category_assignments', '056a14f15b2667f8f4f47729388ebfe2')) as q(tbl, want_post) on q.tbl = w.tbl
+    ('user_category_assignments', 'e57b23e2c89dff2cbbe85b7a0e4cccb1')) as q(tbl, want_post) on q.tbl = w.tbl
      where case when p_which = 'pre' then w.want_pre else q.want_post end is distinct from (
             select md5(string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
                               || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by case x when 0 then 'public' else x::regrole::text end)
@@ -255,6 +275,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     execute v_text;
     raise exception using errcode = 'XXG05', message = 'undo';

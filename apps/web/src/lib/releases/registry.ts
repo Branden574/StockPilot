@@ -339,7 +339,11 @@ export const RELEASES: Release[] = [
     // published at the minute below, directly below this one, above the long Items and Books lists release, so the placeholder is that same minute. The minute is the first whole minute after the phone update went live at 2026-12-20T20:51:55Z.
     // Moved again by docs/whats-new-charter-lists (2026-12-21; was: '2026-12-20T20:52:00Z'): the item forms charter lists release is
     // published at the minute below, directly below this one, above the phone reinstall sign-in release, so the placeholder is that same minute. The minute is the first whole minute after the phone update went live at 2026-12-21T00:13:52Z.
-    publishedAt: '2026-12-21T00:14:00Z',
+    // Moved again by docs/whats-new-reports-count-every-row (2026-12-21; was: '2026-12-21T00:14:00Z'): the reports count every row release is
+    // published at the minute below, directly below this one, above the item forms charter lists release, so the placeholder is that same minute. The minute is the first whole minute after pull request #1258 (squash bf67ae13e9) went live at 2026-12-21T06:45:10Z.
+    // Moved again by docs/whats-new-report-pdfs (2026-12-21; was: '2026-12-21T06:46:00Z'): the report PDFs release is
+    // published at the minute below, directly below this one, above the reports count every row release, so the placeholder is that same minute. The minute is the entry minute given for pull request #1259 (squash 18bf7cd3c4), which went live on 2026-12-21.
+    publishedAt: '2026-12-21T07:23:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -424,6 +428,90 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-21T07:23:00Z: the real minute (the entry minute given for the web release of pull request #1259, squash 18bf7cd3c4 on main, which went live on 2026-12-21). The Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from (18bf7cd3c4, which holds pull request #1259):
+  // - 'Report PDFs are now made much faster': apps/web/src/lib/pdf/report-table.tsx (the shared report table is laid out once per row, in short chunks). No timing is stated on purpose.
+  // - 'more than 4,000 rows' and the sentences 'Too many rows for one PDF (4,512; the limit is 4,000). Choose a shorter period, or download the CSV instead.' and '... Download the CSV instead.': apps/web/src/lib/pdf/report-row-limit.ts reportPdfTooManyRowsText (limit REPORT_PDF_MAX_ROWS = 4,000; 4,512 is the example number of its comment). The route api/reports/[slug]/pdf/route.tsx answers with it; the Shrinkage & adjustments, velocity class and bundle shortages pages switch the PDF button off with it.
+  // - '100 rows a page, with page controls': the Shrinkage & adjustments page (reports/shrinkage/page.tsx) and the Reorder Planning page (planning/page.tsx) use pageOfRows and Pagination like the velocity class page; the figures at the top still read every row.
+  // - 'The CSV download still holds every row': the CSV routes are untouched by the pull request.
+  // - audience: none; the report pages have different permissions, and everyone who uses the web app is told.
+  // - deliberately NOT mentioned (internal): the layout change inside the PDF builder, the memory and time measurements, and every figure measured on invented data.
+  {
+    id: 'report-pdfs-faster-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Report PDFs are made faster and say when a report is too long for one PDF',
+    summary:
+      'On the web: report PDFs are made much faster, a report with more than 4,000 rows says it is too long for one PDF instead of failing, and the Shrinkage and Reorder Planning pages show 100 rows a page.',
+    publishedAt: '2026-12-21T07:23:00Z',
+    entries: [
+      {
+        id: 'report-pdfs-faster-and-row-limit',
+        category: 'improved',
+        area: 'Reports',
+        title: 'Report PDFs are made faster, and a report that is too long for one PDF says so',
+        whatChanged:
+          'Report PDFs are now made much faster than before. If a report has more than 4,000 rows, the PDF no longer spins and then fails. It tells you right away, for example: "Too many rows for one PDF (4,512; the limit is 4,000). Choose a shorter period, or download the CSV instead." Some reports leave out the part about a shorter period and say "Download the CSV instead." The Shrinkage & adjustments and Reorder Planning pages now show 100 rows a page, with page controls under the table.',
+        whyItMatters: 'Before, a long report could spin for a long time and then fail without saying why.',
+        howItAffectsYou:
+          'You will see PDFs arrive sooner. You see the new sentence only when a report has more than 4,000 rows. The CSV download still holds every row, and the totals at the top of the Shrinkage & adjustments and Reorder Planning pages still count every row, not just the ones on the page.',
+        whatToDo: 'No action needed. If you see the sentence, choose a shorter period or download the CSV.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-21T06:46:00Z: the real minute, the first whole minute after the web release went live at 2026-12-21T06:45:10Z (pull request #1258, squash bf67ae13e9 on main). The Liquid Glass placeholder above takes the same minute.
+  // Where each sentence comes from (bf67ae13e9, which holds pull request #1258):
+  // - entry 1 'counts every shortage event of the period': apps/web/src/server/services/reports.ts bundleShortages (reads the period page by page up to a ceiling of 50,000 events); the page is reports/bundle-shortages/page.tsx, the downloads are api/reports/[slug]/csv/route.ts and pdf/route.tsx.
+  // - entry 1 'Before, a long period on a busy workspace could be counted from only part of the events with nothing said': the earlier read stopped at a fixed number of events with no word (commit message of bf67ae13e9).
+  // - entry 1 the sentence 'Only the most recent 50,000 of 61,200 shortage events in this period are counted, so the events and units short are lower than the real figures. Choose a shorter period to count every event.': src/lib/reports/read-cut-copy.ts bundleShortagesCutCopy, with the example numbers of read-cut-copy.test.ts (50,000 and 61,200); shown on the page under the totals, as the CSV's last line and in the PDF footer (subtitle: bundleShortagesCutSubtitle).
+  // - entry 2 'the small trend line next to each item is filled in for every item': apps/web/src/server/loaders/inventory-trend-read.ts and inventory-list.ts (the trend answer is read in pages to the end, where one read stopped part way); Items page and Books page both use the loader. 'Before, ... some items showed a flat line': the clipped answer left items past the clip without a trend (commit message of bf67ae13e9).
+  // - entry 3 the sentence 'Export CSV holds the newest 10,000 of the 12,948 movements that match. The last line of the file says how many were left out.': src/lib/movements-export-limit.ts movementsExportCutCopy (limit MOVEMENTS_EXPORT_ROW_CAP = 10,000, example numbers of movements-export-limit.test.ts); shown under the title of app/(dashboard)/dashboard/movements/page.tsx, in server mode only (not the short instant ledger, which is under the limit). The file's last line is the existing '# truncated: exported N of M rows' line.
+  // - 'most workspaces see no difference today': none of the three changes anything for a period, list or filter under the limits above; the sentences appear only past them.
+  // - audience: none on the entry or the release; the three screens have different permissions (reports, items, movements), so no one permission names them all, and a permission here would change who is counted as a reader in many pinned tests. Everyone who uses the web app is told; the how-it-affects-you text says who sees a difference.
+  // - deliberately NOT mentioned (internal): the page-by-page reading, the ceiling of 50,000 events, the fixed end time of the period, and how the trend answer is stored.
+  {
+    id: 'reports-count-every-row-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Reports and lists count everything, or say how many they counted',
+    summary:
+      'On the web: the Bundle shortages report counts every shortage event of the period, the small trend lines on Items and Books are filled in for every item, and Movements says before Export CSV when the file will not hold every movement.',
+    publishedAt: '2026-12-21T06:46:00Z',
+    entries: [
+      {
+        id: 'bundle-shortages-counts-every-event',
+        category: 'fixed',
+        area: 'Reports',
+        title: 'Bundle shortages counts every shortage event of the period',
+        whatChanged:
+          'The Bundle shortages report (the page, the CSV and the PDF) now counts every shortage event of the period you choose. If a period ever holds more events than the report counts in one go, the page and the downloads now say so, for example: "Only the most recent 50,000 of 61,200 shortage events in this period are counted, so the events and units short are lower than the real figures. Choose a shorter period to count every event."',
+        whyItMatters: 'Before, a long period on a busy workspace could be counted from only part of its events, with nothing said.',
+        howItAffectsYou: 'Most workspaces see no difference today. You see the new sentence only when a period holds more events than the report counts.',
+        whatToDo: 'No action needed. If you see the sentence, choose a shorter period to count every event.',
+      },
+      {
+        id: 'items-trend-lines-for-every-item',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'The trend line next to each item is filled in for every item',
+        whatChanged: 'On Items and Books, the small trend line next to each item is now filled in for every item in a workspace with a lot of stock movement.',
+        whyItMatters: 'Before, in such a workspace some items showed a flat line.',
+        howItAffectsYou: 'Most workspaces see no difference today.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'movements-export-says-when-cut',
+        category: 'improved',
+        area: 'Movements',
+        title: 'Movements says before the download when Export CSV will not hold every movement',
+        whatChanged:
+          'When the filter on screen matches more movements than one Export CSV file holds, the Movements page now says so before the download, for example: "Export CSV holds the newest 10,000 of the 12,948 movements that match. The last line of the file says how many were left out."',
+        whyItMatters: 'Before, the page said nothing, and the file said it only on its last line.',
+        howItAffectsYou: 'Most workspaces see no difference today. You see the sentence only when the filter on screen matches more than 10,000 movements. The limit itself is unchanged.',
+        whatToDo: 'No action needed. To get every movement, narrow the filter and export in parts.',
       },
     ],
   },

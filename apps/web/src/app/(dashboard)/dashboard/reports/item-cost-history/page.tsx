@@ -24,6 +24,7 @@ import { requireOrgContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 import { formatCurrency, formatNumber } from '@/lib/utils';
 import { ADMIN_LIST_LIMIT } from '@/lib/list-limit-copy';
+import { itemCostHistoryCutCopy } from '@/lib/reports/read-cut-copy';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { orgDayOf } from '@/lib/reports/org-day';
 import { costHistoryRows } from '@/lib/reports/row-order';
@@ -220,6 +221,7 @@ export default async function ItemCostHistoryPage({
   const allPoints = costHistoryRows(data.series);
 
   const supplierCount = data.series.length;
+  const cutCopy = itemCostHistoryCutCopy(data.readCut);
 
   return (
     <div
@@ -325,6 +327,12 @@ export default async function ItemCostHistoryPage({
           value={`${formatNumber(data.pointCount)} across ${formatNumber(supplierCount)} supplier${supplierCount !== 1 ? 's' : ''}`}
         />
       </StatStrip>
+
+      {cutCopy ? (
+        <p role="status" className="text-muted-foreground text-[12.5px]">
+          {cutCopy}
+        </p>
+      ) : null}
 
       {/* Cost trend chart — client island (Recharts is client-only). The
           report's only chart, and a real one (no illustrative charts). */}

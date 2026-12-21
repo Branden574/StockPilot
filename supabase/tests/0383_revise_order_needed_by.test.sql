@@ -65,6 +65,7 @@
 -- scripts/db-concurrency/0383_needed_by_race.sh.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
 select plan(46);
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
@@ -1012,7 +1013,7 @@ select is(
   -- and policy is unchanged, and nothing proven here reads it.
   -- Re-pinned by 0547 (docket S3): schedule_events insert, update and delete also ask schedule:manage and the Schedule module, and insert and update the kit's organization.
   -- Re-pinned by 0576: schedule_events update and delete ask the warehouse write term in place of the creator-or-manager term.
-  'order_requests + schedule_events policies|d6e4cc733a93102fac9ba25a5500f750|8',
+  'order_requests + schedule_events policies|83ec4db74582a3babcd10c4dc193455c|8',
   'Z2: ledger.*, the 0380 report functions, the 0381 photo functions and policies, the 0382 book functions, and the order_requests and schedule_events policies are the ones F2-4 was proven against (schedule_events as 0384 left them)');
 select ok(
   (select bool_and(has_column_privilege('authenticated', 'public.schedule_events', c, 'UPDATE'))

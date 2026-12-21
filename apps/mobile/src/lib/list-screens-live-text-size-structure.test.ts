@@ -94,6 +94,8 @@ const SCREENS: readonly Screen[] = [
       k('View', 'empty'),
       k('SampleItemRow', 'empty'),
       k('View', 'empty'),
+      // F11-7: a list read in pages ends in Load more instead of the numbered pager.
+      k('PagedFooter', 'pager'),
       k('Paginator', 'pager'),
     ],
     // The newer look's title sits in the nav.
@@ -116,6 +118,8 @@ const SCREENS: readonly Screen[] = [
       k('View', 'empty'),
       k('View', 'empty'),
       k('View', 'empty'),
+      // F11-7: a list read in pages ends in Load more instead of the numbered pager.
+      k('PagedFooter', 'pager'),
       k('Paginator', 'pager'),
     ],
   },

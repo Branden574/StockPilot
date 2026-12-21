@@ -19,6 +19,7 @@ import {
 import { ReportsService } from '@/server/services/reports';
 import { formatCurrency, formatNumber, formatRelative } from '@/lib/utils';
 import { cn } from '@/lib/utils';
+import { reportPdfTooManyRowsReason } from '@/lib/pdf/report-row-limit';
 import { clampReportPage, pageOfRows } from '@/lib/reports/row-pages';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { withContext } from '@/server/services/context';
@@ -102,7 +103,12 @@ export default async function VelocityClassPage({
                     <Download className="h-4 w-4" /> CSV
                   </a>
                 </Button>
-                <PdfDownloadDropdown baseUrl={`/api/reports/velocity-class/pdf?days=${days}`} />
+                <PdfDownloadDropdown
+                  baseUrl={`/api/reports/velocity-class/pdf?days=${days}`}
+                  disabledReason={reportPdfTooManyRowsReason(data.rows.length, {
+                    shorterPeriod: false,
+                  })}
+                />
               </>
             )}
           </>

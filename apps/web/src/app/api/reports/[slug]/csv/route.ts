@@ -12,6 +12,11 @@ import { type ReportSlug } from '@/lib/reports/report-access';
 import { orgDayOf } from '@/lib/reports/org-day';
 import { costHistoryRows } from '@/lib/reports/row-order';
 import { assertPermission, ServiceError, type ServiceContext } from '@/server/services/context';
+import {
+  bundleShortagesCutCopy,
+  itemCostHistoryCutCopy,
+  supplierScorecardCutCopy,
+} from '@/lib/reports/read-cut-copy';
 import { ReportsService } from '@/server/services/reports';
 
 import { isUuid } from '@stockpilot/core';
@@ -203,7 +208,9 @@ export async function GET(
           'Last received': r.lastReceivedAt ?? '',
         })),
       );
-      return csvResponse(slug, csv, `${days}d`);
+      // A read that reached its ceiling says so in the file's last line.
+      const cutCopy = supplierScorecardCutCopy(data.readCut);
+      return csvResponse(slug, cutCopy ? `${csv}\n# ${cutCopy}` : csv, `${days}d`);
     }
 
     if (slug === 'velocity-class') {
@@ -307,7 +314,10 @@ export async function GET(
           'Last short at': r.lastShortAt ?? '',
         })),
       );
-      return csvResponse(slug, csv, `${days}d`);
+      // A read that reached its ceiling says so in the file's last line, as the
+      // movements export does.
+      const cutCopy = bundleShortagesCutCopy(data.readCut);
+      return csvResponse(slug, cutCopy ? `${csv}\n# ${cutCopy}` : csv, `${days}d`);
     }
 
     if (slug === 'shrinkage') {
@@ -347,7 +357,9 @@ export async function GET(
         'Unit cost': p.unitCost.toFixed(4),
       }));
       const csv = toCsv(['Supplier', 'Date', 'Source', 'Unit cost'], rows);
-      return csvResponse(slug, csv);
+      // A source whose read reached its ceiling says so in the file's last line.
+      const cutCopy = itemCostHistoryCutCopy(data.readCut);
+      return csvResponse(slug, cutCopy ? `${csv}\n# ${cutCopy}` : csv);
     }
 
     return reportExportNotFound();

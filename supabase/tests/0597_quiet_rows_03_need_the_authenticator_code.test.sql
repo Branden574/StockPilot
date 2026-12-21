@@ -37,6 +37,29 @@
 -- a0597000. begin/rollback: nothing leaks.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('ai_chat_sessions', 'ai_chat_sessions_delete', '675e0d53b94e9b94ea480a01bbe8919a') then alter policy ai_chat_sessions_delete on public.ai_chat_sessions using (((user_id = auth.uid()) AND ( SELECT public.is_org_member(ai_chat_sessions.organization_id) AS is_org_member))); end if;
+  if pg_temp.at0639('ai_chat_sessions', 'ai_chat_sessions_insert', 'c888211a7f26ad6736ba9992b3a7bf5e') then alter policy ai_chat_sessions_insert on public.ai_chat_sessions with check (((user_id = auth.uid()) AND ( SELECT public.is_org_member(ai_chat_sessions.organization_id) AS is_org_member))); end if;
+  if pg_temp.at0639('ai_chat_sessions', 'ai_chat_sessions_select', '675e0d53b94e9b94ea480a01bbe8919a') then alter policy ai_chat_sessions_select on public.ai_chat_sessions using (((user_id = auth.uid()) AND ( SELECT public.is_org_member(ai_chat_sessions.organization_id) AS is_org_member))); end if;
+  if pg_temp.at0639('ai_chat_sessions', 'ai_chat_sessions_update', 'f0e3f6e7d44023b85607bf39612464b3') then alter policy ai_chat_sessions_update on public.ai_chat_sessions using (((user_id = auth.uid()) AND ( SELECT public.is_org_member(ai_chat_sessions.organization_id) AS is_org_member))) with check (((user_id = auth.uid()) AND ( SELECT public.is_org_member(ai_chat_sessions.organization_id) AS is_org_member))); end if;
+  if pg_temp.at0639('lot_pick_events', 'lot_pick_events_select', 'ca47b68994313b1be8fedc2801699c2e') then alter policy lot_pick_events_select on public.lot_pick_events using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = lot_pick_events.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('mfa_recovery_codes', 'mfa_recovery_codes_own', '1caab7729f194c8d4a025df49dce2a86') then alter policy mfa_recovery_codes_own on public.mfa_recovery_codes using ((user_id = auth.uid())); end if;
+  if pg_temp.at0639('saved_views', 'saved_views_owner_delete', 'c4f88de68097e2838a2de744e2bf0dee') then alter policy saved_views_owner_delete on public.saved_views using (((user_id = auth.uid()) AND public.is_org_member(organization_id))); end if;
+  if pg_temp.at0639('saved_views', 'saved_views_owner_insert', '211ec74dc9d275c133bb90d5f5a4e217') then alter policy saved_views_owner_insert on public.saved_views with check (((user_id = auth.uid()) AND public.is_org_member(organization_id))); end if;
+  if pg_temp.at0639('saved_views', 'saved_views_owner_update', '5f993a20e973a07da64fa148788e25b6') then alter policy saved_views_owner_update on public.saved_views using (((user_id = auth.uid()) AND public.is_org_member(organization_id))) with check (((user_id = auth.uid()) AND public.is_org_member(organization_id))); end if;
+  if pg_temp.at0639('saved_views', 'saved_views_visible_to_org_or_owner', 'f3fd1bc6d377cb328ec6005235ef64c9') then alter policy saved_views_visible_to_org_or_owner on public.saved_views using (((user_id = auth.uid()) OR ((is_shared = true) AND (organization_id IN ( SELECT organization_members.organization_id FROM public.organization_members WHERE ((organization_members.user_id = auth.uid()) AND (organization_members.accepted_at IS NOT NULL))))))); end if;
+end $$;
 select plan(61);
 
 \set en '\'a0597000-0000-4000-8000-0000000000a1\''
@@ -93,30 +116,30 @@ begin
     perform set_config('search_path', 'public, extensions', true);
     select coalesce(string_agg(w.tbl, ', ' order by w.tbl), '') into v
       from (values
-    ('ai_chat_sessions', '1ed5cf0fc0070032edacb1d9ac5f8e7d'),
+    ('ai_chat_sessions', 'd35cce30881049f91af895fe490d6edd'),
     ('customer_catalog', '106f3322d6ba5aa816221a0641cd4de7'),
     ('cycle_count_ai_scans', '38a979d625554040c64f8ef2df429a10'),
     ('exception_sync_state', '4e7ab1233c5aa42fee59caff48eb8073'),
     ('export_presets', '90eae3c0300a2f88329b42dd79602cd5'),
-    ('lot_pick_events', 'a417ba1319ec867b763137d22617f209'),
-    ('mfa_recovery_codes', '79cfb6279b1b1390cdbb23168b9ff955'),
+    ('lot_pick_events', '3c947dde31a41a88e2091f9827773441'),
+    ('mfa_recovery_codes', '0bfd71de9807b832e5c2e3daa7f2f664'),
     ('price_list_items', '2d6a021bfbcceae80c2aa6bcd7318a6e'),
     ('price_lists', 'd2ea804df6e4cbd9683b0ad56fea3b3c'),
     ('return_exchange_lines', '7885e275f4f4d3981d5758816679e262'),
-    ('saved_views', '8206e034a551650ab3069fcf534da1f1'),
+    ('saved_views', '176aa25f9ad1843f36de3575e231f8b8'),
     ('size_count_events', '0d5e3eff0127eaecd2802a9a05f5009f')) as w(tbl, want_pre)
       join (values
-    ('ai_chat_sessions', 'c2cd89b86f36a55d1bd56cdf72bcb3e8'),
+    ('ai_chat_sessions', '3dfa5646a1f77ddb08a9798b79ce031f'),
     ('customer_catalog', 'b067f2a0066864457ae8f421194297d1'),
     ('cycle_count_ai_scans', 'd19b753fab4d83b9dcd0b9b398f0bc98'),
     ('exception_sync_state', '41e8fcaab11d7e3ba518c4ac2ab26b04'),
     ('export_presets', '0b16c42c9816a51fce5732a53a1de704'),
-    ('lot_pick_events', '0eb90fe42cd5ee0d1df04c095abe68b2'),
-    ('mfa_recovery_codes', 'f299d4933d996d19a5e64062c8fcfdad'),
+    ('lot_pick_events', 'bd352bac36bb449674deac470e35224e'),
+    ('mfa_recovery_codes', '84bbeaaf60f5936755d648bd3ce739f4'),
     ('price_list_items', 'f2dc5b741a710dd4264bf203f99994e3'),
     ('price_lists', '5f7b8200a55bd8b996f28ec3e3d71d16'),
     ('return_exchange_lines', 'bd6c4db4878297f932a659ef51b82b71'),
-    ('saved_views', 'd8b88be76b5b49178589d8a83557b6c6'),
+    ('saved_views', '18a8a8be9f657928cad7419a2b27ee4e'),
     ('size_count_events', 'd4159244d90c963e28a72a1515e802c3')) as q(tbl, want_post) on q.tbl = w.tbl
      where case when p_which = 'pre' then w.want_pre else q.want_post end is distinct from (
             select md5(string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
@@ -213,6 +236,7 @@ begin
     v_text := replace(v_text, p_from, p_to);
   end if;
   begin
+    perform pg_temp.back0639();
     if p_prep is not null then execute p_prep; end if;
     perform pg_temp.s150_back();
     execute v_text;
