@@ -81,12 +81,10 @@ export const ACCOUNT_DISABLED_PATH = '/account-disabled';
  *
  * WHAT IT IS ALLOWED TO BE. A single fixed enum member naming the KIND of
  * event. Never the operator's reason text, never the category they chose,
- * never the actor, never a timestamp: `broadcastToChannel` posts with
- * `private: false`, so this payload is readable by anyone holding the shipped
- * anon key who knows the user's uuid.
+ * never the actor, never a timestamp: the private copy is the only one that
+ * carries it, on the person's own private channel (broadcast.ts).
  *
- * WHAT IT IS NOT. Proof. That same public channel means anyone can also WRITE
- * this payload, so a listener must corroborate the claim before acting on it
+ * WHAT IT IS NOT. Proof. A listener corroborates the claim before acting on it
  * (mobile does that with its auth probe — see account-eviction.ts's
  * `gateForRevocation`). The field is purely ADDITIVE: the two older
  * broadcasters, global sign-out and password reset, still send the bare
@@ -98,7 +96,7 @@ export type SessionRevokedReason = typeof SESSION_REVOKED_REASON_DISABLED;
 
 /**
  * Whether a `revoked` broadcast payload claims to be a platform account
- * disable. Total: any shape at all may arrive on a public channel.
+ * disable. Total: any shape at all may arrive.
  */
 export function isDisableRevocation(payload: unknown): boolean {
   if (typeof payload !== 'object' || payload === null) return false;

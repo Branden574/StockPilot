@@ -7,13 +7,11 @@ import { fetchAuthUser, supabase } from './supabase';
  * phone acts on a "signed out from another device" message
  * (use-session-revocation.ts).
  *
- * THE MESSAGE IS A CLAIM. The channel `user:<id>:sessions` is public (the
- * server posts to it with the public key and `private: false`,
- * apps/web/src/lib/realtime/broadcast.ts), so anyone holding the app's public
- * key and a person's user id, which every fellow member can read, can send
- * `{ keepId: 'x' }` to it. The phone used to act on any message aimed at it:
- * it signed out, and with S5 it also deleted its push token row and cleared
- * Notification Center, before anything had checked the claim. Every real
+ * THE MESSAGE IS CHECKED. The channel `user:<id>:sessions` is private (only
+ * this person receives on it and only the server sends on it,
+ * apps/web/src/lib/realtime/broadcast.ts), and the phone still asks before it
+ * acts: signing out, deleting its push token row and clearing Notification
+ * Center happen only once the claim has been checked. Every real
  * sender ends the sessions BEFORE it sends (apps/web/src/server/services/
  * sessions.ts and the sign-out, password and platform paths), so for a real
  * message the Auth server no longer knows this session. The web listener

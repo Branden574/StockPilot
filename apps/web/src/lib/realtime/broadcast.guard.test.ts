@@ -1,4 +1,5 @@
 // Re-pinned by feat/private-realtime-channels-web: the sent topics are read from the topic literals of lib/realtime/broadcast.ts.
+// Re-pinned by phone/private-session-channels
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -23,6 +24,9 @@ function files(dir: string): string[] {
     return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [full] : [];
   });
 }
+
+/** Topics the server still sends for earlier app versions; no current client joins them. */
+const KEPT_FOR_EARLIER_APP_VERSIONS: string[] = ['perms:*'];
 
 const normalize = (topic: string) => topic.replace(/\$\{[^}]*\}/g, '*');
 
@@ -63,7 +67,29 @@ describe('every channel the web server sends on is joined by a client', () => {
     expect(joined.size).toBeGreaterThan(0);
   });
 
-  it.each([...sent])('%s is joined by a client', (topic) => {
-    expect(joined.has(topic)).toBe(true);
+  it.each([...sent].filter((topic) => !KEPT_FOR_EARLIER_APP_VERSIONS.includes(topic)))(
+    '%s is joined by a client',
+    (topic) => {
+      expect(joined.has(topic)).toBe(true);
+    },
+  );
+
+  // The topics the server still sends for earlier app versions; no current client joins them.
+  it('lists exactly the one topic kept for earlier app versions', () => {
+    expect(KEPT_FOR_EARLIER_APP_VERSIONS).toEqual(['perms:*']);
   });
+
+  it.each(KEPT_FOR_EARLIER_APP_VERSIONS)(
+    '%s is still sent by the server (remove it from KEPT_FOR_EARLIER_APP_VERSIONS when the server stops sending it)',
+    (topic) => {
+      expect(sent.has(topic)).toBe(true);
+    },
+  );
+
+  it.each(KEPT_FOR_EARLIER_APP_VERSIONS)(
+    '%s is joined by no current client (a topic a client joins does not belong in KEPT_FOR_EARLIER_APP_VERSIONS)',
+    (topic) => {
+      expect(joined.has(topic)).toBe(false);
+    },
+  );
 });

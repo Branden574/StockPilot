@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase';
+import { supabase } from './supabase';
 
 /**
  * Ensure the realtime socket carries the user's JWT BEFORE a
@@ -25,5 +25,29 @@ export async function ensureRealtimeAuth(): Promise<void> {
   } catch {
     // Never block a screen on realtime plumbing — worst case the
     // subscription joins anon and the screen falls back to manual refresh.
+  }
+}
+
+/**
+ * ensureRealtimeAuth, then keep the token on the socket in step: a refreshed
+ * or new token is pushed as it arrives, until the returned function is called.
+ * For a PRIVATE channel, which is joined with the person's token and refused
+ * without it. supabase-js pushes these events itself too; this makes the
+ * listener's own guarantee explicit and survives a client that does not.
+ * Never throws; the returned function always exists.
+ */
+export async function startRealtimeAuthSync(): Promise<() => void> {
+  await ensureRealtimeAuth();
+  try {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') && session?.access_token) {
+        void Promise.resolve(supabase.realtime.setAuth(session.access_token)).catch(() => undefined);
+      }
+    });
+    return () => subscription.unsubscribe();
+  } catch {
+    return () => undefined;
   }
 }

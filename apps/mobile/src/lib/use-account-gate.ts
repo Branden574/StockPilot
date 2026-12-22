@@ -75,8 +75,8 @@ import type { AuthProbeResult } from './account-disabled-probe';
  *   4. the live eviction broadcast, via useSessionRevocation's onTargeted
  *      override. This is the ONLINE fast path: the broadcast NAMES the reason,
  *      and `onSessionRevoked` below believes it only once the probe has
- *      corroborated that the session really is gone (the channel is public and
- *      therefore forgeable — see gateForRevocation).
+ *      corroborated that the session really is gone (the reason is a claim that
+ *      the probe confirms — see gateForRevocation).
  *
  * They funnel into the same gate state, and the eviction — including the
  * terminal rejection of the offline outbox — runs exactly once per transition
@@ -182,8 +182,7 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
    *
    * The broadcast is the only thing that can name the reason — after the
    * server-side revoke, the probe below can never answer `user_banned` — but
-   * the channel is public and therefore forgeable, so the reason is a claim and
-   * the probe is the corroboration. gateForRevocation owns that judgement; this
+   * the reason is a claim and the probe is the corroboration. gateForRevocation owns that judgement; this
    * just supplies both inputs and applies the verdict.
    *
    * Returning false hands the listener back its ordinary force-logout, which is
