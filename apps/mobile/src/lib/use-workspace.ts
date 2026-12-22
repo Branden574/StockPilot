@@ -5,6 +5,7 @@ import { accountEpoch, endAccountEpoch } from './account-epoch';
 import { useAuth } from './auth-context';
 import { cycleCountSync } from './cycle-count-sync';
 import { deleteOrgData } from './db';
+import { clearSessionFiles } from './session-files-wipe';
 import { refreshEnabledModules } from './enabled-modules';
 import { noteHoldWorkspace, setUpHoldIn } from './set-up-hold';
 import { readSessionForMembership, signedInSessionId } from './membership-read-session';
@@ -965,6 +966,9 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
       // one while only the phone's own store is failing.
       console.warn('[workspace] the cache repair failed; it stays owed for the next load', err);
     }
+    // The last report export and scan print files go with the repair too
+    // (S154); best-effort, and the photos and the record stay as above.
+    await clearSessionFiles();
     forgetWorkspacePicks();
     await rereadSavedAccess();
     // Recorded done once this wipe has worked: it was asked for after this

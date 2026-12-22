@@ -93,6 +93,13 @@
 begin;
 
 select plan(72);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.item_display_group_members',
+  'public.item_display_groups'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA   '\'04000000-0000-0000-0000-00000000000a\''
 \set orgB   '\'04000000-0000-0000-0000-00000000000b\''
@@ -584,7 +591,8 @@ select is(
     where n.nspname not in ('pg_catalog', 'information_schema')
       and n.nspname !~ '^pg_(toast_)?temp_'
       and regexp_replace(p.prosrc, '--[^\n]*', '', 'g') ~* 'item_display_group'),
-  'public._display_grouping_apply,public.item_grouping_preview,public.tg_item_display_group_members_consistency',
+  -- Re-pinned by feat/list-pages-keep-groups-whole: inventory_list_page is added to the expected list: it reads display groups to build units (0631).
+  'public._display_grouping_apply,public.inventory_list_page,public.item_grouping_preview,public.tg_item_display_group_members_consistency',
   'G7: no function outside 0400 reads display groups: not the exchange selector, PO import, Book Order Totals, the report RPCs, the stock functions or the order catalog (a group is never a family, a kit, a substitute or an identity)');
 select is(
   (select string_agg(distinct lower(m[2]) collate "C", ',' order by lower(m[2]) collate "C")

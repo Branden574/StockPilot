@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 import { createHash } from 'node:crypto';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,7 +28,7 @@ const h = vi.hoisted(() => ({
   withApiContext: vi.fn(),
   readVerifiedTokenClaims: vi.fn(),
   emitAuthAudit: vi.fn(async (_p: Record<string, unknown>) => undefined),
-  broadcastToChannel: vi.fn(async (..._a: unknown[]) => undefined),
+  broadcastSessionsRevoked: vi.fn(async (..._a: unknown[]) => undefined),
   reportError: vi.fn(async (..._a: unknown[]) => undefined),
   rpc: vi.fn(),
   log: [] as string[],
@@ -46,9 +47,9 @@ vi.mock('@/lib/auth/verified-claims', () => ({
 }));
 vi.mock('@/server/services/auth-audit', () => ({ emitAuthAudit: h.emitAuthAudit }));
 vi.mock('@/lib/realtime/broadcast', () => ({
-  broadcastToChannel: async (...a: unknown[]) => {
+  broadcastSessionsRevoked: async (...a: unknown[]) => {
     h.log.push('broadcast');
-    return h.broadcastToChannel(...a);
+    return h.broadcastSessionsRevoked(...a);
   },
 }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.reportError }));
@@ -133,7 +134,7 @@ describe('POST /api/v1/auth/signed-out — who may sign other devices out', () =
   it('a cookie session (no bearer token): 401; nothing revoked, broadcast or written', async () => {
     expect((await POST(req({}))).status).toBe(401);
     expect(h.rpc).not.toHaveBeenCalled();
-    expect(h.broadcastToChannel).not.toHaveBeenCalled();
+    expect(h.broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(h.emitAuthAudit).not.toHaveBeenCalled();
   });
 
@@ -165,24 +166,49 @@ describe('POST /api/v1/auth/signed-out — the other devices', () => {
       `revoke_my_other_sessions(${JSON.stringify({ p_keep_session_id: SESSION })})`,
       'broadcast',
     ]);
-    expect(h.broadcastToChannel).toHaveBeenCalledTimes(1);
-    expect(h.broadcastToChannel).toHaveBeenCalledWith(`user:${USER}:sessions`, 'revoked', {
+    expect(h.broadcastSessionsRevoked).toHaveBeenCalledTimes(1);
+    expect(h.broadcastSessionsRevoked).toHaveBeenCalledWith(USER, {
       sessionIds: [OTHER_A, OTHER_B],
     });
-    expect(JSON.stringify(h.broadcastToChannel.mock.calls)).not.toContain(SESSION);
-    expect(JSON.stringify(h.broadcastToChannel.mock.calls)).not.toContain('keepId');
+    expect(JSON.stringify(h.broadcastSessionsRevoked.mock.calls)).not.toContain(SESSION);
+    expect(JSON.stringify(h.broadcastSessionsRevoked.mock.calls)).not.toContain('keepId');
   });
 
   it('a revoke that answered an error: no broadcast (nothing it names was ended)', async () => {
     h.revokeError = { code: '57014', message: 'canceling statement due to statement timeout' };
     expect((await POST(req())).status).toBe(200);
-    expect(h.broadcastToChannel).not.toHaveBeenCalled();
+    expect(h.broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(h.emitAuthAudit.mock.calls[0]![0]).toMatchObject({
       extra: { others_revoked: null, revoke_error: '57014' },
     });
     expect(h.reportError).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ tag: 'auth.signed_out' }),
+    );
+  });
+
+  it('the database refuses the revoke because the session owes the authenticator code (42501, aal2_required): the route still answers ok, names nobody, records revoke_error 42501 and writes the row', async () => {
+    h.revokeError = {
+      code: '42501',
+      hint: 'aal2_required',
+      message: 'Enter your authenticator code to continue.',
+    };
+    const res = await POST(req());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(h.log).toEqual([
+      'list_my_sessions',
+      `revoke_my_other_sessions(${JSON.stringify({ p_keep_session_id: SESSION })})`,
+    ]);
+    expect(h.broadcastSessionsRevoked).not.toHaveBeenCalled();
+    expect(h.emitAuthAudit).toHaveBeenCalledTimes(1);
+    expect(h.emitAuthAudit.mock.calls[0]![0]).toMatchObject({
+      event: 'user.signed_out',
+      extra: { scope: 'global', others_revoked: null, revoke_error: '42501', revoke_skipped: false },
+    });
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'auth.signed_out', level: 'warning' }),
     );
   });
 
@@ -193,7 +219,7 @@ describe('POST /api/v1/auth/signed-out — the other devices', () => {
       'list_my_sessions',
       `revoke_my_other_sessions(${JSON.stringify({ p_keep_session_id: SESSION })})`,
     ]);
-    expect(h.broadcastToChannel).not.toHaveBeenCalled();
+    expect(h.broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(h.reportError).toHaveBeenCalledTimes(1);
   });
 
@@ -201,7 +227,7 @@ describe('POST /api/v1/auth/signed-out — the other devices', () => {
     h.listed = [{ id: SESSION }];
     h.revoked = 0;
     await POST(req());
-    expect(h.broadcastToChannel).not.toHaveBeenCalled();
+    expect(h.broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(h.emitAuthAudit.mock.calls[0]![0]).toMatchObject({ extra: { others_revoked: 0 } });
   });
 
@@ -209,7 +235,7 @@ describe('POST /api/v1/auth/signed-out — the other devices', () => {
     h.readVerifiedTokenClaims.mockResolvedValue(claims({ sessionId: null }));
     expect((await POST(req())).status).toBe(200);
     expect(h.rpc).not.toHaveBeenCalled();
-    expect(h.broadcastToChannel).not.toHaveBeenCalled();
+    expect(h.broadcastSessionsRevoked).not.toHaveBeenCalled();
     expect(h.emitAuthAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         extra: expect.objectContaining({
@@ -231,7 +257,7 @@ describe('POST /api/v1/auth/signed-out — the other devices', () => {
   it('an AAL1 token is accepted (GoTrue’s own logout and revoke_my_other_sessions already accept one)', async () => {
     h.readVerifiedTokenClaims.mockResolvedValue(claims({ aal: 'aal1' }));
     expect((await POST(req())).status).toBe(200);
-    expect(h.broadcastToChannel).toHaveBeenCalledTimes(1);
+    expect(h.broadcastSessionsRevoked).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -243,7 +269,7 @@ describe('POST /api/v1/auth/signed-out — N77: a local sign-out (this phone onl
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(h.rpc).not.toHaveBeenCalled();
-    expect(h.broadcastToChannel).not.toHaveBeenCalled();
+    expect(h.broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('scope local: one user.signed_out row that says local and revoked nothing', async () => {

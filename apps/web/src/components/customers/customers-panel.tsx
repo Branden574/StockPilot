@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import { ChevronRight, Loader2, Mail, Plus, Tag, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 
+import {
+  ITEM_SEARCH_UNAVAILABLE_COPY,
+  useServerItemSearch,
+} from '@/components/inventory/server-item-picker';
 import { StatePanel } from '@/components/patterns/state-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,6 +23,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { isControlFlow } from '@/lib/control-flow';
+import {
+  CUSTOMERS_LIST_LIMIT_COPY,
+  PRICE_LISTS_LIST_LIMIT_COPY,
+  entriesCutCopy,
+} from '@/lib/list-limit-copy';
 import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import {
@@ -65,7 +74,13 @@ interface PriceRow {
 interface Props {
   customers: CustomerRow[];
   priceLists: PriceListRow[];
+  /** True when more customers exist than `customers` holds. */
+  customersCut?: boolean;
+  /** True when more price lists exist than `priceLists` holds. */
+  priceListsCut?: boolean;
   items: ItemOption[];
+  /** How many items the item box offers in all; `items` may hold only the first rows. */
+  itemsTotal?: number;
   usersByCustomer: Record<string, PortalUser[]>;
   catalogByCustomer: Record<string, CatalogRow[]>;
   pricesByList: Record<string, PriceRow[]>;
@@ -91,6 +106,11 @@ const LIST_ROW = 'flex min-h-10 items-center gap-2 px-3 py-1.5 text-[13.5px]';
 const NATIVE_SELECT =
   'border-line-strong bg-card text-foreground focus-visible:ring-ring block h-8 w-full max-w-sm rounded-md border px-2.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-11 max-sm:text-base';
 
+/** The one-sentence note under a list that shows the first rows of more. */
+function cutNote(copy: string | null) {
+  return copy ? <p className="text-muted-foreground text-[12.5px]">{copy}</p> : null;
+}
+
 function Chevron({ open }: { open: boolean }) {
   return (
     <ChevronRight
@@ -112,7 +132,10 @@ function Chevron({ open }: { open: boolean }) {
 export function CustomersPanel({
   customers,
   priceLists,
+  customersCut = false,
+  priceListsCut = false,
   items,
+  itemsTotal,
   usersByCustomer,
   catalogByCustomer,
   pricesByList,
@@ -194,6 +217,7 @@ export function CustomersPanel({
                 onToggle={() => toggle(c.id)}
                 priceLists={priceLists}
                 items={items}
+                itemsTotal={itemsTotal}
                 users={usersByCustomer[c.id] ?? []}
                 catalog={catalogByCustomer[c.id] ?? []}
                 entitled={entitled}
@@ -203,12 +227,15 @@ export function CustomersPanel({
             ))}
           </div>
         )}
+        {customersCut ? cutNote(CUSTOMERS_LIST_LIMIT_COPY) : null}
       </section>
 
       <PriceListsSection
         priceLists={priceLists}
+        cut={priceListsCut}
         pricesByList={pricesByList}
         items={items}
+        itemsTotal={itemsTotal}
         busy={busy}
         setBusy={setBusy}
       />
@@ -284,6 +311,7 @@ function CustomerCard({
   onToggle,
   priceLists,
   items,
+  itemsTotal,
   users,
   catalog,
   entitled,
@@ -295,6 +323,7 @@ function CustomerCard({
   onToggle: () => void;
   priceLists: PriceListRow[];
   items: ItemOption[];
+  itemsTotal?: number;
   users: PortalUser[];
   catalog: CatalogRow[];
   entitled: boolean;
@@ -533,7 +562,8 @@ function CustomerCard({
 
           {/* Catalog allowlist */}
           <div className="space-y-2">
-            <Label>Catalog ({catalog.length})</Label>
+            <Label>Catalog ({customer.catalog_count})</Label>
+            {cutNote(entriesCutCopy(catalog.length, customer.catalog_count))}
             {catalog.length > 0 && (
               <ul className={cn(LIST, 'max-w-xl')}>
                 {catalog.map((r) => (
@@ -564,6 +594,7 @@ function CustomerCard({
             )}
             <ItemSearchAdd
               items={items}
+              itemsTotal={itemsTotal}
               excludeIds={catalogIds}
               disabled={busy === `cat-${customer.id}`}
               onPick={(itemId) => void addToCatalog(itemId)}
@@ -580,14 +611,18 @@ function CustomerCard({
 
 function PriceListsSection({
   priceLists,
+  cut,
   pricesByList,
   items,
+  itemsTotal,
   busy,
   setBusy,
 }: {
   priceLists: PriceListRow[];
+  cut: boolean;
   pricesByList: Record<string, PriceRow[]>;
   items: ItemOption[];
+  itemsTotal?: number;
   busy: string | null;
   setBusy: (v: string | null) => void;
 }) {
@@ -663,6 +698,7 @@ function PriceListsSection({
               list={pl}
               prices={pricesByList[pl.id] ?? []}
               items={items}
+              itemsTotal={itemsTotal}
               expanded={expanded.has(pl.id)}
               onToggle={() =>
                 setExpanded((prev) => {
@@ -678,6 +714,7 @@ function PriceListsSection({
           ))}
         </div>
       )}
+      {cut ? cutNote(PRICE_LISTS_LIST_LIMIT_COPY) : null}
     </section>
   );
 }
@@ -686,6 +723,7 @@ function PriceListCard({
   list,
   prices,
   items,
+  itemsTotal,
   expanded,
   onToggle,
   busy,
@@ -694,6 +732,7 @@ function PriceListCard({
   list: PriceListRow;
   prices: PriceRow[];
   items: ItemOption[];
+  itemsTotal?: number;
   expanded: boolean;
   onToggle: () => void;
   busy: string | null;
@@ -773,7 +812,7 @@ function PriceListCard({
         <div className="min-w-0 flex-1">
           <span className="text-foreground text-[13.5px] font-medium">{list.name}</span>
           <span className="text-muted-foreground ml-2 text-[12.5px]">
-            {prices.length} priced items
+            {list.item_count} priced items
           </span>
         </div>
       </button>
@@ -783,6 +822,7 @@ function PriceListCard({
           id={`price-list-${list.id}-detail`}
           className="border-border space-y-3 border-t px-[18px] pb-5 pt-4"
         >
+          {cutNote(entriesCutCopy(prices.length, list.item_count))}
           {prices.length > 0 && (
             <ul className={cn(LIST, 'max-w-xl')}>
               {prices.map((p) => (
@@ -848,6 +888,7 @@ function PriceListCard({
           ) : (
             <ItemSearchAdd
               items={items}
+              itemsTotal={itemsTotal}
               excludeIds={pricedIds}
               disabled={false}
               onPickItem={(item) => setPendingItem(item)}
@@ -875,6 +916,7 @@ export const ITEM_MATCH_ROW =
 
 function ItemSearchAdd({
   items,
+  itemsTotal,
   excludeIds,
   disabled,
   onPick,
@@ -882,21 +924,32 @@ function ItemSearchAdd({
   placeholder,
 }: {
   items: ItemOption[];
+  /** How many items the box offers in all; `items` may hold only the first rows. */
+  itemsTotal?: number;
   excludeIds: Set<string>;
   disabled: boolean;
   onPick?: (itemId: string) => void;
   onPickItem?: (item: ItemOption) => void;
   placeholder: string;
 }) {
-  const [query, setQuery] = React.useState('');
-  const matches = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return items
-      .filter((i) => !excludeIds.has(i.id))
-      .filter((i) => i.name.toLowerCase().includes(q) || (i.sku ?? '').toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [query, items, excludeIds]);
+  // The shared picker's behaviour (components/inventory/server-item-picker.tsx):
+  // 2 or more characters ask the server, fewer filter the loaded rows, a failed
+  // request falls back to them and says so. This box lists once something is
+  // typed, so an empty box shows no rows; at most 8 are drawn.
+  const search = useServerItemSearch({
+    set: 'customer-items',
+    active: true,
+    items,
+    itemsTotal,
+    excludeIds,
+    emptyList: 'none',
+  });
+  const { query, setQuery } = search;
+  const matches: ItemOption[] = search.rows.slice(0, 8).map((r) => ({
+    id: r.id,
+    name: r.name,
+    sku: r.sku ?? null,
+  }));
 
   return (
     <div className="max-w-xl">
@@ -907,6 +960,19 @@ function ItemSearchAdd({
         aria-label={placeholder}
         disabled={disabled}
       />
+      {search.failed && (
+        <p role="status" className="text-warning mt-1 text-[12px]">
+          {ITEM_SEARCH_UNAVAILABLE_COPY}
+        </p>
+      )}
+      {search.pending && matches.length === 0 && (
+        <p role="status" className="text-muted-foreground mt-1 text-[12px]">
+          Searching…
+        </p>
+      )}
+      {search.cutCopy && (
+        <p className="text-muted-foreground mt-1 text-[12px]">{search.cutCopy}</p>
+      )}
       {matches.length > 0 && (
         <ul className="border-border bg-popover divide-border mt-1 divide-y overflow-hidden rounded-lg border">
           {matches.map((m) => (

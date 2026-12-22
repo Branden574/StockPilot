@@ -465,7 +465,8 @@ select is(
   end if;
 $b0$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.approve_order_request(uuid)')),
-  '96e1b3bac997a88e9ac7e230d14f43af|1b299ee4d3c420335fde7bc5ca7d21bd',
+  -- Re-pinned by 0613: the md5(prosrc) pins of approve_order_request 96e1b3ba->44afdfe7 and approve_partial 155e9e79->e83771e7 moved, with the second value of R1 and R2 (1b299ee4->86d7f7fc, c986c4f7->574b8a7a); 0613 adds the session check first to each body and nothing else (its test H2 proves it).
+  '44afdfe7c3952a7eea4a9bf39a90a203|86d7f7fc39236bc645c5366c17f9074e',
   'R1: approve_order_request has slice E''s body (md5 0fb614dd), and removing the added text gives production''s body exactly (7883f466): the warehouse term is the only change');
 
 select is(
@@ -483,7 +484,7 @@ select is(
   end if;
 $b0$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.approve_partial(uuid)')),
-  '155e9e7985033b6030248760261a6a9c|c986c4f7f427844a885f36247c4ccdaa',
+  'e83771e70fc3a8448f3f7a541c60eb83|574b8a7ab24319ced220c570099b343d',
   'R2: approve_partial has slice E''s body (md5 897c5329), and removing the added text gives production''s body exactly (40ca0878): the warehouse term is the only change');
 
 select is(

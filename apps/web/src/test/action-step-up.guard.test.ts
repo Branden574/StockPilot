@@ -203,6 +203,11 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       'Joins the organization a single-use invitation names. It returns no organization data, and every page after it asks for the code.',
   },
+  'server/actions/team.ts#sendInviteSignupCodeAction': {
+    kind: 'before-the-code',
+    reason:
+      'Emails a sign-up code to the invited address of a live invitation, signed out: no session, no organization data in the answer.',
+  },
   'server/actions/team.ts#acceptInviteWithSignupAction': {
     kind: 'before-the-code',
     reason: 'Creates the invited account and joins it: a new account has no authenticator.',
@@ -335,6 +340,12 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/actions/platform/permission-exceptions.ts#setOrderItemsAccessAction': {
     kind: 'platform',
     reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
+  },
+  // Re-pinned by web/platform-account-recovery
+  'server/actions/platform/account-recovery.ts#recoverAccountAccessAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the account's typed email.",
   },
   'server/actions/platform/users.ts#disableUserAccountAction': {
     kind: 'platform',

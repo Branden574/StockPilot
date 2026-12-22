@@ -16,6 +16,14 @@
 
 begin;
 select plan(14);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag; the file raises it once for its transaction, as the placing function does in the product.
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.approvals'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA  '\'03630000-0000-0000-0000-00000000000a\''
 \set u_req '\'03630000-0000-0000-0000-0000000000a1\''

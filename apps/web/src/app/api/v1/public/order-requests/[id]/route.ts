@@ -4,8 +4,9 @@ import { clientIpFromRequest } from '@/lib/client-ip';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { secretsEqual } from '@/lib/secrets-equal';
 import { sha256Hex } from '@/lib/token-hash';
-import { readOrderSecrets } from '@/server/lib/order-secrets';
+import { ensureReturnToken, readOrderSecrets, resolveReturnToken } from '@/server/lib/order-secrets';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,10 +35,7 @@ const ONE_HOUR_MS = 60 * 60 * 1000;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
@@ -138,7 +136,7 @@ export async function GET(
   const tokenHash = sha256Hex(token);
   // Whether the caller holds the request's OWN credential (not a catalog or
   // link token many people share): only then is the return link handed out.
-  const byOwnTrackToken = trackToken !== null && token === trackToken;
+  const byOwnTrackToken = trackToken !== null && secretsEqual(token, trackToken);
   let authorized = byOwnTrackToken;
   if (!authorized) {
     const { data: orgMatch } = await admin
@@ -184,11 +182,7 @@ export async function GET(
          item:inventory_items!item_id (name)`,
       )
       .eq('order_request_id', id),
-    admin
-      .from('warehouses')
-      .select('name')
-      .eq('id', h.warehouse_id)
-      .maybeSingle(),
+    admin.from('warehouses').select('name').eq('id', h.warehouse_id).maybeSingle(),
   ]);
 
   type LineRow = {
@@ -197,14 +191,11 @@ export async function GET(
     quantity_fulfilled: number | string;
     /** 0153: units applied against closed returns (the requester made them). */
     returned_quantity: number | string | null;
-    item:
-      | { name?: string }
-      | { name?: string }[]
-      | null;
+    item: { name?: string } | { name?: string }[] | null;
   };
   const lines = ((linesRes.data ?? []) as LineRow[]).map((row) => {
     const itemField = row.item;
-    const item = Array.isArray(itemField) ? itemField[0] ?? null : itemField;
+    const item = Array.isArray(itemField) ? (itemField[0] ?? null) : itemField;
     return {
       itemName: item?.name ?? 'Item',
       quantityRequested: Number(row.quantity_requested) || 0,
@@ -215,8 +206,7 @@ export async function GET(
     };
   });
 
-  const warehouseName =
-    (whRes.data as { name?: string } | null)?.name ?? null;
+  const warehouseName = (whRes.data as { name?: string } | null)?.name ?? null;
 
   // I9: don't leak the manager-typed `denied_reason` to the public
   // requester. The reason often contains internal-only context
@@ -227,16 +217,14 @@ export async function GET(
   // Future enhancement: per-request `share_denied_reason_with_requester`
   // opt-in flag on the manager actions panel — until then, default
   // private.
-  const sanitizedDeniedReason =
-    h.status === 'denied' ? 'Your request was not approved.' : null;
+  const sanitizedDeniedReason = h.status === 'denied' ? 'Your request was not approved.' : null;
 
   // Returns-access Unit A: surface the requester's own self-service return
   // link on the tracking page. Only when the order is terminal-fulfilled —
   // 'completed', or the legacy 'delivered' status every other returns surface
   // also treats as returnable — with at least one fulfilled unit, a
-  // return_token was minted (0156 — happens on completion when the returns
-  // module is on), AND the org still has the module enabled (the portal 404s
-  // without it — never render a dead link). Only for a read authorized by the
+  // return link that exists or is created here (below), AND the org still has
+  // the module enabled (the portal 404s without it — never render a dead link). Only for a read authorized by the
   // request's OWN track token (what the status emails embed): the return
   // token files a return as the requester, while a catalog or link token is
   // shared by everyone the link reached and the order id and requester email
@@ -251,12 +239,18 @@ export async function GET(
   // `returnPathUnavailable` tells the page to say the link could not be
   // checked and to offer another try. Set only for the caller who would
   // otherwise get the link.
+  //
+  // An order handed over with Returns on and no stored link gets one here, for
+  // the same caller (the order's own track token), once every gate above and
+  // the module read below has passed: the link is created through
+  // order_return_token_ensure, which returns a live code unchanged, never
+  // replaces one, sends no email and claims no marker. When it cannot be
+  // created the link is left out and the page offers "Check again".
   let returnPath: string | null = null;
   let returnPathUnavailable = false;
   if (
     byOwnTrackToken &&
     (h.status === 'completed' || h.status === 'delivered') &&
-    returnToken &&
     lines.some((l) => l.quantityFulfilled > 0)
   ) {
     const { data: returnsMod, error: returnsModError } = await admin
@@ -267,7 +261,8 @@ export async function GET(
       .eq('enabled', true)
       .maybeSingle();
     if (returnsModError) {
-      returnPathUnavailable = true;
+      // Told to the page only for an order that has a link to hand out.
+      if (returnToken) returnPathUnavailable = true;
       void reportError(new Error('public order-read: returns module state unreadable'), {
         tag: 'public.order-read.returns-module',
         level: 'warning',
@@ -276,7 +271,25 @@ export async function GET(
         extra: { code: returnsModError.code ?? null },
       });
     } else if (returnsMod) {
-      returnPath = `/returns/request/${returnToken}`;
+      let created = true;
+      if (!returnToken) {
+        created = (await ensureReturnToken(admin, h.id)) !== null;
+        if (!created) {
+          returnPathUnavailable = true;
+          void reportError(new Error('public order-read: return link could not be created'), {
+            tag: 'public.order-read.return-link-create',
+            level: 'warning',
+            organizationId: orgId,
+          });
+        }
+      }
+      if (created) {
+        // The link handed out is a live one (0552): the stored code while it
+        // opens, a new code when the stored one no longer does.
+        const live = await resolveReturnToken(admin, h.id);
+        if (live) returnPath = `/returns/request/${live}`;
+        else returnPathUnavailable = true;
+      }
     }
   }
 

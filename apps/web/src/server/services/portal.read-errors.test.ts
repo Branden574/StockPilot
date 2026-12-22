@@ -69,7 +69,8 @@ vi.mock('@/server/services/returns-requester', () => ({
 function table(name: string, single: Answer, list: Answer) {
   const q: Record<string, unknown> = {};
   const self = () => q;
-  for (const m of ['select', 'eq', 'is']) q[m] = self;
+  // Re-pinned by fix/portal-opens-the-first-accepted-customer: the reads are ordered, bounded and batched, so the stub answers order, limit and in with lists.
+  for (const m of ['select', 'eq', 'is', 'in', 'order', 'limit']) q[m] = self;
   q.update = () => {
     state.updates.push(name);
     return q;
@@ -88,10 +89,14 @@ vi.mock('@/lib/supabase/admin', () => ({
         return table(
           name,
           { data: { module_id: 'b2b_portal', settings: null }, error: null },
-          { data: [], error: null },
+          { data: [{ organization_id: ORG, module_id: 'b2b_portal', settings: null }], error: null },
         );
       }
-      if (name === 'organizations') return table(name, state.org, { data: [], error: null });
+      if (name === 'organizations')
+        return table(name, state.org, {
+          data: state.org.data ? [{ id: ORG, ...(state.org.data as object) }] : [],
+          error: state.org.error,
+        });
       return table(name, { data: null, error: null }, { data: [], error: null });
     },
   }),
@@ -216,6 +221,7 @@ describe('resolvePortalContext: the organization read', () => {
       customerId: CUSTOMER,
       organizationId: ORG,
     });
-    expect(state.updates).toEqual(['customer_users']);
+    // Re-pinned by fix/portal-invite-opens-its-workspace-web: a visit opens the person's only mapping and stores no acceptance.
+    expect(state.updates).toEqual([]);
   });
 });

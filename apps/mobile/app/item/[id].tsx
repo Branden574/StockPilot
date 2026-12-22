@@ -493,11 +493,13 @@ async function resolveLocationNames(orgId: string, ids: string[]): Promise<Map<s
  * (`receipts` → embedded `purchase_orders(po_number)`), same org scope, same
  * one-batched-`.in()`-query shape as the other resolvers above.
  *
- * RLS verified: `receipts_select` (mig 0012) and `purchase_orders_select`
- * (mig 0003/0140) both grant SELECT to any accepted org member — NOT
- * manager+-gated like `audit_logs` — so this runs for every role including
- * staff/viewer under their own JWT (this file's plain `supabase` client,
- * never the service role). Errors (network, unexpected RLS change, etc.)
+ * RLS verified: `receipts_select` (mig 0560) follows the member's warehouses
+ * (an organization-wide read for manager rank and above) and
+ * `purchase_orders_select` (mig 0003/0140) grants SELECT to any accepted org
+ * member — NOT manager+-gated like `audit_logs` — so this runs for every role
+ * including staff/viewer under their own JWT (this file's plain `supabase`
+ * client, never the service role); a receipt outside the member's warehouses
+ * is simply not returned. Errors (network, unexpected RLS change, etc.)
  * degrade to an empty map exactly like every other resolver in this file —
  * `receiptLineSummary` then falls back to the masked 'PO receipt' label,
  * never the raw uuid.

@@ -11,13 +11,19 @@ import { sendEmail } from '@/lib/email/resend';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
+import { assertInviteMailAllowed } from '@/server/services/lib/invite-mail-limits';
 import { fetchAllRowsByIds } from '@/server/services/lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING } from '@/server/services/lib/lookup-ceiling';
 import { inviteIsClosed } from '@/lib/people/invite-closed';
 import { orderBusyRefusal } from '@/server/services/lib/order-busy';
 import { postgrestErrorText } from '@/server/services/lib/postgrest-error';
 
-import { type Role } from '@stockpilot/core';
+import {
+  canSeeAuthenticatorSetUp,
+  readAuthenticatorSetUpRows,
+  type AuthenticatorSetUpState,
+  type Role,
+} from '@stockpilot/core';
 import { z } from 'zod';
 
 import { audit, insertAuditRowReported } from './audit';
@@ -29,11 +35,28 @@ import {
   withContext,
   type ServiceContext,
 } from './context';
+import { assertOwnerOrAdminHolding } from './lib/organization-setup-gate';
 
 /** setMemberCharterAssignments for a caller below admin: the database lets
  *  only owners and admins write a member's charter rows. */
 export const MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY =
   "Only owners and admins can change a member's charters.";
+
+/** An invite, a revoke or a resend by a member below admin who holds
+ *  members:invite: the invite rules ask the admin role beside the permission. */
+export const TEAM_INVITES_OWNER_ADMIN_ONLY_COPY = 'Only owners and admins can manage invitations.';
+
+/** A role or delivery driver change by a member below admin who holds
+ *  members:update_role: the member update rule asks the admin role. */
+export const TEAM_ROLE_OWNER_ADMIN_ONLY_COPY =
+  "Only owners and admins can change a member's role or delivery driver setting.";
+
+/** A removal by a member below admin who holds members:remove. */
+export const TEAM_REMOVE_OWNER_ADMIN_ONLY_COPY = 'Only an owner or admin can remove a member.';
+
+/** A warehouse access change by a member below admin who holds members:invite. */
+export const TEAM_WAREHOUSE_ACCESS_OWNER_ADMIN_ONLY_COPY =
+  "Only owners and admins can change a member's warehouse access.";
 
 /** setMemberCharterAssignments when its delete removed none of the rows it
  *  was asked to remove: they were already gone. Nothing is audited. */
@@ -253,6 +276,46 @@ export class TeamService {
     return data ?? [];
   }
 
+  /**
+   * The Authenticator set-up list of the Team page: the members with no
+   * verified authenticator, and whether the organization's setting asks their
+   * role for one (migration 0628, members_without_authenticator). Offered only
+   * to an owner or admin who holds members:invite (core
+   * canSeeAuthenticatorSetUp, from the role and effective permissions the
+   * request context already holds): the permission is asserted first, as the
+   * pending invitations do, and for anyone else the answer is undefined, the
+   * database function is not called and nothing is reported. Decided here so
+   * the page keeps its single Promise.all wave. Read through the member's own
+   * client with the context's organization and nothing else. An error or an
+   * answer that is not a list is a failed read, reported by its code only: the
+   * page shows "could not load" for this section and keeps the rest.
+   */
+  async listMembersWithoutAuthenticator(): Promise<AuthenticatorSetUpState | undefined> {
+    assertPermission(this.ctx, 'members:invite');
+    if (!canSeeAuthenticatorSetUp(this.ctx.role, this.ctx.permissions)) return undefined;
+    const { data, error } = await this.ctx.supabase.rpc('members_without_authenticator', {
+      p_organization_id: this.ctx.organizationId,
+    });
+    if (error) {
+      const code = (error as { code?: string | null }).code ?? '';
+      void reportError(new Error(`members_without_authenticator failed (${code || 'no code'})`), {
+        tag: 'team.authenticator-set-up',
+        organizationId: this.ctx.organizationId,
+        extra: { code: code || null },
+      });
+      return { kind: 'failed' };
+    }
+    const rows = readAuthenticatorSetUpRows(data);
+    if (rows === null) {
+      void reportError(new Error('members_without_authenticator answered an unreadable list'), {
+        tag: 'team.authenticator-set-up',
+        organizationId: this.ctx.organizationId,
+      });
+      return { kind: 'failed' };
+    }
+    return { kind: 'ok', rows };
+  }
+
   async invite(params: {
     email: string;
     role: Exclude<Role, 'owner'>;
@@ -278,7 +341,7 @@ export class TeamService {
     allWarehouses?: boolean;
     message?: string;
   }) {
-    assertPermission(this.ctx, 'members:invite');
+    assertOwnerOrAdminHolding(this.ctx, 'members:invite', TEAM_INVITES_OWNER_ADMIN_ONLY_COPY);
 
     const normalizedEmail = params.email.toLowerCase().trim();
     const allWarehouses = params.allWarehouses === true;
@@ -338,6 +401,8 @@ export class TeamService {
     if (existingInvite) {
       throw new ServiceError('conflict', 'An active invite already exists for that email.');
     }
+
+    await assertInviteMailAllowed(this.ctx);
 
     // 16 bytes = 22 base64url chars (~128 bits of entropy). Matches the
     // 256-bit standard used elsewhere (order-requests public_request_token)
@@ -453,7 +518,7 @@ export class TeamService {
   }
 
   async revokeInvite(inviteId: string) {
-    assertPermission(this.ctx, 'members:invite');
+    assertOwnerOrAdminHolding(this.ctx, 'members:invite', TEAM_INVITES_OWNER_ADMIN_ONLY_COPY);
     // The deleted row is asked back (S41): a filtered delete that matches no
     // row is not an error, so only the returned row proves an invite of this
     // organization was revoked. Its address and role go into the audit row,
@@ -490,7 +555,7 @@ export class TeamService {
    * onboarding.
    */
   async resendInvite(inviteId: string): Promise<{ acceptUrl: string }> {
-    assertPermission(this.ctx, 'members:invite');
+    assertOwnerOrAdminHolding(this.ctx, 'members:invite', TEAM_INVITES_OWNER_ADMIN_ONLY_COPY);
 
     const { data: invite, error: fetchErr } = await this.ctx.supabase
       .from('organization_invites')
@@ -516,6 +581,8 @@ export class TeamService {
     if (invite.revoked_at) {
       throw new ServiceError('conflict', WITHDRAWN_INVITE_MESSAGE);
     }
+
+    await assertInviteMailAllowed(this.ctx);
 
     // Refresh the expiry so a recipient who acts on a re-sent email
     // doesn't immediately hit "invite expired". The reminder email states
@@ -636,7 +703,7 @@ export class TeamService {
   }
 
   async updateMemberRole(memberId: string, role: Role) {
-    assertPermission(this.ctx, 'members:update_role');
+    assertOwnerOrAdminHolding(this.ctx, 'members:update_role', TEAM_ROLE_OWNER_ADMIN_ONLY_COPY);
     await assertRoleUnchanged(this.ctx);
     if (role === 'owner') {
       throw new ServiceError('forbidden', 'Use transferOwnership to assign owner');
@@ -706,7 +773,7 @@ export class TeamService {
    * marking yourself a driver is harmless and common for small teams.
    */
   async setDeliveryDriver(memberId: string, isDriver: boolean) {
-    assertPermission(this.ctx, 'members:update_role');
+    assertOwnerOrAdminHolding(this.ctx, 'members:update_role', TEAM_ROLE_OWNER_ADMIN_ONLY_COPY);
     const { data: row, error } = await this.ctx.supabase
       .from('organization_members')
       .update({ is_delivery_driver: isDriver })
@@ -731,7 +798,7 @@ export class TeamService {
   }
 
   async removeMember(memberId: string) {
-    assertPermission(this.ctx, 'members:remove');
+    assertOwnerOrAdminHolding(this.ctx, 'members:remove', TEAM_REMOVE_OWNER_ADMIN_ONLY_COPY);
     await assertRoleUnchanged(this.ctx);
     const { data: target } = await this.ctx.supabase
       .from('organization_members')
@@ -785,7 +852,7 @@ export class TeamService {
       }
       // The Remove dialog says the same when its read is refused
       // (REMOVE_MEMBER_COPY.forbidden).
-      throw new ServiceError('forbidden', 'Only an owner or admin can remove a member.');
+      throw new ServiceError('forbidden', TEAM_REMOVE_OWNER_ADMIN_ONLY_COPY);
     }
 
     // Belt-and-braces cleanup of per-warehouse access grants for the
@@ -1224,7 +1291,11 @@ export class TeamService {
     allWarehouses: boolean;
     warehouseId?: string | null;
   }): Promise<void> {
-    assertPermission(this.ctx, 'members:invite');
+    assertOwnerOrAdminHolding(
+      this.ctx,
+      'members:invite',
+      TEAM_WAREHOUSE_ACCESS_OWNER_ADMIN_ONLY_COPY,
+    );
 
     if (!params.allWarehouses && !params.warehouseId) {
       throw new ServiceError(

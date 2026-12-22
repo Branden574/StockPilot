@@ -98,6 +98,8 @@
 begin;
 
 select plan(88);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag, so the file raises it once for its transaction (as the placing function does in the product); and the AL10d trigger census of order_requests gains the order header entry gate (13 rows to 14).
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
 
 \set orgA   '\'03870000-0000-0000-0000-00000000000a\''
 \set orgZ   '\'03870000-0000-0000-0000-00000000000b\''
@@ -577,8 +579,9 @@ select is(
   || '|REFERENCES(any column)=' || has_any_column_privilege('authenticated', 'public.order_requests', 'REFERENCES')::text,
   -- Re-pinned by 0388 (was INSERT=true): 0388 replaces table INSERT with
   -- INSERT on the 13 columns create_order_request names (0388 N1).
-  'DELETE=true,INSERT=false,MAINTAIN=false,REFERENCES=false,SELECT=true,TRIGGER=false,TRUNCATE=false,UPDATE=false|REFERENCES(any column)=false',
-  'A9c: authenticated holds no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN and no table UPDATE or INSERT (0388: INSERT on 13 columns), and keeps table SELECT and DELETE');
+  -- Re-pinned by 0547 (docket S3): authenticated holds no DELETE on order_requests (its delete policy is using (false)).
+  'DELETE=false,INSERT=false,MAINTAIN=false,REFERENCES=false,SELECT=true,TRIGGER=false,TRUNCATE=false,UPDATE=false|REFERENCES(any column)=false',
+  'A9c: authenticated holds no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN and no table UPDATE or INSERT (0388: INSERT on 13 columns), no DELETE (0547), and keeps table SELECT');
 select is(
   (select string_agg(a.attname, ',' order by a.attname)
      from pg_attribute a
@@ -846,9 +849,10 @@ select is(
   -- before the transition trigger and this guard; it only moves a captured
   -- image into order_request_secrets, which no later trigger reads, and an
   -- API role can name neither column (the 0414 suite's C5).
+  -- Re-pinned by db/order-rental-line-refusals: the approval rule for rental lines (trg_order_requests_zzz_rental_line_refusal) fires after both replacement guards and before the link guard; the census below gains its row (14 rows to 15).
   array['order_requests_set_updated_at', 'trg_order_requests_requester_deleted', 'trg_order_requests_signature_image_capture',
         'trg_order_requests_validate_transition', 'trg_order_requests_workflow_guard', 'trg_order_requests_zz_replacement_header',
-        'trg_order_requests_zz_replacement_status', 'trg_zz_order_requests_replacement_link_upd'],
+        'trg_order_requests_zz_replacement_status', 'trg_order_requests_zzz_rental_line_refusal', 'trg_zz_order_requests_replacement_link_upd'],
   'AL10c: the BEFORE UPDATE row triggers fire in this order (by name): the transition trigger before the guard, the 0396 header guard, gate and link guard after both, the 0414 image capture before all three');
 select is(
   (select md5(string_agg(t.tgname::text || '|' || t.tgfoid::regproc::text || '|' || t.tgenabled::text || '|' || t.tgtype::text, E'\n' order by t.tgname))
@@ -876,7 +880,7 @@ select is(
   -- signature_data_url, signed_at, FOR EACH ROW: tgtype 19). Computed on
   -- the migration scratch stack, 2026-10-24, and reproduced offline from
   -- main's twelve rows (which give 5523a443...|12) plus that one row.
-  'e2374793f33639637e2f893eb5383ead|13',
+  '900678c8870803e326dd4ffe18eab062|15',
   'AL10d: order_requests carries exactly its five earlier triggers, the guard, 0388''s marker trigger, 0396''s five replacement triggers and 0414''s image capture (census e6ea64a2...|5 plus eight rows)');
 select is(
   coalesce(obj_description('public.tg_order_requests_workflow_guard()'::regprocedure, 'pg_proc') ~ '0387', false)::text || ','
@@ -895,11 +899,12 @@ select is(
   -- Re-pinned by 0416 (was 7883f466ae2642cbb4664ebc473e571b): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R1:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  E'approve_order_request(uuid)|96e1b3bac997a88e9ac7e230d14f43af|true\n'
+  -- Re-pinned by 0613: the md5(prosrc) pins of approve_order_request 96e1b3ba->44afdfe7, approve_partial 155e9e79->e83771e7 moved; 0613 adds the session check first to each body and nothing else (its test H2 proves it).
+  E'approve_order_request(uuid)|44afdfe7c3952a7eea4a9bf39a90a203|true\n'
   -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R2:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'approve_partial(uuid)|155e9e7985033b6030248760261a6a9c|true\n'
+  'approve_partial(uuid)|e83771e70fc3a8448f3f7a541c60eb83|true\n'
   -- Re-pinned by 0392 (was 1b109d535811e9a21c43d01dcc344892, 0365's body): the
   -- insert guard also refuses an admin-client (service_role) insert carrying
   -- a return token, a track token or a signature image (0392 suite G23);

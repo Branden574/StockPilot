@@ -58,13 +58,19 @@ export default async function TeamPage() {
     effectiveNavLabel('/dashboard/team', 'Team').catch(() => 'Team'),
   ]);
 
-  const [members, invites, chartersList, warehousesList, warehouseCharters] = await Promise.all([
+  const [members, invites, authenticatorSetUp, chartersList, warehousesList, warehouseCharters] =
+    await Promise.all([
     team.listMembers(),
     team.listPendingInvites(),
+    // The Authenticator set-up list (0628), read beside the members and the
+    // pending invitations, in the same wave: it is gated on the same
+    // members:invite permission, and a failed read is a state of its own
+    // section, never a page error.
+    team.listMembersWithoutAuthenticator(),
     charterSvc.list(),
     warehouseSvc.listNames(),
     whCharterSvc.listPairs(),
-  ]);
+    ]);
 
   // Load categories + grants in a second wave so the grants query can
   // scope to ACTUAL viewer user_ids (avoiding orphan rows for users
@@ -199,6 +205,7 @@ export default async function TeamPage() {
           allWarehouses: m.all_warehouses,
           isDriver: m.is_delivery_driver,
         }))}
+        authenticatorSetUp={authenticatorSetUp}
         pendingInvites={invites.map((i) => ({
           id: i.id as string,
           email: i.email as string,

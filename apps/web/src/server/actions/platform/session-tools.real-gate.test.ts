@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 // @vitest-environment node
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -73,7 +74,7 @@ vi.mock('@/lib/env', async () => {
 });
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: h.createAdmin }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.reportError }));
-vi.mock('@/lib/realtime/broadcast', () => ({ broadcastToChannel: h.broadcast }));
+vi.mock('@/lib/realtime/broadcast', () => ({ broadcastSessionsRevoked: h.broadcast }));
 vi.mock('@/lib/auth/password-reset-email', () => ({ sendPasswordResetEmail: h.sendReset }));
 vi.mock('next/navigation', () => ({
   notFound: () => {
@@ -282,7 +283,7 @@ const ENTRY_POINTS: ReadonlyArray<{
         fn: 'admin_revoke_session',
         args: { p_session_id: SESSION, p_user_id: TARGET },
       });
-      expect(h.broadcast).toHaveBeenCalledWith(`user:${TARGET}:sessions`, 'revoked', {
+      expect(h.broadcast).toHaveBeenCalledWith(TARGET, {
         sessionIds: [SESSION],
       });
     },

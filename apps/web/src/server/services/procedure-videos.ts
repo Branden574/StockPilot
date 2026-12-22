@@ -14,6 +14,7 @@ import { uploadObjectsStillNamed } from '@/server/services/upload-still-named';
 
 import { audit } from './audit';
 import { assertModuleEnabled, assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { withPhotoAddressReadSlot } from './lib/photo-address-read-gate';
 import { withStorageSignSlot } from './lib/storage-sign-limiter';
 
 export interface ProcedureVideoRow {
@@ -50,7 +51,22 @@ const SIGNED_URL_CACHE_SEC = 6 * 24 * 60 * 60;
 
 // THROWS on failure so unstable_cache never persists a null for 6 days
 // (recurring-bug pattern #6). The wrapper below catches → null per path.
+/**
+ * Key of the signer's entries.
+ *
+ * Stated key: unstable_cache keys an entry on the callback's COMPILED text plus
+ * the key parts, and the bundler renames module-level names per chunk, so any
+ * edit to this file (or to a module it imports that lands in the same chunk)
+ * could silently move every stored entry. The callback states its own text:
+ * its toString answers the constant, so the key is that constant in every chunk
+ * and every build. It moves ONLY when the constant is bumped: change it only to
+ * mean "drop every stored entry". The source pin in the test file asks the
+ * question in the same commit as any edit to the callback.
+ */
+export const PROCEDURE_VIDEO_SIGNED_KEY = 'procedure-video-signed-v2';
+
 const signProcedureVideoPath = unstable_cache(
+  Object.defineProperty(
   async (storagePath: string): Promise<string> => {
     const admin = createAdminClient();
     // The procedures list signs one poster per procedure through here; a cold
@@ -63,7 +79,10 @@ const signProcedureVideoPath = unstable_cache(
     }
     return data.signedUrl;
   },
-  ['procedure-video-signed-url-v1'],
+  'toString',
+  { value: () => PROCEDURE_VIDEO_SIGNED_KEY },
+  ),
+  [PROCEDURE_VIDEO_SIGNED_KEY],
   { revalidate: SIGNED_URL_CACHE_SEC, tags: ['procedure-video-signed-url'] },
 );
 async function cachedVideoUrl(
@@ -71,7 +90,8 @@ async function cachedVideoUrl(
   onFailure?: (err: unknown) => void,
 ): Promise<string | null> {
   try {
-    return await signProcedureVideoPath(storagePath);
+    // Reads of this kind run at most 64 at a time in one server process, shared with photo addresses (lib/photo-address-read-gate.ts).
+    return await withPhotoAddressReadSlot(() => signProcedureVideoPath(storagePath));
   } catch (err) {
     console.warn(
       `[procedure-videos] sign failed (${storagePath}): ${err instanceof Error ? err.message : String(err)}`,
@@ -124,12 +144,14 @@ export class ProcedureVideosService {
   async listForProcedureWithUrls(procedureId: string): Promise<ProcedureVideoWithUrl[]> {
     const rows = await this.listForProcedure(procedureId);
     if (rows.length === 0) return [];
-    const videoUrls = await this.signedUrls(rows.map((r) => r.storage_path));
-    const thumbPaths = rows
-      .map((r) => r.thumbnail_path)
-      .filter((p): p is string => Boolean(p));
-    const thumbUrls = thumbPaths.length > 0
-      ? await this.signedUrls(thumbPaths)
+    const videoUrls = await this.signedUrls(
+      rows.map((r) => ({ procedureId: r.procedure_id, path: r.storage_path })),
+    );
+    const thumbEntries = rows.flatMap((r) =>
+      r.thumbnail_path ? [{ procedureId: r.procedure_id, path: r.thumbnail_path }] : [],
+    );
+    const thumbUrls = thumbEntries.length > 0
+      ? await this.signedUrls(thumbEntries)
       : new Map<string, string>();
     return rows.map((r) => ({
       ...r,
@@ -139,16 +161,41 @@ export class ProcedureVideosService {
   }
 
   /**
+   * True when the path belongs to this member's organization and has the
+   * shape of the given procedure's folder, the same pins `record()` applies.
+   */
+  private ownsPath(procedureId: string, path: string): boolean {
+    if (!path.startsWith(`${this.ctx.organizationId}/`)) return false;
+    return isValidStoragePath(path, procedureVideoPathShape(this.ctx.organizationId, procedureId));
+  }
+
+  /**
    * Signed URL per path, via the module-level 6-day cache — the same URL
    * comes back for the same path across renders, so the browser can actually
-   * cache the bytes. Signing is org-agnostic (authorization happened in the
-   * RLS-scoped row selects that produced these paths).
+   * cache the bytes. Each entry names the procedure its row belongs to; only
+   * a path of this organization with that procedure's shape reaches the
+   * signer (which uses the service client). Any other path is left out, so
+   * that video or poster is missing, and the skip is reported once per call.
    */
-  async signedUrls(paths: string[]): Promise<Map<string, string>> {
-    if (paths.length === 0) return new Map();
+  async signedUrls(entries: Array<{ procedureId: string; path: string }>): Promise<Map<string, string>> {
+    if (entries.length === 0) return new Map();
+    const paths: string[] = [];
+    let skipped = 0;
+    for (const e of entries) {
+      if (this.ownsPath(e.procedureId, e.path)) paths.push(e.path);
+      else skipped += 1;
+    }
+    if (skipped > 0) {
+      void reportError(new Error('Procedure video path not signed; those videos are missing'), {
+        tag: 'procedure_videos.sign_skipped',
+        level: 'warning',
+        organizationId: this.ctx.organizationId,
+        extra: { requested: entries.length, skipped },
+      });
+    }
     let failed = 0;
     let firstError: unknown = null;
-    const entries = await Promise.all(
+    const signed = await Promise.all(
       paths.map(async (p) => {
         const url = await cachedVideoUrl(p, (err) => {
           failed += 1;
@@ -158,7 +205,7 @@ export class ProcedureVideosService {
       }),
     );
     const map = new Map<string, string>();
-    for (const entry of entries) {
+    for (const entry of signed) {
       if (entry) map.set(entry[0], entry[1]);
     }
     // A missing poster or player URL is still degraded, not fatal, but it is
@@ -179,8 +226,8 @@ export class ProcedureVideosService {
   }
 
   /** Internal helper. Single-path variant of `signedUrls`. */
-  async signedUrlFor(storagePath: string): Promise<string | null> {
-    return cachedVideoUrl(storagePath);
+  async signedUrlFor(procedureId: string, storagePath: string): Promise<string | null> {
+    return (await this.signedUrls([{ procedureId, path: storagePath }])).get(storagePath) ?? null;
   }
 
   /**

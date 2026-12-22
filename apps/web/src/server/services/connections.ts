@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { env } from '@/lib/env';
 import { EasyPostApiError, EasyPostClient } from '@/server/connectors/easypost/client';
 import { ZendeskClient } from '@/server/connectors/zendesk/client';
+import { currentSessionBinding, isOAuthProvider, mintOAuthState, oauthStateDigest } from '@/server/connectors/oauth-state';
 import { deleteConnectionSecret, putConnectionSecret } from '@/server/connectors/secret-store';
 
 import { audit } from './audit';
@@ -18,7 +19,20 @@ import {
 } from './context';
 import { INTEGRATION_WRITE_REFUSED, integrationWriteError } from './integration-events';
 
-import { CONNECTOR_REGISTRY, type ConnectorProviderId, type Permission } from '@stockpilot/core';
+import {
+  CONNECTOR_REGISTRY,
+  isAtLeast,
+  type ConnectorProviderId,
+  type Permission,
+} from '@stockpilot/core';
+
+/**
+ * What an owner or an admin is told when their Replay changed nothing and the
+ * export is still failed on a second look: the drainer moved it between the
+ * two requests, and pressing Replay again re-queues it (see replaySync). Names
+ * no table, rule or code.
+ */
+const REPLAY_RACED = 'This export changed while you pressed Replay. Try Replay again.';
 
 /**
  * Non-secret QBO chart-of-accounts ids stored under
@@ -209,7 +223,8 @@ export class ConnectionsService {
    * Lists this org's FAILED sync-log rows (status in 'error','dead') — the
    * operator dead-letter view. Unlike `list()` (member-level health), this is
    * gated on the manage permission (see assertSyncLogManage): the raw error
-   * detail + the replay capability are admin-only. Newest first.
+   * detail + the replay capability are for Manage integrations or Manage
+   * shipping. Newest first.
    */
   async listFailedSyncs(limit = 50): Promise<{ rows: FailedSyncRow[] }> {
     this.assertSyncLogManage();
@@ -244,23 +259,28 @@ export class ConnectionsService {
   /**
    * Replays a dead-lettered/errored sync-log row: resets it to status='pending',
    * attempts=0, next_attempt_at=null so the cron drainer re-picks it on the next
-   * tick. Org-scoped + admin-gated (assertSyncLogManage). Only 'dead'/'error'
-   * rows are eligible — a not-yet-terminal ('pending') or already-'success' row
-   * is left untouched and reported as not_found, so an operator can't replay a
-   * still-in-flight delivery or re-fire a completed export.
+   * tick. Org-scoped + gated on the manage key of each enabled module
+   * (assertSyncLogManage). Only 'dead'/'error' rows are eligible — a
+   * not-yet-terminal ('pending') or already-'success' row is left untouched and
+   * reported as not_found, so an operator can't replay a still-in-flight
+   * delivery or re-fire a completed export.
    *
    * Security: the UPDATE rides the user's (authenticated) request client, so the
-   * 0152 admin-only RLS policy (org-scoped, with-check status='pending') is the
-   * load-bearing boundary; the .eq(organization_id)/.in(status) filters here are
-   * defense in depth + give a clean not_found when the row isn't eligible.
+   * row rule connection_sync_log_replay (a failed row, 'error' or 'dead', back
+   * to 'pending', for a member holding Manage integrations or Manage shipping)
+   * is the load-bearing boundary; the .eq(organization_id)/.in(status) filters
+   * here are defense in depth + give a clean not_found when the row isn't
+   * eligible.
    *
-   * A replay the row rule refused changes 0 rows too, but the row is on the
-   * member's screen: the sync log's select rule is member-level, and this view
-   * opens to every member given either key (assertSyncLogManage). So a 0-row
-   * replay takes a second look with the same client: a failed sync the member
-   * can still see was refused, and says so (docket S27). Anything else, or a
-   * second look that fails or answers nothing, stays not_found; nothing
-   * changed either way.
+   * A 0-row replay of a row that is still on the member's screen as failed
+   * (the sync log's select rule is member-level) takes a second look with the
+   * same client to choose its message. The gate asks the same keys as the row
+   * rule, so for an owner or an admin a failed row on the second look is one
+   * the drainer moved between the two requests (it was pending, then failed
+   * again): they are told it changed and to press Replay again. A member below
+   * admin is told the change was not saved (their access changed after the
+   * page loaded). Anything else, or a second look that fails or answers
+   * nothing, stays not_found; nothing changed either way.
    */
   async replaySync(id: string): Promise<void> {
     this.assertSyncLogManage();
@@ -291,6 +311,9 @@ export class ConnectionsService {
         .maybeSingle();
       const status = (seen as { status?: string } | null)?.status;
       if (status === 'error' || status === 'dead') {
+        if (isAtLeast(this.ctx.role, 'admin')) {
+          throw new ServiceError('conflict', REPLAY_RACED);
+        }
         throw new ServiceError('forbidden', INTEGRATION_WRITE_REFUSED);
       }
       throw new ServiceError('not_found', 'No replayable failed sync was found for that id.');
@@ -308,11 +331,13 @@ export class ConnectionsService {
   }
 
   /**
-   * Starts an OAuth connect flow: upserts a `pending` org_connections row with a
-   * freshly-generated CSRF `oauth_state`, and returns the provider authorize URL
-   * (built from the registry's oauth meta + QBO_CLIENT_ID + the callback
-   * redirect_uri + state). The callback route (Task 8) verifies `state`,
-   * exchanges the code, and writes the token to Vault.
+   * Starts an OAuth connect flow: upserts a `pending` org_connections row with
+   * the DIGEST of a freshly-minted state (bound to the starting person and
+   * their signed-in session; the row never holds the state itself), and returns
+   * the provider authorize URL (built from the registry's oauth meta + client id
+   * + the callback redirect_uri + the raw state). The callback route finishes
+   * it only for that person and session, within 30 minutes, once. The upsert
+   * runs as the signed-in key holder (Manage integrations; 0545).
    */
   async beginConnect(provider: ConnectorProviderId): Promise<string> {
     assertModuleEnabled(this.ctx, 'integrations');
@@ -347,7 +372,30 @@ export class ConnectionsService {
       );
     }
 
-    const state = crypto.randomUUID();
+    // Only the two OAuth providers have a client id above; this narrows the type.
+    if (!isOAuthProvider(provider)) {
+      throw new ServiceError('validation_error', `Provider ${provider} does not support OAuth connect.`);
+    }
+
+    // The connect state is tied to the person who starts it and the signed-in
+    // session they start it in (server/connectors/oauth-state.ts). A session
+    // that cannot be verified starts nothing, and nothing is written.
+    const binding = await currentSessionBinding(this.ctx.supabase, this.ctx.userId);
+    if (!binding) {
+      throw new ServiceError(
+        'forbidden',
+        'Your sign-in could not be checked. Sign in again and try once more.',
+      );
+    }
+    const state = mintOAuthState(new Date());
+    // The row keeps only this digest; the raw state goes to the provider's
+    // authorize URL and nowhere else.
+    const stateDigest = oauthStateDigest({
+      provider,
+      userId: this.ctx.userId,
+      sessionId: binding.sessionId,
+      state,
+    });
 
     // Read the existing row first (if any) so the upsert's UPDATE branch
     // MERGES rather than CLOBBERS. The upsert is keyed on the
@@ -386,7 +434,7 @@ export class ConnectionsService {
         organization_id: this.ctx.organizationId,
         provider_id: provider,
         status: 'pending',
-        oauth_state: state,
+        oauth_state: stateDigest,
         settings: settingsStamp,
         created_by: createdBy,
       },

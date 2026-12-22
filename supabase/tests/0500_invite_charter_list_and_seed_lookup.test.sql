@@ -106,11 +106,18 @@ select is(
 -- from the caller's request.
 select set_config('request.jwt.claim.sub', :adm, true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
+-- 0538: a signed-in user's item insert that carries stock is refused outside a
+-- ledger function (the app inserts at 0 and opens stock through
+-- open_item_stock). This test is about where the seed trigger places stock a
+-- row carries, so the insert runs inside a simulated ledger transaction (the
+-- flag holds this transaction's id: the recipe at 0364's test).
+select set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
 set local role to 'authenticated';
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type) values
   (:itA, :orgA, :whA, 'S100-A', 'Main item', 7, 'active', 'none');
 reset role;
+select set_config('stockpilot.ledger', '', true);
 select set_config('request.jwt.claim.sub', '', true);
 select is(
   (select string_agg(l.organization_id::text || '/' || l.warehouse_id::text || '/' || l.kind || '/' || s.quantity::text, ', ')
@@ -120,10 +127,11 @@ select is(
   'T3: an item the organization''s admin adds (signed-in client) in its own warehouse gets its opening stock in that warehouse''s Unplaced location, as before');
 
 -- ══ R. The restatements ══════════════════════════════════════════════════
+-- Re-pinned by 0541: the insert rule also asks members:invite.
 select is(
   (select md5(pg_get_expr(polwithcheck, polrelid)) from pg_policy
     where polrelid = 'public.organization_invites'::regclass and polname = 'organization_invites_insert'),
-  '29b9b70ad03443a5e44e0a45866cb212',
+  '35ba08225829cb34ff20a03d17e28a6a',
   'R1: the invite insert rule is 0500''s');
 -- Changed on purpose by 0518: the trigger now takes its destination from
 -- public._opening_stock_location (shared with open_item_stock), which carries

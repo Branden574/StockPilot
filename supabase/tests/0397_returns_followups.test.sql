@@ -2,6 +2,7 @@
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of close_partial 44852737->f0097da4 moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
+-- Re-pinned by 0546 (S7): the md5(prosrc) pins of the replacement header guard b7220c36->558b94ff and cancel_return_replacement 9e42b480->18760fd5 moved; the fixture's lowered handed-over quantity is written under the RMA flag.
 -- pgTAP proof for migration 0397 (returns and exchanges, slice RX-4, part 1:
 -- the follow-ups). Written at the RX-4 desk stage (2026-10-11) and RUN AT THE
 -- TEST STAGE (no local stack was available to the author); the offline parse
@@ -566,7 +567,9 @@ select is(
   pg_temp.err(pg_temp.try_rpc('authenticated', :mgr, pg_temp.rest_sql(:'rQ', pg_temp.rev(:'rQ'), 'No longer needed')))
   || ':' || (pg_temp.try_rpc('authenticated', :mgr, pg_temp.rest_sql(:'rQ', pg_temp.rev(:'rQ'), 'No longer needed'))->>'detail')
   || ' | ' || pg_temp.err(pg_temp.try_rpc('authenticated', :mgr, pg_temp.rest_sql(:'rK1', pg_temp.rev(:'rK1'), 'No longer needed'),
-    format($q$update public.order_request_lines set quantity_fulfilled = 0 where order_request_id = %L$q$, :'oK1R'))),
+    format($q$select set_config('stockpilot.return_exchange', pg_current_xact_id()::text, true);
+              update public.order_request_lines set quantity_fulfilled = 0 where order_request_id = %L;
+              select set_config('stockpilot.return_exchange', '', true)$q$, :'oK1R'))),
   'P0001:replacement_not_backordered:approved | P0001:replacement_not_backordered',
   'C2: only a backorder that handed something over is closed here: a replacement still waiting, and a backorder that handed nothing over, are refused (Mutation M4)');
 select is(
@@ -747,8 +750,8 @@ select is(
        -- RMA's own write check on the original order's warehouse, where the replacement is
        -- placed and the header guard keeps it.
        ('public.close_partial(uuid)',                             'f0097da454213eaad6e384b3b0e59e4a'),
-       ('public.tg_order_requests_replacement_header()',          'b7220c36c4f78792f698adfbd8da79ea'),
-       ('public.cancel_return_replacement(uuid,integer,text,text)', '9e42b480d4a77b1ccde60f10fc858d44'),
+       ('public.tg_order_requests_replacement_header()',          '558b94ffe1cfd0f6278f2c9117ba9e91'),
+       ('public.cancel_return_replacement(uuid,integer,text,text)', '18760fd58c4f2445acaa930d2896ea33'),
        -- Re-pinned by 0413 (were c9a8b3ff98fa7e53e1befaeb39b52c55 and
        -- 60a9e392712860018a5c3d814aa285eb): a record hidden from ordering is
        -- no new exchange selection; an item approved in an earlier transaction

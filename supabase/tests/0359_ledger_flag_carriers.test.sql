@@ -34,6 +34,7 @@
 
 begin;
 select plan(79);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: case 57 pinned that the table owner may clear an item's warehouse (the ON DELETE SET NULL arm); a record keeps its warehouse now, so it pins that the owner is refused by the column (23502) while the guard's own refusal (51) is for the API roles.
 
 \set orgA    '\'03590000-0000-0000-0000-00000000000a\''
 \set orgB    '\'03590000-0000-0000-0000-00000000000b\''
@@ -270,9 +271,10 @@ select is(
         'public.post_cycle_count', 'public.post_receipt_v2', 'public.process_return_disposition',
         'public.reverse_receipt', 'public.transfer_stock'],
   '17: exactly the eight ledger wrappers can raise stockpilot.ledger');
+-- Re-pinned by 0571 (schema gate is read as well).
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public', 'storage', 'graphql_public', 'ledger')
+    where n.nspname in ('public', 'storage', 'graphql_public', 'ledger', 'gate')
       and p.prosrc ~ 'set_config\s*\(\s*[^''\s]'),
   0, '18: no function passes a non-literal setting name to set_config (no caller-chosen flag)');
 
@@ -484,9 +486,10 @@ select throws_ok(
 reset role;
 
 -- Owner writes (SECDEF bodies, service_role, FK actions) are exempt.
-select lives_ok(
+select throws_ok(
   format($$update public.inventory_items set warehouse_id = null where id = %L$$, :itemM),
-  '57: the table owner is not held to the API-role rules (ON DELETE SET NULL, SECDEF bodies)');
+  '23502', null,
+  '57: the table owner is not held to the API-role guard (its words are 51''s); the column refuses an empty warehouse for every writer');
 select is((select charter_id from public.inventory_items where id = :itemZ), :chA1::uuid,
   '58: the carve-out re-charter was applied');
 

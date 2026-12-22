@@ -197,6 +197,7 @@ describe('the count screen', () => {
         countNotSavedAlert: () => ({ title: 't', message: 'm' }),
         countNotClearedAlert: () => ({ title: 't', message: 'm' }),
         Alert: { alert },
+        setLinesTotal: () => undefined,
         setLines: () => drawn.push('lines'),
         setDraft: () => drawn.push('draft'),
         withoutSavedDraft: (d: unknown) => d,
@@ -248,6 +249,7 @@ describe('the count screen', () => {
         lineSaver: { dropAll: () => undefined, flushAll: () => undefined },
         setDraft: () => undefined,
         setHeader: () => undefined,
+        setLinesTotal: () => undefined,
         setLines: () => undefined,
         setLinked: set('linked'),
         setServerLocations: set('locations'),
@@ -280,9 +282,10 @@ describe('the count screen', () => {
         ? linked.data!.exceptions.filter((x) => x.occurrence.itemId === 'item-1')
         : [];
     expect(chips).toEqual([]);
+    // Re-pinned by phone/long-counts-open-quickly
     const src = readFileSync(path.resolve(__dirname, '../..', COUNT), 'utf8').replace(/\s+/g, ' ');
     expect(src).toContain(
-      "linked.kind === 'ready' ? linked.data.exceptions.filter((x) => x.occurrence.itemId === l.itemId)",
+      "linked.kind === 'ready' ? exceptionsByItem(linked.data.exceptions) : null",
     );
   });
 
@@ -299,6 +302,7 @@ describe('the count screen', () => {
         lineSaver: { dropAll: () => undefined, flushAll: () => undefined },
         setDraft: () => undefined,
         setHeader: () => undefined,
+        setLinesTotal: () => undefined,
         setLines: () => undefined,
         setLinked: () => undefined,
         setServerLocations: () => undefined,
@@ -370,6 +374,7 @@ describe('the barcode scanner', () => {
         getCycleCount: () => read.promise,
         openNotice: { say: alert },
         leave: () => undefined,
+        setLinesTotal: () => undefined,
         setLines: () => drawn.push('lines'),
         setScannedMap: () => drawn.push('tally'),
         mergeScannedCounts: () => new Map(),
@@ -402,6 +407,7 @@ describe('the barcode scanner', () => {
         Alert: { alert: () => drawn.push('alert') },
         lineGoneNotice: { say: () => drawn.push('notice') },
         setScannedMap: () => drawn.push('tally'),
+        setLinesTotal: () => undefined,
         setLines: () => drawn.push('lines'),
         cycleCountSync: {
           refreshPendingCount: async () => undefined,

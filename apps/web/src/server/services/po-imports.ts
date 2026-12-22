@@ -13,7 +13,9 @@ import {
 } from './lib/fetch-by-ids';
 import { assertCanWorkInCharters, charterRuleApplies } from './lib/charter-scope';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
-import { fetchAllRows } from './lib/paginate';
+import { fetchAllRows, PAGE_SIZE } from './lib/paginate';
+import { listRows } from './lib/list-rows';
+import { postgrestErrorText } from './lib/postgrest-error';
 import { VendorItemMappingsService } from './vendor-item-mappings';
 import { matchByVendorNumber, type MappingRow } from './vendor-item-mappings-match';
 import {
@@ -99,6 +101,7 @@ import type {
   PoImportStatus,
   PoImportUploaderProfile,
 } from '@stockpilot/core';
+import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
 
 /**
  * Approving an import into a warehouse where the caller may not change
@@ -318,6 +321,14 @@ async function removeRefusedImportFile(
 }
 
 const GENERATED_NUMBER_TRIES = 50;
+
+/** A parse that finds its import no longer open (approved, cancelled or gone since it was read). */
+const IMPORT_CHANGED_COPY =
+  'This import just changed (it may have been approved or cancelled). Reload it to see where it stands.';
+
+/** Stored on an import whose parse read the file but could not save what it found. */
+const PARSE_NOT_SAVED_COPY =
+  'The file was read but the result could not be saved. Re-parse the import to try again.';
 
 function poNumberTakenError(poNumber: string): ServiceError {
   return new ServiceError(
@@ -583,20 +594,52 @@ export class PoImportsService {
       .maybeSingle();
     if (hErr) throw new ServiceError('internal_error', hErr.message);
     if (!header) throw new ServiceError('not_found', 'PO import not found');
-    const { data: lines, error: lErr } = await this.ctx.supabase
-      .from('po_import_lines')
-      .select('*')
-      .eq('po_import_id', id)
-      .order('line_number', { ascending: true });
-    if (lErr) throw new ServiceError('internal_error', lErr.message);
+    // EVERY line, page by page. The data API answers at most 1,000 rows to one
+    // read (max_rows, supabase/config.toml), so a single select cut an import
+    // of 1,001 lines or more without a word: the review page, the export and
+    // approve() all worked from the cut list, and approve wrote a purchase
+    // order of only the lines it had seen. Keyset on line_number (unique per
+    // import, so no line lands on two pages or none); a page that fails, or
+    // answers no list, fails the whole read, never a partial list.
+    const lines = await this.readAllLines(id);
     const row = header as unknown as PoImportRow;
     return {
       header: row,
-      lines: (lines ?? []) as unknown as PoImportLineRow[],
+      lines,
       // Always present so callers never branch on undefined — the COST is
       // gated inside resolveLineage, not here.
       lineage: await this.resolveLineage(row),
     };
+  }
+
+  /** Every line of one import in line_number order (see get()). */
+  private async readAllLines(importId: string): Promise<PoImportLineRow[]> {
+    const lines: PoImportLineRow[] = [];
+    let after = 0;
+    for (;;) {
+      let query = this.ctx.supabase
+        .from('po_import_lines')
+        .select('*')
+        .eq('po_import_id', importId);
+      if (lines.length > 0) query = query.gt('line_number', after);
+      const res = await query.order('line_number', { ascending: true }).limit(PAGE_SIZE);
+      if (res.error) throw new ServiceError('internal_error', postgrestErrorText(res.error, res));
+      let page: PoImportLineRow[];
+      try {
+        page = listRows<PoImportLineRow>('po_import_lines', res);
+      } catch (err) {
+        throw new ServiceError('internal_error', err instanceof Error ? err.message : String(err));
+      }
+      for (const l of page) lines.push(l);
+      if (page.length < PAGE_SIZE) return lines;
+      const last = page[page.length - 1]!.line_number;
+      // line_number is unique per import and each page starts after the last,
+      // so it must grow; a page that does not move would read forever.
+      if (typeof last !== 'number' || last <= after) {
+        throw new ServiceError('internal_error', 'po_import_lines paging did not advance');
+      }
+      after = last;
+    }
   }
 
   /** PostgREST .or() takes a raw filter string, so only a value proven to be a
@@ -1416,10 +1459,25 @@ export class PoImportsService {
       );
     }
 
-    await this.ctx.supabase
+    // The claim. The read above and this write are two requests, so an approval
+    // (or a cancel) can commit between them; a write that named only the id
+    // would put that import back to 'parsing' and the parse would then rebuild
+    // the lines of an import that already has its purchase order. The claim
+    // names the statuses a parse starts from (every one but approved and
+    // cancelled: the same set the read refuses and cancel() leaves alone), and
+    // when it claimed no row nothing below runs: no file is read and no line
+    // is deleted.
+    const { data: claimed, error: claimErr } = await this.ctx.supabase
       .from('po_imports')
       .update({ status: 'parsing' })
-      .eq('id', id);
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .not('status', 'in', '(approved,canceled)')
+      .select('id')
+      .maybeSingle();
+    // Nothing was written: the import is as it was, and the person tries again.
+    if (claimErr) throw new ServiceError('internal_error', claimErr.message);
+    if (!claimed) throw new ServiceError('conflict', IMPORT_CHANGED_COPY);
 
     const enteredBeforeParse = readImportPoNumbers(header.parsed_json).entered;
     let canonical: CanonicalPo;
@@ -1492,7 +1550,8 @@ export class PoImportsService {
           const { error: markErr } = await this.ctx.supabase
             .from('po_imports')
             .update({ status: 'failed', parse_error: checked.message })
-            .eq('id', id);
+            .eq('id', id)
+            .eq('status', 'parsing');
           marked = !markErr;
         } catch {
           // Not marked: the catch below writes it, as before.
@@ -1548,10 +1607,20 @@ export class PoImportsService {
         });
       }
       if (!(refused && e.marked)) {
-        await this.ctx.supabase
+        // Only an import still being parsed is marked: one cancelled meanwhile stays cancelled.
+        const { error: failErr } = await this.ctx.supabase
           .from('po_imports')
           .update({ status: 'failed', parse_error: msg })
-          .eq('id', id);
+          .eq('id', id)
+          .eq('status', 'parsing');
+        if (failErr) {
+          void reportError(new Error(failErr.message), {
+            tag: 'po_import.parse',
+            organizationId: this.ctx.organizationId,
+            level: 'warning',
+            extra: { importId: id, step: 'mark_failed' },
+          });
+        }
       }
       await audit(
         {
@@ -1652,7 +1721,9 @@ export class PoImportsService {
     const hasOpenException = linesPayload.some((l) => l.match_status === 'needs_review');
     const newStatus: PoImportStatus = hasOpenException ? 'needs_review' : 'parsed';
 
-    await this.ctx.supabase
+    // The closing write lands only on an import still being parsed (a cancel
+    // that came in meanwhile stays), and its result is read.
+    const { data: closed, error: closeErr } = await this.ctx.supabase
       .from('po_imports')
       .update({
         status: newStatus,
@@ -1664,7 +1735,31 @@ export class PoImportsService {
         // A parse that succeeded: the text of an earlier failed try no longer applies.
         parse_error: null,
       })
-      .eq('id', id);
+      .eq('id', id)
+      .eq('status', 'parsing')
+      .select('id')
+      .maybeSingle();
+    if (closeErr) {
+      // The lines are rebuilt but the import still says 'parsing'. Put it back
+      // to 'failed' with a sentence the page shows, so Re-parse is the clear
+      // next step; if that write fails too the import stays 'parsing' (Re-parse
+      // is still offered on the web) and the cause is kept server-side.
+      const { error: putBackErr } = await this.ctx.supabase
+        .from('po_imports')
+        .update({ status: 'failed', parse_error: PARSE_NOT_SAVED_COPY })
+        .eq('id', id)
+        .eq('status', 'parsing');
+      if (putBackErr) {
+        void reportError(new Error(putBackErr.message), {
+          tag: 'po_import.parse',
+          organizationId: this.ctx.organizationId,
+          level: 'warning',
+          extra: { importId: id, step: 'put_back_failed' },
+        });
+      }
+      throw new ServiceError('internal_error', closeErr.message);
+    }
+    if (!closed) throw new ServiceError('conflict', IMPORT_CHANGED_COPY);
 
     await audit(
       {
@@ -2166,6 +2261,9 @@ export class PoImportsService {
       },
     );
     if (commitErr) {
+      // A session that owes its authenticator code: the step-up refusal.
+      const owesCode = aal2DatabaseRefusal(commitErr);
+      if (owesCode) throw owesCode;
       const message = commitErr.message ?? '';
       if (message.includes('po_import_not_claimable')) {
         throw new ServiceError(
@@ -2881,16 +2979,17 @@ export class PoImportsService {
 
       // Keep any item still referenced by a non-cancelled PO (it may yet receive
       // stock there). The just-cancelled import has no PO, so nothing to exclude
-      // on that account. A LEFT embed, and a line whose PO the caller cannot
-      // read keeps its item: purchase orders are read by purchase_orders_select
-      // alone (the read permission and, below manager, the warehouse scope),
-      // while their lines stay readable, so such a line comes back with no PO.
+      // on that account. A LEFT embed, and a line whose PO the keep-check
+      // cannot read keeps its item (fail closed). This read must see EVERY line
+      // of the organization (the member's own warehouse scope would hide another
+      // warehouse's live PO), so it runs as the service role, scoped by
+      // organization_id below, and only decides what NOT to archive.
       let poLines: Array<Record<string, unknown>>;
       try {
         poLines = await fetchAllRowsByIds<Record<string, unknown>>(
           cand.map((c) => c.id),
           (batch) => (from, to) =>
-            ctx.supabase
+            createAdminClient()
               .from('purchase_order_items')
               .select('item_id, po:purchase_orders(status)')
               .eq('organization_id', ctx.organizationId) // defense-in-depth: keep the keep-check single-org

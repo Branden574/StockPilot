@@ -221,12 +221,13 @@ values
   (:mrD, :org, :stf, 'Staff requester',   'Light is out',   'Dark corner',   'normal', 'saved');
 -- Two of stf's photos on mrD, their own open request (recorded the way the
 -- finalize step records them, outside the API roles).
+-- Re-pinned by 0569: the paths are in the request's folder shape.
 insert into public.maintenance_request_attachments
   (id, organization_id, maintenance_request_id, storage_path, original_filename, safe_filename, mime_type, byte_size, uploaded_by)
 values
-  (:pD1, :org, :mrD, '54700000-0000-0000-0000-00000000000a/54700000-0000-0000-0000-000000000404/p1.jpg',
+  (:pD1, :org, :mrD, '54700000-0000-0000-0000-00000000000a/54700000-0000-0000-0000-000000000404/50550000-0000-4000-8000-000000000001.jpg',
    'p1.jpg', 'p1.jpg', 'image/jpeg', 100, :stf),
-  (:pD2, :org, :mrD, '54700000-0000-0000-0000-00000000000a/54700000-0000-0000-0000-000000000404/p2.jpg',
+  (:pD2, :org, :mrD, '54700000-0000-0000-0000-00000000000a/54700000-0000-0000-0000-000000000404/50550000-0000-4000-8000-000000000002.jpg',
    'p2.jpg', 'p2.jpg', 'image/jpeg', 100, :stf);
 
 -- ══ Helpers ═══════════════════════════════════════════════════════════════

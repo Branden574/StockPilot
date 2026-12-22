@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { toast } from 'sonner';
 
+import { noteJoinStatus } from '@/lib/realtime/private-join';
 import { createClient } from '@/lib/supabase/client';
+import { ensureRealtimeAuth } from '@/lib/supabase/realtime-auth';
 
 interface Props {
   organizationId: string;
@@ -13,6 +15,17 @@ interface Props {
   /** The viewer's role token — used to ignore role-override events for OTHER roles. */
   role: string;
 }
+
+/**
+ * A visible tab waits a random time between these before it refreshes for a
+ * permission change, so a change to a whole role does not render every open tab
+ * of the role in the same second. Short on purpose: the person whose access
+ * just moved is waiting for their navigation to follow. The ordering pages use
+ * 1-4 s (VISIBILITY_REFRESH_DELAY_* in inventory-realtime.tsx) for a stock
+ * change nobody is waiting on.
+ */
+export const PERMISSION_REFRESH_DELAY_MIN_MS = 300;
+export const PERMISSION_REFRESH_DELAY_SPREAD_MS = 1_700;
 
 export interface PermissionToast {
   title: string;
@@ -74,6 +87,12 @@ export function permissionChangeMessage(
  */
 export function PermissionsRealtime({ organizationId, userId, role }: Props) {
   const router = useRouter();
+  // The latest refresh, for the join note: the effect below does not re-run
+  // when the router changes.
+  const refreshRef = React.useRef<() => void>(() => {});
+  React.useEffect(() => {
+    refreshRef.current = () => router.refresh();
+  }, [router]);
   const supabaseRef = React.useRef<ReturnType<typeof createClient> | null>(null);
   if (supabaseRef.current === null) {
     try {
@@ -92,56 +111,113 @@ export function PermissionsRealtime({ organizationId, userId, role }: Props) {
   // Latest-wins message across a debounced burst: several quick toggles collapse
   // to one refresh, and the toast names the most recent change.
   const pendingMsgRef = React.useRef<PermissionToast | null>(null);
+  // A hidden tab does nothing for a change; it remembers that one arrived and
+  // refreshes once, with one toast, when it is visible again (as the stock
+  // refresh does).
+  const dirtyWhileHiddenRef = React.useRef(false);
+  const isHidden = () => document.visibilityState === 'hidden';
+  // The 800 ms debounce, then the refresh and its toast. Runs only on a
+  // visible tab.
+  const settle = React.useCallback(() => {
+    const fire = () => {
+      lastRefreshRef.current = Date.now();
+      const m = pendingMsgRef.current;
+      pendingMsgRef.current = null;
+      if (m) toast.message(m.title, { description: m.description });
+      router.refresh();
+    };
+    const since = Date.now() - lastRefreshRef.current;
+    if (since >= 800) {
+      fire();
+      return;
+    }
+    pendingRef.current = setTimeout(() => {
+      pendingRef.current = null;
+      // Hidden while the debounce ran: wait for the tab to come back.
+      if (isHidden()) {
+        dirtyWhileHiddenRef.current = true;
+        return;
+      }
+      fire();
+    }, 800 - since);
+  }, [router]);
   const announce = React.useCallback(
     (msg: PermissionToast) => {
       pendingMsgRef.current = msg;
-      const now = Date.now();
-      const fire = () => {
-        lastRefreshRef.current = Date.now();
-        const m = pendingMsgRef.current ?? msg;
-        pendingMsgRef.current = null;
-        toast.message(m.title, { description: m.description });
-        router.refresh();
-      };
-      const since = now - lastRefreshRef.current;
-      if (since >= 800) {
-        fire();
+      if (isHidden()) {
+        dirtyWhileHiddenRef.current = true;
         return;
       }
       if (pendingRef.current) return;
+      // A small random wait first, so a role-wide change does not land in one second.
+      const wait =
+        PERMISSION_REFRESH_DELAY_MIN_MS + Math.random() * PERMISSION_REFRESH_DELAY_SPREAD_MS;
       pendingRef.current = setTimeout(() => {
         pendingRef.current = null;
-        fire();
-      }, 800 - since);
+        if (isHidden()) {
+          dirtyWhileHiddenRef.current = true;
+          return;
+        }
+        settle();
+      }, wait);
     },
-    [router],
+    [settle],
   );
+  React.useEffect(() => {
+    function onVisibilityChange() {
+      if (isHidden() || !dirtyWhileHiddenRef.current) return;
+      dirtyWhileHiddenRef.current = false;
+      // A wait or debounce already running will do the refresh.
+      if (pendingRef.current) return;
+      settle();
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [settle]);
 
   React.useEffect(() => {
     const supabase = supabaseRef.current;
     if (!supabase) return;
     let channel: ReturnType<typeof supabase.channel> | null = null;
-    try {
-      // Broadcast (not postgres_changes): the server pings `perms:{org}` on
-      // every override write. Reliable pub/sub — no RLS/replica-identity/token
-      // fragility. React only when the ping targets this user's role or them.
-      channel = supabase.channel(`perms:${organizationId}`);
+    let cancelled = false;
+    let stopAuthSync: () => void = () => {};
+
+    async function start() {
+      // Broadcast (not postgres_changes): the server pings this person's own
+      // private channel `user:{id}:perms` on every override write that
+      // concerns them. Reliable pub/sub — no RLS/replica-identity fragility.
+      // The channel is joined with this person's token already on the socket,
+      // and only the server can send on it.
+      const stop = await ensureRealtimeAuth(supabase!);
+      if (cancelled) {
+        stop();
+        return;
+      }
+      stopAuthSync = stop;
+      channel = supabase!.channel(`user:${userId}:perms`, { config: { private: true } });
       channel.on('broadcast', { event: 'changed' }, ({ payload }) => {
         const p = (payload ?? {}) as {
           role?: string;
           userId?: string;
           permission?: string;
           granted?: boolean | null;
+          organizationId?: string;
         };
+        // The same person can belong to several organizations: a change in
+        // another one is not about this screen.
+        if (p.organizationId && p.organizationId !== organizationId) return;
         if (p.userId === userId || (!!p.role && p.role === role)) {
           announce(permissionChangeMessage(p.permission, p.granted));
         }
       });
-      channel.subscribe();
-    } catch {
-      /* realtime unavailable — manual refresh still works */
+      channel.subscribe((status, err) => noteJoinStatus('perms', status, err, refreshRef.current));
     }
+    // Fail-silent: realtime unavailable, manual refresh still works.
+    void start().catch(() => {});
+
     return () => {
+      cancelled = true;
+      stopAuthSync();
       if (channel && supabase) {
         try {
           supabase.removeChannel(channel);

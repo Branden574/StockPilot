@@ -43,6 +43,9 @@ export interface CachedCycleCountHeader {
   countNumber?: number | null;
   /** The count's notes, when known (offline search looks at them). */
   notes?: string | null;
+  /** The count's exact line total when the snapshot cut its list (lines-cut.ts);
+   *  null for a whole list. The phone may hold fewer lines than this. */
+  linesTotal?: number | null;
   cachedAt: number;
 }
 
@@ -197,58 +200,96 @@ export async function cacheCycleCount(
       ],
     );
 
-    for (const line of lines) {
-      // Server-wins for clean lines, local-wins for dirty lines.
-      const existing = await db.getFirstAsync<{ local_dirty: number }>(
-        'select local_dirty from cycle_count_lines where id = ?',
-        [line.id],
-      );
-      if (existing && existing.local_dirty === 1) {
-        // Refresh metadata + expected, but leave counted alone. The server's
-        // capture time is left alone too: it belongs to the server's count,
-        // which the pending local edit is about to replace.
-        await db.runAsync(
-          `update cycle_count_lines
-             set item_name = ?, item_sku = ?, item_barcode = ?,
-                 item_variant_label = ?, expected = ?, updated_at = ?
-           where id = ?`,
-          [
-            line.itemName,
-            line.itemSku,
-            line.itemBarcode,
-            line.itemVariantLabel ?? null,
-            line.expected,
-            line.updatedAt,
-            line.id,
-          ],
-        );
-        continue;
-      }
-
-      await db.runAsync(
-        `insert or replace into cycle_count_lines
-           (id, count_id, item_id, item_name, item_sku, item_barcode,
-            item_variant_label, expected, counted, updated_at, local_dirty,
-            offline_captured_at)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-        [
-          line.id,
-          header.id,
-          line.itemId,
-          line.itemName,
-          line.itemSku,
-          line.itemBarcode,
-          line.itemVariantLabel ?? null,
-          line.expected,
-          line.counted,
-          line.updatedAt,
-          line.offlineCapturedAt ?? null,
-        ],
-      );
-    }
+    await writeCountLines(db, header.id, lines);
     written = true;
   });
   return written;
+}
+
+/** Rows per multi-row statement: 11 values a row, so 550 bound values, under every SQLite's limit (999 in the oldest). */
+export const COUNT_LINES_CHUNK = 50;
+
+type CountLineToStore = Parameters<typeof cacheCycleCount>[1][number];
+
+/**
+ * Stores a fetched count's lines inside the caller's transaction: server-wins
+ * for clean lines, local-wins for dirty ones. It was a select and a write per
+ * line, 2n native calls one after another; it is now ONE read of the lines
+ * holding a pending local edit and a multi-row statement per COUNT_LINES_CHUNK
+ * lines. The stored rows are the same, in the same order:
+ *  - a line with a pending local edit (local_dirty = 1, found by id alone, as
+ *    the per-line select did, so another count's row of that id counts too)
+ *    has its metadata and expected refreshed and its counted, dirty mark and
+ *    server capture time left alone;
+ *  - any other line is inserted or replaced whole with local_dirty = 0.
+ * A line's dirty state cannot change while this runs (only clean rows are
+ * written), so reading it once is the same as reading it per line. A repeated
+ * id in the list ends as its last copy, in both.
+ */
+export async function writeCountLines(
+  db: Pick<Awaited<ReturnType<typeof getDb>>, 'getAllAsync' | 'runAsync'>,
+  countId: string,
+  lines: readonly CountLineToStore[],
+): Promise<void> {
+  if (lines.length === 0) return;
+  const dirtyRows = await db.getAllAsync<{ id: string }>(
+    'select id from cycle_count_lines where local_dirty = 1',
+  );
+  const dirty = new Set(dirtyRows.map((r) => r.id));
+  const clean: CountLineToStore[] = [];
+  const keep: CountLineToStore[] = [];
+  for (const line of lines) (dirty.has(line.id) ? keep : clean).push(line);
+
+  for (let at = 0; at < keep.length; at += COUNT_LINES_CHUNK) {
+    const chunk = keep.slice(at, at + COUNT_LINES_CHUNK);
+    // The rows exist (they are dirty), so the insert half never lands: the
+    // conflict update writes only the refreshed columns.
+    await db.runAsync(
+      `insert into cycle_count_lines (id, count_id, item_id, item_name, item_sku, item_barcode,
+            item_variant_label, expected, updated_at)
+         values ${chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}
+         on conflict(id) do update set
+           item_name = excluded.item_name, item_sku = excluded.item_sku,
+           item_barcode = excluded.item_barcode,
+           item_variant_label = excluded.item_variant_label,
+           expected = excluded.expected, updated_at = excluded.updated_at`,
+      chunk.flatMap((line) => [
+        line.id,
+        countId,
+        line.itemId,
+        line.itemName,
+        line.itemSku,
+        line.itemBarcode,
+        line.itemVariantLabel ?? null,
+        line.expected,
+        line.updatedAt,
+      ]),
+    );
+  }
+
+  for (let at = 0; at < clean.length; at += COUNT_LINES_CHUNK) {
+    const chunk = clean.slice(at, at + COUNT_LINES_CHUNK);
+    await db.runAsync(
+      `insert or replace into cycle_count_lines
+           (id, count_id, item_id, item_name, item_sku, item_barcode,
+            item_variant_label, expected, counted, updated_at, local_dirty,
+            offline_captured_at)
+         values ${chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)').join(', ')}`,
+      chunk.flatMap((line) => [
+        line.id,
+        countId,
+        line.itemId,
+        line.itemName,
+        line.itemSku,
+        line.itemBarcode,
+        line.itemVariantLabel ?? null,
+        line.expected,
+        line.counted,
+        line.updatedAt,
+        line.offlineCapturedAt ?? null,
+      ]),
+    );
+  }
 }
 
 export async function getCycleCount(
@@ -267,9 +308,10 @@ export async function getCycleCount(
     cached_at: number | null;
     count_number: number | null;
     notes: string | null;
+    lines_total: number | null;
   }>(
     `select id, organization_id, status, warehouse_id, warehouse_name,
-            started_at, posted_at, assigned_to, cached_at, count_number, notes
+            started_at, posted_at, assigned_to, cached_at, count_number, notes, lines_total
        from cycle_counts where id = ?`,
     [id],
   );
@@ -313,6 +355,7 @@ export async function getCycleCount(
       assignedTo: headerRow.assigned_to ?? null,
       countNumber: headerRow.count_number ?? null,
       notes: headerRow.notes ?? null,
+      linesTotal: headerRow.lines_total ?? null,
       cachedAt: headerRow.cached_at,
     },
     lines: lineRows.map((r) => ({

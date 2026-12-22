@@ -1,4 +1,5 @@
 // Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: broadcastOrderChanged no longer exists.
+// Re-pinned by feat/private-realtime-channels-web: the sessions send is now broadcastSessionsRevoked.
 /**
  * RECURRENCE GUARD: work left running with `void` in server code holds the
  * invocation open until it finishes.
@@ -54,7 +55,7 @@ const KEEPS_ITSELF_ALIVE: Record<string, readonly string[]> = {
   'server/lib/org-logo-object': ['removePreviousOrgLogo'],
   'server/services/lib/cache-entry-size': ['tripCacheEntrySize'],
   'lib/realtime/broadcast': [
-    'broadcastToChannel',
+    'broadcastSessionsRevoked',
     'broadcastPermissionsChanged',
   ],
 };

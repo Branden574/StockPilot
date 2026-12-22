@@ -1,4 +1,4 @@
-import { History, LineChart, Printer } from 'lucide-react';
+import { History, Printer } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { getImageProps } from 'next/image';
 import Link from 'next/link';
@@ -42,7 +42,7 @@ const ImageUploader = dynamic(() =>
 // chart hydrates after the page paints. item-detail is a server component, so
 // importing the client island (which holds the next/dynamic call) is the safe
 // boundary here.
-import { CostTrendIsland } from '@/components/dashboard/charts/cost-trend-island';
+import { ItemCostTrendCard } from '@/components/inventory/item-cost-trend-card';
 import { ItemDetailTabs } from '@/components/inventory/item-detail-tabs';
 import { parseDetailTab, type DetailTabId } from '@/components/inventory/item-detail-tabs-shared';
 import { ItemSerialsPanel } from '@/components/inventory/item-serials-panel';
@@ -315,6 +315,7 @@ export async function ItemDetail({
         lastUnitCost: null,
         avgUnitCost: null,
         pointCount: 0,
+        readCut: null,
       });
   // Org's ACTIVE item custom field definitions — used to render the
   // defined extra fields with their human labels (not raw jsonb keys).
@@ -1427,41 +1428,7 @@ export async function ItemDetail({
                 one line per supplier, built from our own PO + receipt unit_cost
                 (no external pricing). Hidden entirely when there's no history
                 so it never shows an empty card on freshly-created items. */}
-            {costHistory.pointCount > 0 && (
-              <DetailSection
-                className="@min-[856px]:col-start-1"
-                title={
-                  <span className="inline-flex items-center gap-2">
-                    <LineChart className="text-muted-foreground h-4 w-4" aria-hidden /> Cost trend
-                  </span>
-                }
-              >
-                <div className="mb-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-                  <p className="text-muted-foreground text-[12.5px]">
-                    Unit cost paid over time, by supplier · from purchase orders &amp; receipts
-                  </p>
-                  <div className="flex gap-6 text-right">
-                    {costHistory.lastUnitCost != null && (
-                      <div>
-                        <p className="text-muted-foreground text-[12px]">Last paid</p>
-                        <p className="font-mono text-[13.5px] font-medium tabular-nums">
-                          {formatCurrency(costHistory.lastUnitCost)}
-                        </p>
-                      </div>
-                    )}
-                    {costHistory.avgUnitCost != null && (
-                      <div>
-                        <p className="text-muted-foreground text-[12px]">Average</p>
-                        <p className="font-mono text-[13.5px] font-medium tabular-nums">
-                          {formatCurrency(costHistory.avgUnitCost)}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <CostTrendIsland series={costHistory.series} />
-              </DetailSection>
-            )}
+            {costHistory.pointCount > 0 && <ItemCostTrendCard costHistory={costHistory} />}
 
             {/* Serial numbers — manual registry management. Rendered for
                 serial-tracked items or items that already have registry rows;

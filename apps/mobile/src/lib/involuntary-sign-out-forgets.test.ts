@@ -72,3 +72,19 @@ describe('an involuntary sign-out forgets the membership answer and the removed 
     ).toBeNull();
   });
 });
+
+// S154: the last report export and the scan print files are emptied when the
+// session is taken away, as the order caches are, and never awaited there.
+describe('an involuntary sign-out empties the report export and print folders', () => {
+  it('auth-context calls clearSessionFiles on the involuntary end, not awaited, right after the sign-in notice', () => {
+    expect(authContext).toMatch(/import \{ clearSessionFiles \} from '\.\/session-files-wipe';/);
+    expect(authContext).toMatch(
+      /if \(involuntary\) noteSessionEndedNotice\(\);\s*if \(involuntary\) void clearSessionFiles\(\);/,
+    );
+  });
+
+  it('the photo caches keep their rule: the involuntary end does not clear them', () => {
+    expect(authContext).not.toMatch(/if \(involuntary\)[^;]*clearPhotoCaches/);
+    expect(authContext).not.toMatch(/if \(involuntary\)[^;]*wipeWithPhotoCaches/);
+  });
+});

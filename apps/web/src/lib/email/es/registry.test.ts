@@ -354,6 +354,14 @@ const EXPECTED: Expected[] = [
     badge: 'Delete account',
   },
   {
+    id: 'invite-signup-code',
+    subject: 'Your StockPilot sign-up code',
+    preheader:
+      'Enter this code to create your account. It works for 10 minutes. If you did not ask to join, ignore this email.',
+    preheaderParams: { codeExpiry: '10 minutes' },
+    badge: 'Sign-up code',
+  },
+  {
     id: 'passkey-added',
     subject: 'A passkey was added to your StockPilot account',
     preheader:
@@ -383,6 +391,13 @@ const EXPECTED: Expected[] = [
     badge: 'Methods removed',
   },
   {
+    id: 'platform-access-recovered',
+    subject: 'A StockPilot administrator cleared the authenticators on your account',
+    preheader:
+      'Sign in with your password and set up your authenticator again. If you did not ask for this, contact support.',
+    badge: 'Authenticators cleared',
+  },
+  {
     id: 'return-update',
     subject: 'Return RMA-20261005-ABC123: approved',
     subjectParams: { returnNumber: 'RMA-20261005-ABC123', summary: 'approved' },
@@ -390,6 +405,23 @@ const EXPECTED: Expected[] = [
     preheaderParams: { sentence: 'Your return was approved. Bring or send the item back as arranged with the warehouse.' },
     badge: 'Approved',
     badgeParams: { label: 'Approved' },
+  },
+  {
+    id: 'authenticator-changed',
+    subject: 'An authenticator was added to your StockPilot account',
+    subjectParams: { change: 'added' },
+    preheader:
+      'An authenticator was added to your account. If this was not you, contact your administrator or StockPilot support right away.',
+    preheaderParams: { change: 'added' },
+    badge: 'Authenticator added',
+    badgeParams: { change: 'added' },
+  },
+  {
+    id: 'authenticator-added-unrecorded',
+    subject: "An authenticator was added to a member's account",
+    preheader:
+      'StockPilot has no record of its own set-up for it. If the member did not do this, contact StockPilot support.',
+    badge: 'No set-up record',
   },
   {
     id: 'maintenance-resolved',
@@ -403,16 +435,17 @@ const EXPECTED: Expected[] = [
 ];
 
 describe('es registry — shape', () => {
-  it('carries every row of ES.EMAILS (41 — 29 design-package rows + Maintenance Resolved 2026-08-06 + the 3 email-change rows 2026-08-25 + Return Update 2026-10-05 + Account Deletion Code 2026-11-15 + the 2 sign-in alert answers 2026-11-21 + the passkey emails)', () => {
+  it('carries every row of ES.EMAILS (45 — 29 design-package rows + Maintenance Resolved 2026-08-06 + the 3 email-change rows 2026-08-25 + Return Update 2026-10-05 + Account Deletion Code 2026-11-15 + the 2 sign-in alert answers 2026-11-21 + the passkey emails + Invite Sign-up Code 2026-12-14 + the 2 authenticator change emails)', () => {
     // + the recovery code email (stage 5 of the passkeys, 2026-11-21).
-    expect(ES_EMAILS).toHaveLength(41);
-    expect(EXPECTED).toHaveLength(41);
-    expect(new Set(ES_EMAILS.map((e) => e.id)).size).toBe(41);
+    // Re-pinned by web/platform-account-recovery
+    expect(ES_EMAILS).toHaveLength(45);
+    expect(EXPECTED).toHaveLength(45);
+    expect(new Set(ES_EMAILS.map((e) => e.id)).size).toBe(45);
   });
 
-  it('splits into 37 live + 2 latent + 2 concept', () => {
+  it('splits into 41 live + 2 latent + 2 concept', () => {
     const by = (st: string) => ES_EMAILS.filter((e) => e.status === st).length;
-    expect(by('live')).toBe(37);
+    expect(by('live')).toBe(41);
     expect(by('latent')).toBe(2);
     expect(by('concept')).toBe(2);
   });
@@ -422,8 +455,8 @@ describe('es registry — shape', () => {
     // 2 design-package rows + 3 email-change rows (2026-08-25) + the
     // account deletion code (2026-11-15) + the member's "every session
     // ended" and the admins' "reported a sign-in" (2026-11-21) + the passkey
-    // emails.
-    expect(by('security')).toBe(12);
+    // emails + the invite sign-up code (2026-12-14).
+    expect(by('security')).toBe(16);
     expect(by('invites')).toBe(4);
     expect(by('orders')).toBe(9);
     // 4 design-package rows + Return Update (returns RX-1, 2026-10-05).
@@ -508,12 +541,14 @@ describe('es registry — shape', () => {
       'support-received',
       'support-resolved',
       'account-delete-code',
+      'invite-signup-code',
       'signin-signed-out',
       'signin-reported',
       'passkey-added',
       'passkey-removed',
       'passkey-sign-in-ended',
       'recovery-code-used',
+      'platform-access-recovered',
     ]) {
       expect(asset(id), id).toBeNull();
     }

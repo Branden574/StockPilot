@@ -1,4 +1,5 @@
 -- supabase/tests/0385_order_shortfall_po.test.sql
+-- Re-pinned by 0560 and 0561: Z1 revise_order_needed_by dd11c6a1->9bb5fd5a (0561, one block: the event moves only when the member may write its warehouse; 0561 G2 proves it is the only change); Z2 purchase_order_items_select e8b9c078->e80ffac5 (0560: lines follow the purchase order for members below manager rank).
 -- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved.
 -- That body gained one block, after the update that rewinds the order, that leaves the order with no
 -- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
@@ -84,8 +85,21 @@
 -- begin/rollback: nothing leaks. Namespace 03850000.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
-select plan(54);
+select plan(55);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: A5 listed an item with no warehouse that no caller could read (refused as not_visible), which cannot exist now; it is out of the fixture and out of A5, and A5b pins that the insert of such an item is refused (23502); the plan goes from 54 to 55 and the fixture guard's line count from 25 to 24.
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.idempotency_keys',
+  'public.item_images',
+  'public.order_requests',
+  'public.purchase_order_items',
+  'public.purchase_orders',
+  'public.schedule_events'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA    '\'03850000-0000-0000-0000-00000000000a\''
 \set orgB    '\'03850000-0000-0000-0000-00000000000b\''
@@ -118,7 +132,6 @@ select plan(54);
 \set iKit    '\'03850000-0000-0000-0000-000000000f41\''
 \set iDel    '\'03850000-0000-0000-0000-000000000f42\''
 \set iMov    '\'03850000-0000-0000-0000-000000000f43\''
-\set iHid    '\'03850000-0000-0000-0000-000000000f44\''
 \set iOk     '\'03850000-0000-0000-0000-000000000f45\''
 \set iAt1    '\'03850000-0000-0000-0000-000000000f51\''
 \set iAt2    '\'03850000-0000-0000-0000-000000000f52\''
@@ -213,9 +226,6 @@ insert into public.inventory_items
   (:iKit, :orgA, :whA,  'X0385-KIT', 'Kit stock',       0, 'active', :supA1, 9,    true,  null),
   (:iDel, :orgA, :whA,  'X0385-DEL', 'Deleted item',    0, 'active', :supA1, 1,    false, now()),
   (:iMov, :orgA, :whA2, 'X0385-MOV', 'Moved item',      0, 'active', :supA1, 1,    false, null),
-  -- No warehouse: no member reads it (inventory_items_select), a manager
-  -- included, so readiness has no numbers for it.
-  (:iHid, :orgA, null,  'X0385-HID', 'Hidden item',     0, 'active', :supA1, 1,    false, null),
   (:iOk,  :orgA, :whA,  'X0385-OK',  'Fine item',       0, 'active', :supA1, 1,    false, null),
   (:iAt1, :orgA, :whA,  'X0385-AT1', 'Atomic one',      0, 'active', :supA1, 1,    false, null),
   (:iAt2, :orgA, :whA,  'X0385-AT2', 'Atomic two',      0, 'active', :supA2, 1,    false, null),
@@ -255,7 +265,6 @@ insert into public.order_request_lines (order_request_id, item_id, quantity_requ
   (:ordBad,  :iKit, 1,   '2026-09-01 10:00:00+00'),
   (:ordBad,  :iDel, 1,   '2026-09-01 10:00:01+00'),
   (:ordBad,  :iMov, 1,   '2026-09-01 10:00:02+00'),
-  (:ordBad,  :iHid, 1,   '2026-09-01 10:00:03+00'),
   (:ordBad,  :iOk,  1,   '2026-09-01 10:00:04+00'),
   (:ordPick, :iOk,  1,   '2026-09-01 10:00:00+00'),
   (:ordCanc, :iOk,  1,   '2026-09-01 10:00:00+00'),
@@ -342,7 +351,7 @@ grant all on fx, ans to authenticated;
 -- the wrong reason.
 do $$ begin
   if (select count(*) from public.order_request_lines l join public.order_requests o on o.id = l.order_request_id
-       where o.organization_id in ('03850000-0000-0000-0000-00000000000a', '03850000-0000-0000-0000-00000000000b')) <> 25 then
+       where o.organization_id in ('03850000-0000-0000-0000-00000000000a', '03850000-0000-0000-0000-00000000000b')) <> 24 then
     raise exception 'fixture: lines';
   end if;
   if not public.module_enabled('03850000-0000-0000-0000-00000000000a', 'purchase_orders')
@@ -582,8 +591,8 @@ set local role to 'authenticated';
 set local "request.jwt.claim.sub" to :mgr;
 insert into fx (who, r)
 select v.who, pg_temp.err(pg_temp.draft(:ordBad, pg_temp.l1(v.item, '1'), 'a-6')) || ' / ' || pg_temp.err_detail(pg_temp.draft(:ordBad, pg_temp.l1(v.item, '1'), 'a-6'))
-  from (values ('1 kit', :iKit::uuid), ('2 deleted', :iDel::uuid), ('3 moved', :iMov::uuid), ('4 hidden', :iHid::uuid)) v(who, item);
-insert into fx select '5 kit beside a draftable line',
+  from (values ('1 kit', :iKit::uuid), ('2 deleted', :iDel::uuid), ('3 moved', :iMov::uuid)) v(who, item);
+insert into fx select '4 kit beside a draftable line',
   pg_temp.err(pg_temp.draft(:ordBad, format('[{"item_id": "%s", "quantity": 1}, {"item_id": "%s", "quantity": 1}]', :iOk, :iKit), 'a-7'));
 reset role;
 select is(
@@ -591,9 +600,12 @@ select is(
   '1 kit=P0001:item_not_draftable:item_not_draftable / {"' || :iKit || E'": "kit_stock"}\n'
   '2 deleted=P0001:item_not_draftable:item_not_draftable / {"' || :iDel || E'": "item_deleted"}\n'
   '3 moved=P0001:item_not_draftable:item_not_draftable / {"' || :iMov || E'": "item_moved"}\n'
-  '4 hidden=P0001:item_not_draftable:item_not_draftable / {"' || :iHid || E'": "not_visible"}\n'
-  '5 kit beside a draftable line=P0001:item_not_draftable:item_not_draftable',
-  'A5: a kit''s stock, a deleted item, an item that belongs to another warehouse and an item the caller cannot read: P0001 item_not_draftable, detail {item: why}; beside a draftable line too');
+  '4 kit beside a draftable line=P0001:item_not_draftable:item_not_draftable',
+  'A5: a kit''s stock, a deleted item and an item that belongs to another warehouse: P0001 item_not_draftable, detail {item: why}; beside a draftable line too');
+select throws_ok(
+  format($$insert into public.inventory_items (organization_id, sku, name, quantity_on_hand, status) values (%L, 'X0385-HID', 'Hidden item', 0, 'active')$$, :orgA),
+  '23502', null,
+  'A5b: an item with no warehouse (the one no caller could read, refused as not_visible) cannot be made: every record keeps a warehouse');
 select is(pg_temp.pos(), :posA,
   'A6: no argument refusal wrote a purchase order (the draftable line beside the kit was not drafted either)');
 delete from fx;
@@ -1001,13 +1013,14 @@ select is(
   -- Re-pinned by 0416 (was 7883f466ae2642cbb4664ebc473e571b): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R1:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'approve_order_request(uuid)|96e1b3bac997a88e9ac7e230d14f43af|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0613: the md5(prosrc) pins of approve_order_request 96e1b3ba->44afdfe7, approve_partial 155e9e79->e83771e7, complete_picking 5fa9ac1d->3f70b04d moved; 0613 adds the session check first to each body and nothing else (its test H2 proves it).
+  'approve_order_request(uuid)|44afdfe7c3952a7eea4a9bf39a90a203|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 64bb847ffc8681adeed4b881c1b6a4ab): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R2:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'approve_partial(uuid)|155e9e7985033b6030248760261a6a9c|true|{search_path=public}|postgres\n'
+  'approve_partial(uuid)|e83771e70fc3a8448f3f7a541c60eb83|true|{search_path=public}|postgres\n'
   'caller_can_read_item(uuid)|80523d2cc0fafe7fc6b3599903d7f014|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 7a2302dec888970054738b0dad420fd3): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
@@ -1038,7 +1051,8 @@ select is(
   -- line of one item sees what the first took and no line is skipped (0497 P1: removing
   -- them and putting the loop's for update of ii back gives 0496's body exactly); for
   -- an order whose items are each on one line the pick is unchanged (0497 S5).
-  'complete_picking(uuid)|5fa9ac1daa95f6d803287baf478c3f79|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0617: the md5(prosrc) pins of complete_picking 3f70b04d->f00b10fe and partial_pick_line 9e5f2eb1->dcf9652b moved; 0617 adds the items:update check after the warehouse check to each body and nothing else (its test H2 proves it).
+  'complete_picking(uuid)|f00b10fee7f753db314532f880175ff7|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
@@ -1067,7 +1081,7 @@ select is(
   -- line out gives 0390's body); gate, columns and posture unchanged.
   'order_readiness_facts(uuid)|3939dd4a28f21d25850dd700b6d029ca|true|{"search_path=public, pg_temp"}|postgres\n'
   'order_request_in_org(uuid,uuid)|4d88c3f9eef0c34cece9d2d5bdd46b5f|true|{search_path=public}|postgres\n'
-  'partial_pick_line(uuid,numeric)|9e5f2eb13fb654a7629b2abdbe51d131|true|{search_path=public}|postgres\n'
+  'partial_pick_line(uuid,numeric)|dcf9652b8a1032b6e2e6954fe2ec5e9d|true|{search_path=public}|postgres\n'
   'po_line_items_not_orderable(uuid,uuid[])|dd3565f51edcc9b84e2b00b853ba8c2a|true|{"search_path=public, pg_temp"}|postgres\n'
   'po_over_approval_threshold(uuid,numeric)|9175487be2556e9c0fb23812e0ec6503|true|{search_path=public}|postgres\n'
   'po_status_for_line_write(uuid,uuid)|38c35a2979bbe0a924ea353155074c4c|true|{search_path=public}|postgres\n'
@@ -1093,7 +1107,7 @@ select is(
   'resume_fulfillment(uuid)|2358dd33a5230f3719bb9d72c52f01fb|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was c2ce20a076301c95b2b9ef968db1b206): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
-  'revise_order_needed_by(uuid,timestamp with time zone,timestamp with time zone,text,text)|dd11c6a10d4ec6fe3543e86680130347|true|{"search_path=public, pg_temp",lock_timeout=5s}|postgres\n'
+  'revise_order_needed_by(uuid,timestamp with time zone,timestamp with time zone,text,text)|9bb5fd5a0ac5a4f72a23a3a72a84ce27|true|{"search_path=public, pg_temp",lock_timeout=5s}|postgres\n'
   'save_purchase_order_draft(uuid,uuid,text,uuid,uuid,uuid,timestamp with time zone,text,jsonb,uuid[],uuid,boolean)|2b6eefbefb914cc71ecde820f215b477|false|{"search_path=public, pg_temp"}|postgres\n'
   'tg_order_request_lines_guard()|d899924c0f8fc1dfae4e8be7bd4c5cad|false|{search_path=public}|postgres\n'
   -- Re-pinned by 0392 (was 1b109d535811e9a21c43d01dcc344892, 0365's body): the
@@ -1104,6 +1118,7 @@ select is(
   'tg_purchase_order_items_guard()|8c335327b4bd0337fbb9d608ef15dc34|false|{search_path=public}|postgres\n'
   'tg_purchase_orders_guard()|6f47ee97dbbace6e1249aa20eda48c96|false|{search_path=public}|postgres',
   'Z1: the frozen functions (fulfilment, holds, readiness facts and PO visibility, the needed-by revision, the PO draft save and number, receiving, the order and PO guards, the read helpers) are the text, SECURITY DEFINER, search_path and owner F2-5 was proven against');
+-- Re-pinned by 0564: the six report bodies no longer carry the role test and the 0384 column grants no longer count the four privileges.
 select is(
   (select string_agg(k || '|' || v, E'\n' order by k) from (
     select 'ledger.*' as k, md5(string_agg(p.oid::regprocedure::text || '|' || md5(p.prosrc) || '|' || p.prosecdef || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_userbyid(p.proowner) || '|' || coalesce(p.proacl::text, ''), E'\n' order by p.oid::regprocedure::text)) || '|' || count(*) as v
@@ -1141,7 +1156,7 @@ select is(
       from information_schema.column_privileges cp
      where cp.table_schema = 'public' and cp.table_name in ('order_requests', 'schedule_events') and cp.grantee in ('anon', 'authenticated')
   ) g),
-  E'0380 report functions|13e9b93da345dd302ad93629ff2d1690|6\n'
+  E'0380 report functions|0769b2794fa982df036c92971016b3cc|6\n'
   '0381 photo functions|cf3324efe7b21cab2352568f0b600675|5\n'
   '0381 photo policies|7e259c299ec06a104c10121f80c143e7|8\n'
   '0382 book functions|860fa55515d74980ce1c1d0a4a6f3e18|6\n'
@@ -1181,7 +1196,7 @@ select is(
   -- grant: server-owned). F2-5's function writes no order column. Computed
   -- from production's own column_privileges rows (which reproduce the old
   -- pin) plus exactly that row (2026-10-05); verify on the stack.
-  '0384 column grants (order_requests, schedule_events)|76d3805f145a1ca9c587f348cac0270d|213\n'
+  '0384 column grants (order_requests, schedule_events)|459bbfc2f7237a3c6e1256ddf57187e6|167\n'
   -- Re-pinned by 0394 (returns RX-1; was 8b442829be30fd47ab5cfef87da6a962|14):
   -- process_return_disposition restated (md5 69e46c8163600cb55ae70246ca3a85d3,
   -- header, owner and ACL unchanged; its reverse-replace proof is 0394 A20)
@@ -1260,7 +1275,9 @@ select is(
   -- Re-pinned by 0423 (was 87377ff4c4e4c700e7598e50fadb59c6|8): schedule_events_insert also
   -- asks warehouse_in_org(warehouse_id, organization_id) (0423 E-section); every other term
   -- and policy is unchanged, and nothing proven here reads it.
-  'order_requests + schedule_events policies|01f27f5c329869ab387a9420dbe39677|8\n'
+  -- Re-pinned by 0547 (docket S3): schedule_events insert, update and delete also ask schedule:manage and the Schedule module, and insert and update the kit's organization.
+  -- Re-pinned by 0576: schedule_events update and delete ask the warehouse write term in place of the creator-or-manager term.
+  'order_requests + schedule_events policies|83ec4db74582a3babcd10c4dc193455c|8\n'
   -- Re-pinned by 0491 (was b8cf49572ed3d9556416e8d4b89a7094|4):
   -- trg_po_destination_write_guard added on purchase_orders (BEFORE INSERT OR
   -- UPDATE OF destination_location_id; a Data API caller's new destination in
@@ -1281,7 +1298,7 @@ select is(
   -- calling. Computed on the local stack after 0491.
   -- Re-pinned by 0506 (was a209a489a4b1af2db8b4485320609620|9): idempotency_keys_select
   -- reads for managers and above only (docket S104); F2-5 reads the key as a manager.
-  'purchase_orders + purchase_order_items + idempotency_keys policies|e8b9c07839f3d20066949bd2659e547d|9',
+  'purchase_orders + purchase_order_items + idempotency_keys policies|151c689c1e80d9f303049c437bee9249|9',
   'Z2: ledger.*, the 0380/0381/0382 objects, the order, schedule, PO and idempotency-key policies, the PO triggers and the 0384 column grants are the ones F2-5 was proven against');
 
 select * from finish();

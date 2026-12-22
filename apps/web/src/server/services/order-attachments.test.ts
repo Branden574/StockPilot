@@ -6,6 +6,12 @@ vi.mock('./upload-verification', () => ({
   verifyStoredDocumentOrDelete: vi.fn(async () => ({ mime: 'image/png' })),
 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHandle.client }));
+// Re-pinned by 0576: an attachment is added or removed by a member who may write in the order's warehouse, so the check is stubbed.
+vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/warehouse')>()),
+  assertWarehouseAccess: vi.fn(async () => undefined),
+}));
+// Re-pinned by fix/attachment-rows-are-written-by-the-server: the row is written with the service-role client after the caller is asked again, so the stub answers both.
 const adminHandle: { client: unknown } = { client: null };
 
 import { OrderAttachmentsService } from './order-attachments';
@@ -16,11 +22,13 @@ function service(mfaSatisfied: boolean) {
   const stub = makeSupabaseStub({
     'order_requests.select': { data: { id: ORDER_ID, status: 'completed' }, error: null },
     'order_request_attachments.insert': { data: { id: 'att-1' }, error: null },
+    'rpc:has_permission': { data: true, error: null },
+    'rpc:user_can_access_warehouse': { data: true, error: null },
     'order_request_attachments.select': {
       data: { id: 'att-1', storage_path: `org-test/${ORDER_ID}/proof.png` },
       error: null,
     },
-    'order_request_attachments.delete': { data: null, error: null },
+    'order_request_attachments.delete': { data: { id: 'att-1' }, error: null },
   });
   adminHandle.client = stub.client;
   const svc = new OrderAttachmentsService(

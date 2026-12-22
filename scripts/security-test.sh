@@ -1671,14 +1671,822 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0527_migration_lock_footprint.sh.
   supabase/tests/0527_new_order_request_notice_names_requester.test.sql
 
+  # The stock movement ledger is written only by the ledger functions (0538,
+  # docket S8 step b): a write by anon or a signed-in user outside a ledger
+  # function is refused by a row guard, anon holds no write privilege on
+  # stock_movements and a signed-in user keeps SELECT and INSERT only (five
+  # invoker ledger functions insert as the caller), and a new item is
+  # created with nothing on hand (its stock goes through open_item_stock). The
+  # ledger functions, opening stock, the note edit, service_role, the owner and
+  # an account deletion's foreign key action keep working, and the migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0538_migration_lock_footprint.sh.
+  supabase/tests/0538_ledger_lockdown_step3_enforce.test.sql
+
+  # Organization setup writes need the permission (0539, docket S54): an admin
+  # writes warehouses, charters and their links only while holding
+  # organization:update, in USING and in WITH CHECK; the owner and an
+  # owner-level Act-as seat hold it by role; a member below admin writes none of
+  # them; reads, the organizations rule and the privileges are unchanged; the
+  # link rule keeps its warehouse and stamp conjuncts. The migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0539_migration_lock_footprint.sh.
+  supabase/tests/0539_org_setup_writes_need_the_permission.test.sql
+
+  # The sign-in policy changes only from the second sign-in level (0540,
+  # docket S113): a change of organizations.mfa_policy, in either direction,
+  # by a signed-in user or anon whose session is not at the second level is
+  # refused (42501, aal2_required); service_role, the owner and SECURITY
+  # DEFINER bodies are not held, other columns of the row still update, the
+  # other organization triggers still fire, and the migration's preflight,
+  # lock prelude and post-check are replayed from the recorded statements. The
+  # lock footprint is scripts/db-concurrency/0540_migration_lock_footprint.sh.
+  supabase/tests/0540_sign_in_policy_change_needs_second_step.test.sql
+
+  # Admin writes follow the permission (0541, docket S61 part A): invites,
+  # warehouse access, procedure categories and the export preset delete ask the
+  # permission the app asks (members:invite, organization:update, items:export)
+  # beside the admin role; organization_modules gains a guard trigger for module
+  # switches (organization:update) and the maintenance settings
+  # (maintenance_requests:configure). The owner and an owner-level Act-as seat
+  # hold every permission by role; members below admin write none of these
+  # tables; reads and the privileges are unchanged. The migration's preflight,
+  # lock prelude and post-check are replayed from the recorded statements. The
+  # lock footprint is scripts/db-concurrency/0541_migration_lock_footprint.sh.
+  supabase/tests/0541_admin_writes_follow_permission.test.sql
+
+  # The module plan check names every module with a minimum plan (docket S65):
+  # org_can_enable_module is true for an organization's plan exactly when it
+  # reaches the module's rank, for every plan shape and every module and
+  # through the policies on organization_modules (insert, update and the
+  # upsert the web switch sends), answers only a member of the organization
+  # asked about (or a context with no end user), and org_effective_tier is run
+  # only by the owner and service_role. A row already on below its plan stays;
+  # the migration's preflight and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0543_migration_lock_footprint.sh.
+  supabase/tests/0543_module_plan_check_names_every_module.test.sql
+
+  # A portal user's invitation and acceptance times, and the customer and
+  # account a customer_users row joins, are recorded by the server (0544,
+  # docket S64): for every writer except service_role, postgres and
+  # supabase_admin an insert leaves accepted_at null and invited_at now(),
+  # and an update that changes accepted_at, invited_at, user_id or
+  # customer_id is refused (42501, customer_users_server_managed). The app's
+  # invite and re-invite, an email change and a removal keep working for
+  # every role the table's rules admit, the service role's acceptance stamp
+  # and the foreign key actions of an account deletion pass, and the
+  # migration's preflight, lock prelude and post-check are replayed from the
+  # recorded statements. The lock footprint is
+  # scripts/db-concurrency/customer_users_server_stamps_migration_lock_footprint.sh.
+  supabase/tests/0544_customer_users_server_stamps.test.sql
+
+  # Integration records follow their permission (0545, docket S27 part b):
+  # connection rows follow Manage shipping (EasyPost) or Manage integrations
+  # (every other provider), the replay of a failed export either key (with
+  # 0465's connection and event terms), webhook endpoints and deliveries
+  # Manage integrations, all through rls_orgs_with_permission with no role
+  # floor (16 personas); connection_mappings and carrier_shipments take no
+  # signed-in write; a connection keeps its id and provider. The preflight and
+  # post-check are replayed from the recorded statements; the lock footprint is
+  # scripts/db-concurrency/0545_migration_lock_footprint.sh.
+  supabase/tests/0545_integration_records_follow_their_permission.test.sql
+
+  # Replacement order rules (0546, docket S7, INV-C7): a replacement order's
+  # lines are fixed for every role: only the workflow columns change, within
+  # their value rules (what was handed over and what came back never go
+  # down, and stay within what was asked and handed over; what was picked
+  # stays within what was asked and what was packed within what was picked,
+  # neither lowered outside picking but by the hand-over), unless an RMA
+  # function holds the transaction-bound flag. The guard reads the line's
+  # order as its owner, only in the line's own organization (and for an API
+  # writer only in one it is a member of), and refuses when it is not there.
+  # The flag, in the lines guard and the header guard (both SECURITY
+  # INVOKER), counts only for postgres and supabase_admin, an allowlist, and
+  # the header guard also asks it of a replacement's move into cancelled or
+  # denied (the status gate is SECURITY DEFINER and cannot ask the role). The
+  # login and API roles are pinned. Release early, Cancel replacement,
+  # Change replacement, Close the rest and the RMA cancel ask write access to
+  # the replacement's own warehouse (through the definer-only twin of the
+  # access check) before their first row lock, and again under the
+  # replacement's lock. The 13 writers of order lines are pinned, picking by
+  # racks included. Each restated body is the one before with its added lines
+  # removed, taking each addition out lets the refused write or call
+  # through, the returns and replacement flow is pinned for the owner, admin,
+  # manager, staff and viewer, and the migration's preflight, lock prelude and
+  # post-check are replayed from the recorded statements. The two-session
+  # proof is scripts/db-concurrency/0546_replacement_warehouse_gate_race.sh;
+  # the lock footprint is
+  # scripts/db-concurrency/0546_migration_lock_footprint.sh.
+  supabase/tests/0546_replacement_guards.test.sql
+
+  # Who reads and removes a Wet signature photo on an order and its stored
+  # file (its uploader, people who hold orders:approve and the order's driver),
+  # which stored file an attachment row may name (its path, its file name and
+  # a file the caller reads, one row per file), the table privileges anon and
+  # signed-in users hold on order attachments, the legacy shipment tables and
+  # orders, and what a Schedule event write asks (schedule:manage, the Schedule
+  # module, a kit of the organization) (0547, docket S3). The migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0547_migration_lock_footprint.sh.
+  supabase/tests/0547_order_photo_audience_and_grants.test.sql
+
+  # The recovery-code check holds its own rule (0548; no check reads the
+  # number): consume_mfa_recovery_code() counts every call of a signed-in
+  # account with a non-empty code, before it compares any code, in
+  # rate_limit_buckets through increment_rate_limit (key 'mfa-recovery-fn:'
+  # and the account id, nothing of the code; 10 per 15 minutes), and past
+  # that raises P0001 with hint rate_limited even for a right code, marking
+  # nothing. Another account's count is its own; a counter that errors or
+  # answers nothing fails the call (closed); a read-only transaction counts
+  # nothing and answers nothing; a refused call does not move the window; the
+  # count is committed with the call (no pgrst.db_tx_end setting). The body is
+  # 0103's plus the eight lines tagged "-- attempts", the header and the ACL
+  # are as before, anon cannot execute it, service_role without an account id
+  # is refused as before, and the migration's own preflight (which pins the
+  # counter's body too) and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0548_migration_lock_footprint.sh.
+  supabase/tests/0548_recovery_code_check_holds_its_rule.test.sql
+
+  # The default organization must be a membership (0550, docket S74 database
+  # half): a signed-in write that changes it is refused unless the account
+  # holds an accepted membership there, clearing it, the service role, the
+  # owner and definer bodies are not checked, and the completed email-change
+  # audit row is filed under the account's audit organization (default
+  # membership, else oldest, never an Act-as seat). The lock footprint is
+  # scripts/db-concurrency/0550_migration_lock_footprint.sh.
+  supabase/tests/0550_default_organization_must_be_a_membership.test.sql
+
+  # The logo bucket's read rule (0551, docket S76): the bucket's object list is
+  # read only by an admin of the folder's organization, from the first folder of
+  # the object name; the three write rules are unchanged; the migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0551_migration_lock_footprint.sh.
+  supabase/tests/0551_logo_bucket_read_rule.test.sql
+
+  # A return link expires 90 days after it was issued (0552, docket S24),
+  # unless a return on the order is open, and a link issued before 2026-09-21
+  # no longer opens: the lookup opens nothing for a code that is not live, the
+  # mint stamps what it issues and replaces a code that is not live, the
+  # reader for links handed out never mints, and a new-link request replaces a
+  # code that is not live once. The five functions are service_role only, the
+  # rule's helper is run by nobody, no stored row is rewritten, and the
+  # migration's preflight, lock prelude and post-check are replayed from the
+  # recorded statements. The lock footprint is
+  # scripts/db-concurrency/0552_migration_lock_footprint.sh.
+  supabase/tests/0552_return_links_expire_after_90_days.test.sql
+
+  # Member writes recorded by the database (docket S122, S114): every change
+  # a signed-in member makes to a schedule event, a serial number, a
+  # customer or an item picture writes an audit row in its own transaction,
+  # whichever client made it; writes by the service role, by stored
+  # functions and by deletions that cascade are not recorded here. The lock
+  # footprint is scripts/db-concurrency/0556_migration_lock_footprint.sh and
+  # the cost of a recorded write is measured by
+  # scripts/db-concurrency/0556_recorded_write_timing.sh.
+  supabase/tests/0556_member_writes_recorded_by_the_database.test.sql
+
+  # Serial numbers follow the item and the warehouse (0558, docket S123): a
+  # member reads a serial row only when they may read its warehouse and open
+  # its item; staff rank or above writes one only when they may write to its
+  # warehouse and change its item (manager rank passes the warehouse terms);
+  # the item must be the row's own organization's; one rule per command, none
+  # for all commands; the permission items:update is not part of the rule;
+  # the statements the phone's older versions send, the receipt functions and
+  # a manager whose items:update is revoked keep working; the read rule's set
+  # helpers answer as the per-row gates did for every kind of member; the migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0558_migration_lock_footprint.sh.
+  supabase/tests/0558_serial_rows_follow_item_and_warehouse_access.test.sql
+
+  # Item saves follow the member's charters (0559): a member below manager
+  # inserts or changes an item under a charter only when they work in it (an
+  # assignment to the whole warehouse, or to that charter in that warehouse),
+  # or as generic stock; managers, admins and owners are not held. The
+  # duplicate, opening-stock and kit flows, the all-warehouses flag and every
+  # default role keep working, and the migration's preflight, lock prelude
+  # and post-check are replayed from the recorded statements. The lock
+  # footprint is scripts/db-concurrency/0559_migration_lock_footprint.sh.
+  supabase/tests/0559_item_saves_need_the_charter_the_member_works_in.test.sql
+
+  # Receipts and purchase order lines follow the warehouse (0560): a member
+  # below manager rank reads and writes receipts, receipt lines and lots only
+  # of the warehouses they work in, and reads a purchase order line only when
+  # they may read its purchase order; managers keep every line and receipt of
+  # the organization. Posting and reversing a receipt, the purchase order page,
+  # the weekly digest, the service role and a member with every warehouse keep
+  # working; the migration's preflight, lock prelude and post-check are
+  # replayed from the recorded statements. The lock footprint is
+  # scripts/db-concurrency/0560_migration_lock_footprint.sh.
+  supabase/tests/0560_receipts_and_po_lines_follow_warehouse_access.test.sql
+
+  # Changing an order's needed-by date moves the order's Schedule event only
+  # when the member may write the event's warehouse (0561); the order's date
+  # changes in every case, and the preflight and post-check are replayed.
+  supabase/tests/0561_order_date_moves_only_events_the_member_may_write.test.sql
+
+  # Membership changes recorded by the database (0562, docket S107): a
+  # signed-in member's removal of a membership, change of the delivery driver
+  # or all warehouses flag, change of warehouse assignments and change of
+  # permission exceptions write an audit row in their own transaction,
+  # whichever client made them; the service role, stored functions and
+  # cascades write none here and are never blocked. The lock footprint is
+  # scripts/db-concurrency/0562_migration_lock_footprint.sh and the cost of a
+  # recorded write is measured by
+  # scripts/db-concurrency/0562_recorded_write_timing.sh.
+  supabase/tests/0562_membership_changes_recorded_by_the_database.test.sql
+
+  # Membership writes follow the permission (0566, docket S61 part B): a
+  # change of a member's role or delivery-driver flag asks members:update_role,
+  # a change of warehouse access asks members:invite, and removing a member
+  # asks members:remove (a member still removes their own row), each beside
+  # the admin role. The owner and an owner-level Act-as seat hold every
+  # permission by role; members below admin write none of it; reads and the
+  # privileges are unchanged. The migration's preflight, lock prelude and
+  # post-check are replayed from the recorded statements. The lock footprint
+  # is scripts/db-concurrency/0566_migration_lock_footprint.sh.
+  supabase/tests/0566_member_writes_follow_permission.test.sql
+
+  # A portal user row (customer_users) is created and changed only by the
+  # server (0568, docket S84): INSERT and UPDATE are revoked from anon and
+  # authenticated, SELECT and DELETE stay, service_role keeps every privilege;
+  # the invite and re-invite (server client), the acceptance stamp, the
+  # removal and the cascades keep working, and the migration's preflight and
+  # post-check are replayed from the recorded statements. The lock footprint
+  # is scripts/db-concurrency/0568_migration_lock_footprint.sh.
+  supabase/tests/0568_portal_user_rows_are_written_by_the_server.test.sql
+
+  # Private Realtime channels (0570, docket S55 and S59): the per-person
+  # channels user:<id>:sessions and user:<id>:perms are read by their own
+  # member only (two SELECT rules on realtime.messages, no write rule for any
+  # role); another member, a suffix or prefix, a differently cased id, any
+  # other topic, no user id and anon read nothing; a disabled account still
+  # reads its own two topics; the service role is not held. The migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0570_migration_lock_footprint.sh.
+  supabase/tests/0570_private_realtime_channels.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
+  # Write rules follow the app's checks, part B (0542, docket S11, slice
+  # S11-B): vendor_item_mappings, po_imports, po_import_lines and the
+  # po-imports bucket are written by the people who hold purchase_orders:manage
+  # (and, for imports and lines, an organization with the po_imports module
+  # on). The lock footprint is
+  # scripts/db-concurrency/0542_migration_lock_footprint.sh.
+  supabase/tests/0542_purchasing_write_rules.test.sql
+
+
+  # Retry key retention (0553, docket S105): rows of public.idempotency_keys
+  # older than their scope's floor are removed by a service-role-only function
+  # in batches of 5,000 and nothing else is; the migration deletes nothing; the
+  # replay of a key inside its floor answers as before, and what a replay does
+  # once its row is gone is pinned per kind of request. The lock footprint is
+  # scripts/db-concurrency/0553_migration_lock_footprint.sh.
+  supabase/tests/0553_retry_key_retention.test.sql
+
+  # Grants and rules nobody uses, part one (0564, docket S9): the six report
+  # functions answer a signed-in caller only, the API roles hold none of
+  # TRUNCATE, REFERENCES, TRIGGER or MAINTAIN (nor by default for new tables)
+  # and no INSERT on the maintenance photo table. The lock footprint is
+  # scripts/db-concurrency/0564_migration_lock_footprint.sh.
+  supabase/tests/0564_privileges_no_caller_uses.test.sql
+
+  # Grants and rules nobody uses, part two (0569, docket S9): the unused
+  # attachment policies and the empty bucket are gone, and a maintenance photo
+  # row names its own request's folder. The lock footprint is
+  # scripts/db-concurrency/0569_migration_lock_footprint.sh.
+  supabase/tests/0569_unused_attachment_rules_and_photo_path_check.test.sql
+
+  # Write rules follow the app's checks, part C (0567, docket S11, slice
+  # S11-C): item_tags, uom_conversions, lot_pick_events and
+  # item_price_observations are written by the people who hold items:update
+  # (a tag may also be added by the member who created the item and holds
+  # items:create), with the lot_serial and price_tracking modules where the
+  # app asks them. The lock footprint is
+  # scripts/db-concurrency/0567_migration_lock_footprint.sh.
+  supabase/tests/0567_item_detail_write_rules.test.sql
+
+  # Session factor helper (0571): schema gate, not served by the Data API,
+  # holds gate.session_meets_mfa() and gate.factor_read_state(). The helper
+  # answers true with no account on the request, at aal2, or for an account
+  # with no verified factor, and false otherwise (a planted verified factor at
+  # aal1 answers false, so a helper that could not see factor rows fails the
+  # file); a catalog error reading the factor table answers true, sets
+  # sp_gate.catalog_error and logs once, any other error is raised (on a twin
+  # of the helper's own text); the premise check reads both columns the helper
+  # filters on. Both functions are SECURITY DEFINER owned by postgres with
+  # search_path empty; EXECUTE for authenticated only (the helper) and anon
+  # only (the premise check); the migration's own preflight is replayed from
+  # the recorded statements. The lock footprint is
+  # scripts/db-concurrency/0571_migration_lock_footprint.sh; the catalog error
+  # cases on the real factor table, as a local superuser, are
+  # scripts/db-concurrency/0571_gate_catalog_errors.sh.
+  supabase/tests/0571_gate_schema_and_helper.test.sql
+  # Password changes and verified authenticators added or removed are
+  # recorded by the database (0572, docket S92): one audit row per change in
+  # the transaction of the change, whichever client made it, with no secret,
+  # and a recorder that never fails the auth server's own write. The lock
+  # footprint is scripts/db-concurrency/0572_migration_lock_footprint.sh.
+  supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql
+  # Write rules follow the app's checks, part D (0573, docket S11, slice D):
+  # bins and the default bin ask locations:manage and write access to the
+  # warehouse; tags, procedures, procedure videos, procedure comments and the
+  # procedure-videos bucket ask categories:manage (and the procedures module
+  # where the app does). Lock footprint:
+  # scripts/db-concurrency/0573_migration_lock_footprint.sh.
+  supabase/tests/0573_setup_write_rules.test.sql
+
+  # Write rules follow the app's checks, part E (0574, docket S11, slice
+  # S11-E): size counts, their events and training samples need stock:adjust
+  # and the instant_size_count module (a count or an event of a warehouse also
+  # needs write access to it); AI shelf scans need stock:adjust and the
+  # ai_shelf_scan module. The lock footprint is
+  # scripts/db-concurrency/0574_migration_lock_footprint.sh.
+  supabase/tests/0574_size_count_and_shelf_scan_rules.test.sql
+
+  # Write rules complete, slice G (0575, docket S11): five tables no app
+  # writes and the size-count-training bucket lose their member write rules
+  # and the API roles' write privileges; the server's own role and every
+  # reader are unchanged. The lock footprint is
+  # scripts/db-concurrency/0575_migration_lock_footprint.sh.
+  supabase/tests/0575_unused_table_and_bucket_writes.test.sql
+
+  # Write rules follow the app's checks, part F (0576, docket S11, slice
+  # S11-F): an order's attachment rows and stored files are added, changed and
+  # removed by members who hold orders:approve with the Orders module on and
+  # write access to the order's warehouse; a calendar event is changed or
+  # removed by members who hold schedule:manage with the Schedule module on,
+  # when the event has no warehouse or one they may write in. The lock
+  # footprint is scripts/db-concurrency/0576_migration_lock_footprint.sh.
+  supabase/tests/0576_order_attachment_and_calendar_rules.test.sql
+
+  # Data API request gate, first stage, report only (0577): schema gate gains
+  # gate.aal2_pre_request(), SECURITY INVOKER with search_path empty and EXECUTE
+  # for anon, authenticated and service_role, and the role authenticator gains
+  # the setting that names it as the Data API's pre-request function. The
+  # function refuses nothing and never raises (every cell of a session, verb,
+  # path and request-headers matrix, also with the helper and the premise check
+  # made to fail); it sets the X-SP-Gate response header and logs one line for
+  # a session that owes its code on a path off the allowlist (read through a
+  # twin that keeps each log line); anon and service_role never reach the
+  # helper; the migration's preflight and post-check are replayed from the
+  # recorded statements. The lock footprint is
+  # scripts/db-concurrency/0577_migration_lock_footprint.sh.
+  supabase/tests/0577_data_api_request_gate_report_only.test.sql
+
+  # Three actions need the authenticator code (0578): approve_po_import_commit,
+  # create_rental and set_user_category_access start with the helper check, so
+  # a session that has a verified authenticator factor and is not at aal2 is
+  # refused with 42501 and the hint aal2_required, while a session at aal2, an
+  # account with no verified factor and a call with no account on the request
+  # behave as before; each body is its old body plus the check (md5), posture,
+  # grants and comments are unchanged, and the migration's own preflight and
+  # post-check are replayed from the recorded statements. The lock footprint
+  # is scripts/db-concurrency/0578_migration_lock_footprint.sh.
+  supabase/tests/0578_three_actions_need_the_authenticator_code.test.sql
+
+  # Ending the account's sessions (0579): public.revoke_my_other_sessions and
+  # public.revoke_my_session start with the check that the session has met its
+  # account's sign-in factors (gate.session_meets_mfa()), refusing 42501 with
+  # hint aal2_required and the sentence "Enter your authenticator code to
+  # continue."; nothing else in either function changes, and
+  # public.list_my_sessions is untouched. The file covers the refusal for a
+  # verified factor at aal1 (both request shapes and the older setup), what
+  # keeps working (aal2, no factor, an unverified factor, the service role),
+  # the bodies, attributes and ACLs, mutation controls, and the preflight and
+  # post-check replayed from the recorded statements. The lock footprint is
+  # scripts/db-concurrency/0579_migration_lock_footprint.sh.
+  supabase/tests/0579_session_functions_need_the_authenticator_code.test.sql
+  # The request context for a session that has not met its account's sign-in
+  # factors (0582): gate.request_context_org(uuid) answers four fields of the
+  # caller's own organization (id, name, mfa_policy, all_modules_comp) only to
+  # such a session that is a member of it by public.is_org_member, and
+  # public.get_request_context() is 0471's body with one changed expression:
+  # the organization row the caller's row level security shows, and only when
+  # that answers nothing, those four fields. The answer is 0471's for every
+  # caller, role and level while organizations is readable (compared with a
+  # copy of 0471's body); the preflight and post-check are replayed from the
+  # recorded statements. The lock footprint is
+  # scripts/db-concurrency/0582_migration_lock_footprint.sh.
+  supabase/tests/0582_request_context_for_sessions_owing_the_code.test.sql
+
+  # Four session rules on public.user_profiles (0583): RESTRICTIVE, one per
+  # command, for authenticated; a request is accepted by them only when its
+  # session has met its account's sign-in factors (gate.session_meets_mfa()),
+  # and the select rule also accepts the account's own row. The three rules
+  # the table had, its grants, triggers and rows are as before. The matrix
+  # (six kinds of session and the service role against select of the own row,
+  # of a co-member's row and of another organization's, insert, update and
+  # delete), the paths a session that owes its code still uses, and the
+  # preflight and post-check replayed from the recorded statements. The lock
+  # footprint is scripts/db-concurrency/0583_migration_lock_footprint.sh.
+  supabase/tests/0583_user_profiles_need_the_authenticator_code.test.sql
+
+  # Membership rows need the authenticator code (0584, docket S6, slice
+  # S6d-3): four RESTRICTIVE rules on public.organization_members for
+  # authenticated. A session that owes its authenticator code reads only the
+  # rows with its own user id and writes none; the second level, an account
+  # with no verified factor (or only an unverified one), anon and the service
+  # role are unchanged in every cell, in every table of the sweep, and in the
+  # answers of the definer helpers. The migration's own preflight, lock
+  # prelude and post-check are replayed from the recorded statements. The lock
+  # footprint is scripts/db-concurrency/0584_migration_lock_footprint.sh.
+  supabase/tests/0584_membership_rows_need_the_authenticator_code.test.sql
+
+  # Set-up rows need the authenticator code (0585, docket S6, slice S6d-5):
+  # four RESTRICTIVE rules, for authenticated, on each of public.user_onboarding,
+  # public.user_appearance and public.push_tokens. A session that owes its
+  # authenticator code reads its own rows (user_id), writes none, and deletes
+  # only its own push token rows; the second level, an account with no verified
+  # factor (or only an unverified one), anon and the service role are unchanged
+  # in every cell and in every table of the sweep. The migration's own
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0585_migration_lock_footprint.sh.
+  supabase/tests/0585_setup_rows_need_the_authenticator_code.test.sql
+
+  # One session rule on public.organizations (0586): RESTRICTIVE, for all
+  # commands, for authenticated, with no exception for the own organization; a
+  # request is accepted by it only when its session has met its account's
+  # sign-in factors (gate.session_meets_mfa()). The three rules the table had,
+  # its grants, triggers (the sign-in policy guard among them) and rows are as
+  # before. The matrix (kinds of session and the service role against select,
+  # update, delete and insert), the four fields a session that owes its code
+  # still gets through get_request_context(), the sign-in policy change at the
+  # second level, and the preflight and post-check replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0586_migration_lock_footprint.sh.
+  supabase/tests/0586_organization_rows_need_the_authenticator_code.test.sql
+
+  # One session rule on storage.objects (0587): RESTRICTIVE, for all commands,
+  # for authenticated, with no exception; a request is accepted by it only when
+  # its session has met its account's sign-in factors
+  # (gate.session_meets_mfa()). The table's 33 rules, grants, triggers, buckets
+  # and rows are as before. The matrix (kinds of session and the service role
+  # against select, insert, update and delete, on a planted bucket so the rule
+  # alone decides), the table's real rules for a member's own avatar folder,
+  # and the preflight and post-check replayed from the recorded statements.
+  # The lock footprint is scripts/db-concurrency/0587_migration_lock_footprint.sh.
+  supabase/tests/0587_stored_files_need_the_authenticator_code.test.sql
+
+  # Live tables need the authenticator code (0589, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.inventory_items. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0589_migration_lock_footprint.sh.
+  supabase/tests/0589_inventory_items_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0590, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.stock_movements. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0590_migration_lock_footprint.sh.
+  supabase/tests/0590_stock_movements_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0591, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.notifications. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0591_migration_lock_footprint.sh.
+  supabase/tests/0591_notifications_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0592, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.order_requests. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0592_migration_lock_footprint.sh.
+  supabase/tests/0592_order_requests_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0593, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.purchase_orders, public.rentals and public.po_imports. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0593_migration_lock_footprint.sh.
+  supabase/tests/0593_purchasing_rows_need_the_authenticator_code.test.sql
+  # Live tables need the authenticator code (0594, docket S6, slice S6f): one
+  # RESTRICTIVE rule named aal2_gate (for all, to authenticated, both clauses
+  # ask gate.session_meets_mfa()) on public.stock_reservations, public.role_permission_overrides and public.user_permission_overrides. A session that owes
+  # its authenticator code reads and writes none of those rows; the second
+  # level, an account with no verified factor (or only an unverified one),
+  # anon and the service role are unchanged in every cell, in every table of
+  # the sweep, and in the answers of the definer and invoker dependents. The
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0594_migration_lock_footprint.sh.
+  supabase/tests/0594_reservations_and_overrides_need_the_authenticator_code.test.sql
+
+  # 0595: the table(s) of migration 0595 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0595_quiet_rows_01_need_the_authenticator_code.test.sql
+  # 0596: the table(s) of migration 0596 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0596_quiet_rows_02_need_the_authenticator_code.test.sql
+  # 0597: the table(s) of migration 0597 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0597_quiet_rows_03_need_the_authenticator_code.test.sql
+  # 0598: the table(s) of migration 0598 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0598_quiet_rows_04_need_the_authenticator_code.test.sql
+  # 0599: the table(s) of migration 0599 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0599_quiet_rows_05_need_the_authenticator_code.test.sql
+  # 0600: the table(s) of migration 0600 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0600_quiet_rows_06_need_the_authenticator_code.test.sql
+  # 0601: the table(s) of migration 0601 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0601_quiet_rows_07_need_the_authenticator_code.test.sql
+  # 0602: the table(s) of migration 0602 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0602_quiet_rows_08_need_the_authenticator_code.test.sql
+  # 0603: the table(s) of migration 0603 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0603_charters_need_the_authenticator_code.test.sql
+  # 0604: the table(s) of migration 0604 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0604_cycle_counts_need_the_authenticator_code.test.sql
+  # 0605: the table(s) of migration 0605 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0605_order_request_lines_need_the_authenticator_code.test.sql
+  # 0606: the table(s) of migration 0606 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0606_item_images_need_the_authenticator_code.test.sql
+  # 0607: the table(s) of migration 0607 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0607_categories_need_the_authenticator_code.test.sql
+  # 0608: the table(s) of migration 0608 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0608_item_stock_levels_need_the_authenticator_code.test.sql
+  # 0609: the table(s) of migration 0609 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0609_locations_need_the_authenticator_code.test.sql
+  # 0610: the table(s) of migration 0610 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0610_user_warehouse_assignments_need_the_authenticator_code.test.sql
+  # 0611: the table(s) of migration 0611 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0611_organization_modules_need_the_authenticator_code.test.sql
+  # 0612: the table(s) of migration 0612 carry the session rule (aal2_gate, one
+  # restrictive rule for authenticated): an enrolled account at the first level is
+  # refused per command, and the second level, no factor and the service role
+  # keep working; the preflight, lock prelude and post-check are replayed.
+  supabase/tests/0612_warehouses_need_the_authenticator_code.test.sql
+  # The guard: every reachable table has the session rule or is listed as left out.
+  supabase/tests/aal2_gate_catalog.test.sql
+  # The callers: views, functions, triggers, cron and the service role keep working.
+  supabase/tests/aal2_gate_callers.test.sql
+
+  # Order and return actions need the authenticator code (0613):
+  # approve_order_request, approve_partial, complete_picking,
+  # complete_picking_with_racks, approve_return, receive_return,
+  # create_return_request and apply_level_delta start with the helper check, so
+  # a session that has a verified authenticator factor and is not at aal2 is
+  # refused with 42501 and the hint aal2_required, while a session at aal2, an
+  # account with no verified factor and a call with no account on the request
+  # behave as before; a return approval that issues a replacement is refused
+  # and done on the same terms; each body is its old body plus the check (md5),
+  # posture, grants and comments are unchanged, and the migration's own
+  # preflight and post-check are replayed from the recorded statements. The
+  # lock footprint is scripts/db-concurrency/0613_migration_lock_footprint.sh.
+  supabase/tests/0613_order_and_return_actions_need_the_authenticator_code.test.sql
+
+  # The Data API's request gate, stage writes (0614): a session that owes its
+  # authenticator code is refused (42501, hint aal2_required) on every verb
+  # except GET and HEAD, off the allowlist; GET and HEAD are still only
+  # logged. The file replays the preflight and post-check from the recorded
+  # statements and kills its mutation controls.
+  supabase/tests/0614_data_api_request_gate_writes.test.sql
+  # public.request_api_config_reload() (0615): asks the Data API to reload its
+  # config; executable by the service role only.
+  supabase/tests/0615_api_config_reload_on_detection.test.sql
+  # The Data API's request gate, stage all (0616): GET and HEAD are refused
+  # too, off the allowlist.
+  supabase/tests/0616_data_api_request_gate_all_verbs.test.sql
+
+  # Customer-portal rows name rows of their own organization (0619): the
+  # write rules of customers, price_list_items and customer_catalog ask that
+  # the price list, or the item, a row names belongs to the row's own
+  # organization; the rule of customer_users and every grant are unchanged;
+  # rows that already name another organization stay readable and removable.
+  # The file replays the preflight, lock prelude and post-check from the
+  # recorded statements and kills its mutation controls. The lock footprint is
+  # scripts/db-concurrency/0619_migration_lock_footprint.sh.
+  supabase/tests/0619_portal_rows_reference_own_organization.test.sql
+
+  # A price list stays in its organization (0622): for the API roles an
+  # update that changes organization_id is refused (42501) by
+  # tg_organization_id_fixed, bound on price_lists the way 0463 binds it on
+  # customers; renames, inserts and deletes are as before for every default
+  # role; the service role and definer bodies are not held. The file replays
+  # the preflight, lock prelude and post-check from the recorded statements
+  # and kills its mutation controls. The lock footprint is
+  # scripts/db-concurrency/0622_migration_lock_footprint.sh.
+  supabase/tests/0622_price_list_keeps_its_organization.test.sql
+
+  # Three columns of organizations are read through the service role only
+  # (0620): authenticated holds SELECT on the other 31 columns by name and no
+  # whole-table SELECT, so a select naming billing_notes, custom_price_cents or
+  # custom_price_interval, or asking for every column, is refused (42501); the
+  # request-context function, the dashboard organization read, the API context
+  # reads and the phone's membership embed answer for every default role; the
+  # service role reads and writes all three; the migration's own preflight,
+  # lock prelude and post-check are replayed from the recorded statements.
+  # The lock footprint is scripts/db-concurrency/0620_migration_lock_footprint.sh.
+  supabase/tests/0620_organization_platform_notes_readable_by_the_platform_only.test.sql
+
+  # Two tables only the server's role uses (0621): the API roles hold no
+  # privilege on inventory_stock and putaway_moves.
+  supabase/tests/0621_two_unused_warehouse_tables_closed_to_member_roles.test.sql
+
+  # A procedure video row holds the paths of its own organization and
+  # procedure (0623): the insert and update rules of procedure_videos ask that
+  # the video path and the poster path are {organization}/{procedure}/{file}
+  # of the row; reads, deletes, every grant and the constraints are as before.
+  # The file replays the preflight, lock prelude and post-check from the
+  # recorded statements and kills its mutation controls. The lock footprint is
+  # scripts/db-concurrency/0623_migration_lock_footprint.sh.
+  supabase/tests/0623_procedure_video_rows_name_paths_of_their_own_procedure.test.sql
+
+  # Reading an organization's invitations (0624): organization_invites_select
+  # asks the admin role and members:invite, as the table's write rules do;
+  # members below admin, a disabled account, an expired Act-as seat, another
+  # organization, a non-member and anon read none; the service role and
+  # SECURITY DEFINER code are untouched. The file replays the preflight, lock
+  # prelude and post-check from the recorded statements and kills its mutation
+  # controls. The lock footprint is
+  # scripts/db-concurrency/0624_migration_lock_footprint.sh.
+  supabase/tests/0624_pending_invitations_read_asks_the_invite_permission.test.sql
+
+  # The upload rules of the maintenance-photos and exception-evidence buckets
+  # (0625): each asks the permission (and for maintenance the module) its
+  # feature asks, first folder compared as text; the session rule is untouched.
+  # The file replays the preflight, lock prelude and post-check from the
+  # recorded statements and kills its mutation controls. The lock footprint is
+  # scripts/db-concurrency/0625_migration_lock_footprint.sh.
+  supabase/tests/0625_two_upload_rules_ask_the_feature_permission.test.sql
+
+  # The rows of po_attachments and order_request_attachments are written by the
+  # service-role client (no trigger of their own, the service role may insert,
+  # defaults, the checks still run, and the two functions the service asks
+  # again right before the write answer for the caller).
+  supabase/tests/attachment_rows_written_by_the_server.test.sql
+
+  # The limiter's counting step (0627): every request is answered and counted,
+  # including requests that are the first of their key and arrive together; the
+  # cap and the window hold; the grants are as before (service_role only). The
+  # file replays the preflight and post-check from the recorded statements and
+  # kills its mutation controls. The real-session check is
+  # scripts/db-concurrency/0627_rate_limit_first_requests_race.sh.
+  supabase/tests/0627_rate_limit_counts_concurrent_first_requests.test.sql
+
+  # The list of members with no verified authenticator (0628):
+  # members_without_authenticator(organization) answers an admin who holds
+  # members:invite, past the security events check, with the accepted, enabled,
+  # non-seat members who have no verified factor and whether the setting asks
+  # their role for one; everyone else, anon and the service role are refused;
+  # grants, definer, search path, the migration's own preflight and post-check
+  # replayed, and mutation controls.
+  supabase/tests/0628_members_without_authenticator_list.test.sql
+
+  # The rows of po_attachments and order_request_attachments are inserted by the
+  # server only (0629): the member insert rule of each table and the INSERT
+  # privilege of the signed-in role are removed; reading and deleting with the
+  # member's own client, the session rule and the service role's privileges are
+  # as before; anon holds nothing on po_attachments and no signed-in role may
+  # update a row. The file replays the preflight, lock prelude and post-check
+  # from the recorded statements and kills its mutation controls. The lock
+  # footprint is scripts/db-concurrency/0629_migration_lock_footprint.sh.
+  supabase/tests/0629_attachment_rows_are_inserted_by_the_server_only.test.sql
+
+  # A quick stock adjustment carrying an operation id is applied once (0630,
+  # F11-4): stock_operations (own rows, flag-gated insert, no update or delete),
+  # adjust_stock_once (replay, conflict with no detail, isolation between
+  # members and organizations, refusals leave no record), stock_operation_status
+  # (exact answers), the 400-day retention (service_role only), the migration's
+  # own preflight and post-check replayed, and public.adjust_stock unchanged.
+  # The real-session proofs are scripts/db-concurrency/0630_adjust_once_races.sh
+  # and 0630_migration_lock_footprint.sh.
+  supabase/tests/0630_stock_operations_quick_adjust_once.test.sql
+  # The paged list read (0631, F11-6): inventory_list_page is SECURITY INVOKER
+  # and answers each member only the rows their own row level security lets
+  # them read, in unit mode and plain mode, with a refused cursor and a
+  # cursor replayed by another member.
+  supabase/tests/0631_inventory_list_page_modes.test.sql
+  supabase/tests/0631_unit_key_parity.test.sql
+
+  # Every inventory record keeps a warehouse (0632): inventory_items.warehouse_id
+  # is NOT NULL, the reference to warehouses refuses the delete of a warehouse
+  # that still holds a record (no action, same name, validated), the charter
+  # reference is unchanged, an organization delete and an account delete still
+  # pass, and the migration's own preflight and post-check are replayed.
+  supabase/tests/0632_every_record_keeps_a_warehouse.test.sql
+
+  # An order is created only through the placing function (0635): an order
+  # header or line inserted by a signed-in or signed-out role is accepted only
+  # while the placing function (or, for a line, the add-lines function) holds
+  # its transaction-bound flag; the service role, the owner and the definer
+  # functions pass; the public link's eligible list holds no rental item or kit.
+  # The real-session proof of the file's lock footprint is
+  # scripts/db-concurrency/0635_migration_lock_footprint.sh.
+  supabase/tests/0635_orders_are_created_through_the_placing_function.test.sql
+
+  # An order with a rental item is not approved or held (0636): an order that
+  # has a rental line does not move into approved or pick_slip_generated, and a
+  # stock hold for an order is never for a rental item, for every role with no
+  # exemption; each refusal names only the item id; other status moves,
+  # Rentals' own holds and ordinary orders (replacement orders included) are
+  # untouched. The lock footprint is
+  # scripts/db-concurrency/0636_migration_lock_footprint.sh.
+  supabase/tests/0636_an_order_with_a_rental_item_is_not_approved_or_held.test.sql
+  supabase/tests/0637_factor_confirm_permissions_table.test.sql
+  supabase/tests/0638_factor_confirm_follows_permission.test.sql
+  # Policies evaluate the caller once (0639): the 76 policies on 41 tables that
+  # named auth.uid() or current_setting() directly now name them in a
+  # sub-select, so the database works the caller out once for the statement
+  # and not once for every row; every policy keeps its command, its roles and
+  # its meaning. The lock footprint is
+  # scripts/db-concurrency/0639_migration_lock_footprint.sh.
+  supabase/tests/0639_policies_evaluate_the_caller_once.test.sql
+  # Foreign key indexes (0640): a performance change. 31 keys on the large
+  # tables get an index that starts with their columns; nothing is dropped, and
+  # no row, rule, grant or constraint changes.
+  supabase/tests/0640_foreign_key_indexes.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
 # MANIFEST 2 — apps/web vitest, paths relative to apps/web/
 # ═══════════════════════════════════════════════════════════════════════════
 WEB_TESTS=(
+  # The paged list read past the web cap (F11-6 step b): the route validates
+  # every input and re-derives scope from the session; the service reads with
+  # the member's own client (never the admin one), passes only the list's own
+  # filters, and a cursor replayed by another member answers that member's own
+  # rows only.
+  src/app/api/inventory/list-page/route.test.ts
+  src/server/services/inventory.keyset-page.test.ts
   # The request context is asked once per page load and again on every new
   # request: a role change, a removal or an override bites on the next one,
   # in a page load and in a Server Action (nothing is kept across requests).
@@ -1950,6 +2758,11 @@ WEB_TESTS=(
   # holds every route handler under src/app to the rule or to a reviewed list
   # (core's stepUpOwed truth table is in MANIFEST 4).
   src/lib/auth/api-context.step-up.test.ts
+  # A session that owes its authenticator code makes only the Data API calls the
+  # database's request function lets through, and no member-client call is
+  # reachable from a route that answers before the code, except the reviewed
+  # allowlist.
+  src/lib/auth/aal-gate-allowlist.guard.test.ts
   # The factor list is read before the organization's policy: a list that
   # cannot be read throws before any organization read.
   src/lib/auth/api-context.factor-list-order.test.ts
@@ -2021,6 +2834,10 @@ WEB_TESTS=(
   'src/app/(dashboard)/layout.authenticator-set-up.test.tsx'
   src/components/dashboard/access-unchecked-banner.test.tsx
   src/app/api/v1/mobile/snapshot/route.step-up.test.ts
+  # A later page of the phone's items (?itemsAfter) gets every refusal page one gets,
+  # the caller's warehouse scope and the since filter, and its own bucket keyed on
+  # the verified user.
+  src/app/api/v1/mobile/snapshot/route.items-paging.test.ts
   src/app/api/client-error/route.test.ts
   # A session that still owes its authenticator code gets no organization
   # context (docket S43c): requireOrgContext() sends it to /signin/mfa, so
@@ -2166,6 +2983,18 @@ WEB_TESTS=(
   src/app/auth/confirm/press-gate.test.ts
   src/app/auth/confirm/route.recipient-session.test.ts
   src/app/auth/confirm/route.email-change-replaced.test.ts
+  # A portal invitation opens the customer workspace it was sent for: the
+  # press leaves a short-lived pass for the link's own account and customer
+  # (HttpOnly, sent to the portal only, never in the address), the signed
+  # reference and its recipient check cover a customer invitation, and the
+  # portal takes the pass only for the signed-in account it names and falls
+  # back to the member's own choice of workspace without one.
+  src/app/auth/confirm/route.portal-pass.test.ts
+  src/lib/auth/confirm-link.customer.test.ts
+  src/lib/auth/confirm-recipient.customer.test.ts
+  src/lib/auth/portal-invite-pass.test.ts
+  src/server/services/portal-invite-choice.test.ts
+  src/server/services/portal.invite-pass.test.ts
   src/lib/auth/platform-admin.test.ts
   src/lib/auth/platform-passphrase.test.ts
   src/lib/auth/api-key.test.ts
@@ -2177,6 +3006,17 @@ WEB_TESTS=(
   # files carry the "Security invariant" marker.
   src/test/api-key-platform-pause.guard.test.ts
   src/app/api/cron/release-api-key-pauses/route.test.ts
+  # The platform columns of organizations (migration 0620): billing_notes,
+  # custom_price_cents and custom_price_interval are named only by the two
+  # service-role files that read and write them, and no shipped code selects
+  # every column of organizations. The file carries the "Security invariant"
+  # marker.
+  src/lib/auth/organization-platform-columns.guard.test.ts
+  # The gate canary: reads the stage word the Data API's pre-request
+  # function sets on a signed-out request and reports a word below the minimum.
+  # The cron secret fails closed.
+  src/server/security/gate-canary.test.ts
+  src/app/api/cron/gate-canary/route.test.ts
   src/lib/auth/access-predicate.test.ts
   src/lib/auth/account-status.test.ts
   src/server/services/context.mfa.test.ts
@@ -2830,6 +3670,16 @@ WEB_TESTS=(
   src/server/services/returns-requester.test.ts
   src/server/services/returns-requester.guard.test.ts
   src/app/api/v1/public/returns/options/route.test.ts
+  # "Email me a new link" (0552, docket S24): the public request, its service
+  # (one answer for every code, the order's own address only, three
+  # fail-closed limits keyed by hashes), the two lookups, the email, the page's
+  # button and its form.
+  src/app/api/v1/public/returns/new-link/route.test.ts
+  src/server/services/return-link-renewal.test.ts
+  src/server/lib/order-secrets.new-link.test.ts
+  src/lib/email/es/families/fulfillment.return-link.test.ts
+  'src/app/returns/request/[token]/new-link-form.test.tsx'
+  'src/app/returns/request/[token]/page.new-link.test.tsx'
   'src/app/api/v1/orders/[id]/return-request/route.test.ts'
   src/server/actions/portal.test.ts
   # RX-3 fix round 1 (completeness critic L3): the redaction the requester
@@ -2896,6 +3746,16 @@ WEB_TESTS=(
   # client code. Client code reports through the isomorphic core reporter,
   # never the server one, which is server-only and would fail the build.
   src/server/fire-and-forget.guard.test.ts
+
+  # The per-person session and permission channels are private: only their
+  # owner receives and only the server sends (service role key, one module).
+  # The listeners join them after the person's token is on the socket and
+  # never a channel anyone can join; a join that fails is said once.
+  src/lib/realtime/broadcast.test.ts
+  src/lib/realtime/broadcast.guard.test.ts
+  src/lib/realtime/broadcast.private-channels.guard.test.ts
+  src/components/realtime/session-revocation-listener.test.tsx
+  src/components/realtime/permissions-realtime.listener.test.tsx
 
   # One-click unsubscribe in member emails (B15): a link names one member, one
   # organization and one email kind under an HMAC keyed on UNSUBSCRIBE_SECRET,
@@ -3276,6 +4136,19 @@ WEB_TESTS=(
   src/server/security/passkeys.test.ts
   src/server/security/passkey-state.test.ts
   src/server/security/passkey-maintenance.test.ts
+  # The server's short-lived permission for confirming a factor: written
+  # with the factor id, the account id and a 90 second expiry, by delete then
+  # insert, only after every earlier check of the set-up and of both passkey
+  # first-time sites has passed, and removed after the answer; a failed write
+  # is a plain sentence (set-up) or a failed answer (passkeys) and the
+  # confirmation is not asked for; where the answer is for an existing
+  # factor nothing is written; the retention step removes rows a day past
+  # their expiry and tolerates a missing table. Each file carries the
+  # "Security invariant" marker.
+  src/server/security/factor-confirm-permission.test.ts
+  src/server/actions/mfa.set-up.permission.test.ts
+  src/server/security/passkeys.permission.test.ts
+  src/app/api/cron/security-events-retention/route.permissions.test.ts
   src/server/security/passkey-detector.test.ts
   src/server/security/second-step-methods.test.ts
   src/server/actions/mfa.unenroll-no-change.test.ts
@@ -3567,6 +4440,34 @@ WEB_TESTS=(
   # functions, opening stock by open_item_stock. The guard carries the
   # "Security invariant" marker.
   src/server/services/stock-movements-writers.guard.test.ts
+
+  # An order's attachment is added or removed by a member who holds
+  # orders:approve with the Orders module on and write access to the order's
+  # warehouse, and a removal answers only a row that was deleted (0576, docket
+  # S11, slice S11-F); a calendar event write answers only a row the database
+  # changed or removed.
+  src/server/services/order-attachments.write-rules.test.ts
+  src/server/services/schedule.write-refusals.test.ts
+
+  # A row of po_attachments or order_request_attachments is written only by the
+  # server, with the service-role client, after its own checks of the caller
+  # (every term of the database's insert rule and of the authenticator rule,
+  # asked again of the database right before the write) and of the stored file.
+  # Both files carry the "Security invariant" marker.
+  src/server/services/po-attachments.row-writer.test.ts
+  src/server/services/order-attachments.row-writer.test.ts
+
+  # A quick stock adjustment that carries an operation id is applied once (0630):
+  # an id without a reason code is refused, a replay and the status read answer
+  # only "applied" and the time (no stock number), a conflict and a busy lock
+  # are answered as such, a missing database function is the marked refusal and
+  # never falls back to the unkeyed write, and the purge is the service-role
+  # job behind its own flag.
+  src/app/api/v1/items/[id]/adjust/route.operation-id.test.ts
+  src/app/api/v1/stock-operations/quick-adjust/[operationId]/route.test.ts
+  src/server/services/inventory.adjust-operation-id.test.ts
+  src/server/services/stock-operations.test.ts
+  src/server/services/stock-operation-retention.test.ts
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3857,6 +4758,9 @@ MOBILE_TESTS=(
 # MANIFEST 4 — packages/core vitest, paths relative to packages/core/
 # ═══════════════════════════════════════════════════════════════════════════
 CORE_TESTS=(
+  # The unit key of the paged list read: one corpus the database function and
+  # the TypeScript side must both answer the same (0631 parity guard).
+  src/inventory/unit-key-corpus.test.ts
   src/constants/permissions.test.ts
   # zod stops at the first over-long list (patches/zod@3.25.76.patch, ESM and
   # CommonJS builds), and a keyed object over its bound is refused before any

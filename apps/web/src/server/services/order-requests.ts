@@ -108,6 +108,7 @@ import {
   type ServiceContext,
   permissionRefusal,
 } from './context';
+import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
 import { defer } from './lib/defer';
 import {
@@ -135,6 +136,7 @@ import {
   type OrderExchangeChip,
   type OrderReplacementInfo,
 } from './order-replacement';
+import { cleanItemName, orderRentalHint, orderRentalItemId, orderRentalRefusal } from './order-rental-refusal';
 
 import { sendOrderRequestEmail } from '@/lib/email/order-requests';
 
@@ -2364,6 +2366,53 @@ export class OrderRequestsService {
   }
 
   /**
+   * A rental line's refusal (order_line_rental, order_hold_rental) in its own
+   * sentence, or null for any other error. Reads only when the hint matched,
+   * as the caller (their own client, so their own visibility), and never
+   * changes the refusal: a read that fails or finds nothing leaves the
+   * sentence unnamed. The item is named only when its id is a line of THIS
+   * order, with the name the order screen shows for that line; a replacement
+   * order's lines come from its return, so its sentence says where to change
+   * them.
+   */
+  private async rentalLineRefusal(
+    orderId: string,
+    error: { hint?: string | null; details?: string | null } | null | undefined,
+  ): Promise<ServiceError | null> {
+    if (!orderRentalHint(error)) return null;
+    let replacement = false;
+    let name: string | null = null;
+    try {
+      const { data } = await this.ctx.supabase
+        .from('order_requests')
+        .select('replacement_for_return_id')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', orderId)
+        .maybeSingle();
+      replacement = !!(data as { replacement_for_return_id?: string | null } | null)?.replacement_for_return_id;
+    } catch {
+      replacement = false;
+    }
+    const itemId = orderRentalItemId(error);
+    if (itemId) {
+      try {
+        const { data } = await this.ctx.supabase
+          .from('order_request_lines')
+          .select('item:inventory_items!item_id (name)')
+          .eq('order_request_id', orderId)
+          .eq('item_id', itemId)
+          .limit(1)
+          .maybeSingle();
+        const item = (data as { item?: { name?: unknown } | { name?: unknown }[] | null } | null)?.item;
+        name = cleanItemName((Array.isArray(item) ? item[0] : item)?.name);
+      } catch {
+        name = null;
+      }
+    }
+    return orderRentalRefusal(error, replacement ? 'replacement' : 'order', name);
+  }
+
+  /**
    * Hold available stock for an order (F2-2): tops its holds up to what its
    * lines still owe, as far as free stock allows (hold_order_stock, 0378).
    * The manual "Hold available stock" (web and phone), and the automatic
@@ -2439,7 +2488,7 @@ export class OrderRequestsService {
       throw e;
     }
     const { data, error } = await this.ctx.supabase.rpc('hold_order_stock', { p_order_id: id });
-    if (error) throw holdStockError(error);
+    if (error) throw (await this.rentalLineRefusal(id, error)) ?? holdStockError(error);
     let result: HoldOrderStockResult;
     try {
       result = parseHoldOrderStockResult(data);
@@ -3327,6 +3376,11 @@ export class OrderRequestsService {
       p_id: id,
     });
     if (error) {
+      // A session that owes its authenticator code: the step-up refusal.
+      const owesCode = aal2DatabaseRefusal(error);
+      if (owesCode) throw owesCode;
+      const rental = await this.rentalLineRefusal(id, error);
+      if (rental) throw rental;
       const msg = error.message ?? '';
       if (msg.includes('order_request_not_found'))
         throw new ServiceError('not_found', 'Order request not found');
@@ -3574,6 +3628,7 @@ export class OrderRequestsService {
           reminded_1h_at: null,
           updated_by: this.ctx.userId,
         })
+        .eq('organization_id', orgId)
         .eq('id', ev.id)
         .eq('starts_at', ev.starts_at)
         .in('status', OPEN_EVENT_STATUSES)
@@ -3829,8 +3884,12 @@ export class OrderRequestsService {
       ));
     } else if (!result.changed) schedule = 'unchanged';
     else if (result.eventUpdated) schedule = 'moved';
-    else if (result.eventId !== null) schedule = 'left_closed';
-    else schedule = 'none_yet';
+    else if (result.eventId !== null) {
+      // An open entry the database left alone belongs to a warehouse the member
+      // may not write: the order moved, the entry did not (a closed entry is
+      // left as it was).
+      schedule = result.eventStatus && OPEN_EVENT_STATUSES.includes(result.eventStatus) ? 'not_moved' : 'left_closed';
+    } else schedule = 'none_yet';
 
     if (result.changed) {
       await audit(
@@ -3861,6 +3920,11 @@ export class OrderRequestsService {
     await this.requireWarehouseAccess(id, 'write');
     const { data, error } = await this.ctx.supabase.rpc('approve_partial', { p_id: id });
     if (error) {
+      // A session that owes its authenticator code: the step-up refusal.
+      const owesCode = aal2DatabaseRefusal(error);
+      if (owesCode) throw owesCode;
+      const rental = await this.rentalLineRefusal(id, error);
+      if (rental) throw rental;
       const msg = error.message ?? '';
       if (msg.includes('order_request_not_found'))
         throw new ServiceError('not_found', 'Order request not found');
@@ -3949,6 +4013,8 @@ export class OrderRequestsService {
       // released it early; refused by its hint in core's words.
       const refusal = replacementRefusal(updErr);
       if (refusal) throw refusal;
+      const rental = await this.rentalLineRefusal(id, updErr);
+      if (rental) throw rental;
       // RX-2 review S4: a lock wait, a timeout or a deadlock is busy, not a fault.
       const busy = orderBusyRefusal(updErr);
       if (busy) throw busy;
@@ -4089,6 +4155,9 @@ export class OrderRequestsService {
             p_order_id: id,
           });
     if (error) {
+      // A session that owes its authenticator code: the step-up refusal.
+      const owesCode = aal2DatabaseRefusal(error);
+      if (owesCode) throw owesCode;
       const msg = error.message ?? '';
       // 0495's refusals: the code is our RAISE text, compared, never answered.
       const rackCode = PICK_RACK_REFUSAL_CODES.find((c) => c === msg) ?? null;
@@ -4241,6 +4310,8 @@ export class OrderRequestsService {
       // once the return-first gate is open.
       const refusal = replacementRefusal(error);
       if (refusal) throw refusal;
+      const rental = await this.rentalLineRefusal(id, error);
+      if (rental) throw rental;
       const msg = error.message ?? '';
       if (msg.includes('order_request_not_found'))
         throw new ServiceError('not_found', 'Order not found.');
@@ -5072,10 +5143,16 @@ export class OrderRequestsService {
     // this wraps the builder in a real async fn).
     defer(async () => {
       try {
-        await createAdminClient()
+        // The service client is held by no row rule, so the update names the
+        // organization it acts in. supabase-js answers a failed UPDATE with
+        // { error } and does not throw: it is raised here so the catch
+        // reports it, and the assignment itself is never failed by it.
+        const { error: scheduleError } = await createAdminClient()
           .from('schedule_events')
           .update({ assigned_user_id: deliveryUserId })
+          .eq('organization_id', this.ctx.organizationId)
           .eq('order_request_id', id);
+        if (scheduleError) throw new Error(`schedule_events update: ${scheduleError.message}`);
       } catch (e) {
         void reportSrvError(e, {
           tag: 'orders.auto-schedule.assign',

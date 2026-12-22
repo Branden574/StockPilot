@@ -75,8 +75,22 @@
 -- exempt). begin/rollback: nothing leaks. Namespace 03910000.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
 select plan(53);
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag, so the file raises it once for its transaction (as the placing function does in the product); and the Z4 trigger census gains the two entry gates (one row on each table).
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.idempotency_keys',
+  'public.order_request_lines',
+  'public.order_requests',
+  'public.order_submissions',
+  'public.warehouse_charters',
+  'public.warehouses'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA    '\'03910000-0000-0000-0000-00000000000a\''
 \set orgB    '\'03910000-0000-0000-0000-00000000000b\''
@@ -311,7 +325,7 @@ select is(
                      || coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || '|' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''),
                      E'\n' order by pol.polname)
      from pg_policy pol where pol.polrelid = 'public.order_submissions'::regclass),
-  E'order_submissions_insert|a|{authenticated}||((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_org_member(order_submissions.organization_id) AS is_org_member) AND (COALESCE(current_setting(''stockpilot.order_submit''::text, true), ''''::text) = (pg_current_xact_id())::text))\n'
+  E'order_submissions_insert|a|{authenticated}||((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_org_member(order_submissions.organization_id) AS is_org_member) AND (COALESCE(( SELECT current_setting(''stockpilot.order_submit''::text, true) AS current_setting), ''''::text) = (pg_current_xact_id())::text))\n'
   'order_submissions_select|r|{authenticated}|((user_id = ( SELECT auth.uid() AS uid)) AND ( SELECT is_org_member(order_submissions.organization_id) AS is_org_member))|',
   'G2: two policies, both for authenticated: SELECT of your own rows (member), INSERT of your own rows only while the flag holds this transaction''s id; no UPDATE or DELETE policy');
 select is(
@@ -1013,8 +1027,9 @@ select is(
   -- deparsed shape 0395 predicts); verify on the stack.
   'order_request_lines=5e7d2cb7801930574bdde61feeb39fd8|4\n'
   'order_requests=36246435ba27eadd5c30276ed6ce7bb2|4\n'
-  'warehouse_charters=ca05c428fb9052aedb108faa0e8a6048|2\n'
-  'warehouses=5b111ddeaec532e9725f0e3968b819bc|2',
+  -- Re-pinned by 0539 (S54; was ca05c428fb9052aedb108faa0e8a6048 and 5b111ddeaec532e9725f0e3968b819bc): the setup write rules ask organization:update beside the admin role.
+  'warehouse_charters=4aa779cb779427f6ce6828065e00b8d8|2\n'
+  'warehouses=44c583b600535fa75203d163d44dd312|2',
   'Z3: the policies of order_requests, order_request_lines, idempotency_keys, warehouses and warehouse_charters (the 0385 Z2 form with role names, so the value is the same locally and in production) equal production''s at build start, after 0390');
 select is(
   (select string_agg(c.relname || ':' || t.tgname, ',' order by c.relname, t.tgname)
@@ -1034,16 +1049,17 @@ select is(
   -- trg_order_requests_signature_image_capture, an UPDATE OF
   -- signature_data_url, signed_at trigger; place_order_request inserts orders
   -- and never updates one, so it never fires for the 0391 writers.
-  'notifications:trg_notifications_dispatch_push,order_request_lines:trg_zz_order_request_lines_guard,'
+  'notifications:trg_notifications_dispatch_push,order_request_lines:trg_aa_order_request_lines_entry_gate,order_request_lines:trg_zz_order_request_lines_guard,'
   'order_request_lines:trg_zz_order_request_lines_replacement_guard,'
   'order_request_lines:trg_zz_order_request_lines_zz_order_visibility,'
   'order_request_lines:trg_zz_order_request_lines_zz_order_visibility_upd,'
-  'order_requests:order_requests_set_updated_at,order_requests:trg_assign_order_request_number,order_requests:trg_order_requests_notify,'
+  'order_requests:order_requests_set_updated_at,order_requests:trg_aa_order_requests_entry_gate,order_requests:trg_assign_order_request_number,order_requests:trg_order_requests_notify,'
   'order_requests:trg_order_requests_notify_replacement,'
   'order_requests:trg_order_requests_requester_deleted,order_requests:trg_order_requests_signature_image_capture,'
   'order_requests:trg_order_requests_validate_transition,'
   'order_requests:trg_order_requests_workflow_guard,order_requests:trg_order_requests_zz_replacement_header,'
-  'order_requests:trg_order_requests_zz_replacement_status,'
+  -- Re-pinned by db/order-rental-line-refusals: the approval rule for rental lines is one more trigger on order_requests, sorting after the replacement status guard.
+  'order_requests:trg_order_requests_zz_replacement_status,order_requests:trg_order_requests_zzz_rental_line_refusal,'
   'order_requests:trg_zz_order_requests_insert_guard,'
   'order_requests:trg_zz_order_requests_replacement_link_ins,order_requests:trg_zz_order_requests_replacement_link_upd',
   'Z4: the triggers on order_requests (7, plus 0396''s five for replacements and 0414''s image capture), order_request_lines (1, plus 0396''s replacement guard and 0413''s two visibility gate triggers) and notifications (1) are as pinned, and order_submissions has none');

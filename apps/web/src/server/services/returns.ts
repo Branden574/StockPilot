@@ -63,6 +63,8 @@ import {
   type ReturnListQuery,
   type ReturnWorkbench,
 } from './returns-workbench';
+import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
+import { cleanItemName, orderRentalHint, orderRentalItemId, orderRentalRefusal } from './order-rental-refusal';
 
 /**
  * Returns / RMA service (returns RX-1, migration 0394).
@@ -443,6 +445,13 @@ export function returnRpcError(
   error: { code?: string | null; hint?: string | null; message?: string | null; details?: string | null },
   opts: { action?: ReturnRefusalAction | null } = {},
 ): ServiceError {
+  // A session that owes its authenticator code: the step-up refusal.
+  const owesCode = aal2DatabaseRefusal(error);
+  if (owesCode) return owesCode;
+  // A replacement order cannot carry a rental line: its own sentence, where
+  // the exchange line can be changed or declined.
+  const rental = orderRentalRefusal(error, 'return');
+  if (rental) return rental;
   const mapped = mapReturnError(error, opts);
   if (mapped.code === 'internal_error') {
     return new ServiceError('internal_error', error.message ?? 'return rpc failed', { reason: 'failed' });
@@ -454,6 +463,19 @@ export function returnRpcError(
   else if (mapped.detailList) details.detail = mapped.detailList;
   else if (error.details && /^[a-z_]+$/.test(error.details.trim())) details.detail = error.details.trim();
   return new ServiceError(mapped.code, mapped.message, details);
+}
+
+/** Every `itemId` string in a request body (lowercased), however deep. */
+function collectItemIds(value: unknown, into: Set<string>, depth = 0): void {
+  if (depth > 6 || value === null || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const v of value) collectItemIds(v, into, depth + 1);
+    return;
+  }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (k === 'itemId' && typeof v === 'string') into.add(v.toLowerCase());
+    else collectItemIds(v, into, depth + 1);
+  }
 }
 
 function asObject(data: unknown): Record<string, unknown> {
@@ -664,6 +686,55 @@ export class RMAService {
     return new RMAService(ctx);
   }
 
+  /**
+   * A rental line's refusal from an RMA action that issues or changes a
+   * replacement, named. Null for any other error (the caller maps it as
+   * before). The name is read as the caller, only when the id is an item this
+   * return's exchange asks for (its own exchange lines, or the items in the
+   * body just sent), and a read that fails or finds nothing leaves the
+   * sentence unnamed: the refusal itself is never changed.
+   */
+  private async rentalExchangeRefusal(
+    returnId: string | null,
+    error: { hint?: string | null; details?: string | null },
+    sent: unknown,
+  ): Promise<ServiceError | null> {
+    if (!orderRentalHint(error)) return null;
+    let name: string | null = null;
+    const itemId = orderRentalItemId(error);
+    if (itemId) {
+      try {
+        const ids = new Set<string>();
+        collectItemIds(sent, ids);
+        if (!ids.has(itemId) && returnId) {
+          const { data } = await this.ctx.supabase
+            .from('return_exchange_lines')
+            .select('requested_item_id, approved_item_id')
+            .eq('organization_id', this.ctx.organizationId)
+            .eq('return_id', returnId);
+          for (const r of (data as Array<Record<string, unknown>> | null) ?? []) {
+            for (const k of ['requested_item_id', 'approved_item_id']) {
+              if (typeof r[k] === 'string') ids.add((r[k] as string).toLowerCase());
+            }
+          }
+        }
+        if (ids.has(itemId)) {
+          const { data } = await this.ctx.supabase
+            .from('inventory_items')
+            .select('name')
+            .eq('organization_id', this.ctx.organizationId)
+            .eq('id', itemId)
+            .is('deleted_at', null)
+            .maybeSingle();
+          name = cleanItemName((data as { name?: unknown } | null)?.name);
+        }
+      } catch {
+        name = null;
+      }
+    }
+    return orderRentalRefusal(error, 'return', name);
+  }
+
   /** Writes: module on, returns:manage, and the MFA floor. */
   private gate() {
     assertModuleEnabled(this.ctx, 'returns');
@@ -816,7 +887,7 @@ export class RMAService {
       p_request: request,
       p_key: key,
     });
-    if (error) throw returnRpcError(error);
+    if (error) throw (await this.rentalExchangeRefusal(null, error, request)) ?? returnRpcError(error);
     const answer = asObject(data);
     const returnId = str(answer.returnId);
     if (!returnId) throw new ServiceError('internal_error', 'create_return_request returned no id', { reason: 'failed' });
@@ -912,7 +983,11 @@ export class RMAService {
       p_decision: parsed.value,
       p_receive_now: input.receiveNow === true,
     });
-    if (error) throw returnRpcError(error, { action: 'approve' });
+    if (error) {
+      throw (
+        (await this.rentalExchangeRefusal(id, error, parsed.value)) ?? returnRpcError(error, { action: 'approve' })
+      );
+    }
     const answer = asObject(data);
     const status = (str(answer.status) ?? 'approved') as ReturnStatus;
     const result: ReturnApproveAnswer = {
@@ -1360,7 +1435,11 @@ export class RMAService {
       p_when_short: body.whenShort,
       p_replacement: body.replacement ?? null,
     });
-    if (error) throw returnRpcError(error, { action: 'change' });
+    if (error) {
+      throw (
+        (await this.rentalExchangeRefusal(id, error, body)) ?? returnRpcError(error, { action: 'change' })
+      );
+    }
     const answer = asObject(data);
     const mode = answer.mode === 'substitute' || answer.mode === 'reissue' ? answer.mode : null;
     const result: ReturnReplacementChangeAnswer = {

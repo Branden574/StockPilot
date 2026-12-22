@@ -15,9 +15,11 @@ import {
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { Pill } from '@/components/ui/pill';
 import { Body, Mono } from '@/components/ui/text';
+import { authenticatorSetUpView } from '@/lib/authenticator-set-up';
 import { createSequenceGuard } from '@/lib/debounced-list-load';
 import { joinMemberProfiles, loadOrgMembers } from '@/lib/org-members';
 import { useAuth } from '@/lib/auth-context';
+import { useAuthenticatorSetUp } from '@/lib/use-authenticator-set-up';
 import { useOrg } from '@/lib/use-org';
 import { retryWorkspace } from '@/lib/use-workspace';
 import { supabase } from '@/lib/supabase';
@@ -142,6 +144,17 @@ export default function TeamScreen() {
     }
   }
 
+  // The read-only Authenticator set-up list (0628), read beside the members
+  // for an owner or admin who holds Invite members, drawn after the rows.
+  const setUp = useAuthenticatorSetUp(orgId, userId, refreshing);
+  const setUpView = authenticatorSetUpView(
+    setUp.state,
+    rows.map((r) => ({
+      userId: r.user_id,
+      name: r.profile?.full_name ?? null,
+      email: r.profile?.email ?? null,
+    })),
+  );
   const accepted = rows.filter((r) => r.accepted_at).length;
   const pending = rows.length - accepted;
 
@@ -177,6 +190,7 @@ export default function TeamScreen() {
             : null
       }
       data={rows}
+      footer={setUpView ? <AuthenticatorSetUpCard view={setUpView} /> : undefined}
       loading={!noWorkspace && loading}
       refreshing={refreshing}
       onRefresh={refresh}
@@ -191,6 +205,91 @@ export default function TeamScreen() {
           : (m) => <MemberCard member={m} />
       }
     />
+  );
+}
+
+/**
+ * The read-only Authenticator set-up section (0628): the same heading, lead
+ * line, statuses and states as the web's Team page, a card for each member in
+ * the way the member cards are drawn.
+ */
+function AuthenticatorSetUpCard({
+  view,
+}: {
+  view: NonNullable<ReturnType<typeof authenticatorSetUpView>>;
+}) {
+  const { c } = useTheme();
+  const lg = useGlass();
+  // Under Liquid Glass the words that sit on the gradient take the colour the
+  // screen's own subtitle takes (GlassSubline: ink-2).
+  const onGradient = lg ? c.ink2 : undefined;
+  return (
+    <View style={{ gap: 10 }}>
+      <Body size={15} color={c.ink} style={{ fontFamily: FONT.display }} accessibilityRole="header">
+        {view.heading}
+      </Body>
+      {view.kind === 'rows' ? (
+        <>
+          <Body size={13} muted color={onGradient}>
+            {view.lead}
+          </Body>
+          {/* Liquid Glass: the rows are one joined glass panel, as the member list above is. */}
+          <View style={{ gap: 10 }}>
+            {view.rows.map((row, i) => {
+              const pill = ROLE_PILL[row.role] ?? {
+                label: row.role.toUpperCase(),
+                status: 'default' as const,
+              };
+              const card = (
+                <Card key={row.key} padding={14} style={lg ? GLASS_BARE_CARD : undefined}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Body size={15} color={c.ink} style={{ fontFamily: FONT.display }}>
+                        {row.name}
+                      </Body>
+                      {row.email && row.email !== row.name ? (
+                        <Mono
+                          size={11.5}
+                          tracking={0.04}
+                          color={c.ink3}
+                          style={lg ? glassRowSub(lg) : undefined}
+                        >
+                          {row.email}
+                        </Mono>
+                      ) : null}
+                      <Body size={12.5} muted style={{ marginTop: 4 }}>
+                        {row.status}
+                      </Body>
+                    </View>
+                    {pill.status === 'default' ? (
+                      <Pill>{pill.label}</Pill>
+                    ) : (
+                      <Pill status={pill.status}>{pill.label}</Pill>
+                    )}
+                  </View>
+                </Card>
+              );
+              return lg ? (
+                <GlassJoinedRow key={row.key} lg={lg} index={i} count={view.rows.length}>
+                  {card}
+                </GlassJoinedRow>
+              ) : (
+                card
+              );
+            })}
+          </View>
+        </>
+      ) : (
+        <Body
+          size={13}
+          muted
+          color={onGradient}
+          accessibilityRole={view.kind === 'failed' ? 'alert' : undefined}
+        >
+          {view.text}
+        </Body>
+      )}
+    </View>
   );
 }
 

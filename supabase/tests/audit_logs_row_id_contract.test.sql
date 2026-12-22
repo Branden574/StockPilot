@@ -31,6 +31,12 @@
 begin;
 
 select plan(16);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.audit_logs'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set rowA '\'a0800000-0000-4000-8000-0000000000a1\''
 \set rowB '\'a0800000-0000-4000-8000-0000000000b1\''

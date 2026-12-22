@@ -4,6 +4,11 @@ import type { ModuleId, ReleaseViewer } from '@stockpilot/core';
 
 import { visibleReleases } from './logic';
 import { RELEASES } from './registry';
+// Re-pinned by docs/whats-new-phone-lists-and-retry
+// Re-pinned by docs/whats-new-report-pdfs
+// Re-pinned by docs/whats-new-reports-count-every-row
+// Re-pinned by docs/whats-new-charter-lists
+// Re-pinned by docs/whats-new-phone-reinstall-sign-in
 
 /**
  * fix/recurring-seed-and-hydration (#331), told in the weekly digest release

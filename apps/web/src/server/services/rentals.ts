@@ -23,6 +23,7 @@ import type {
   MarkReturnedInput,
   CancelRentalInput,
 } from '@stockpilot/core';
+import { aal2DatabaseRefusal } from './lib/aal2-database-refusal';
 
 export type RentalStatus = 'out' | 'returned' | 'cancelled';
 
@@ -575,6 +576,9 @@ function rentalRpcError(
   },
   timeoutMessage: string,
 ): ServiceError {
+  // A session that owes its authenticator code: the step-up refusal.
+  const owesCode = aal2DatabaseRefusal(err);
+  if (owesCode) return owesCode;
   const message = err.message ?? '';
   if (err.code && RENTAL_TIMEOUT_CODES.has(err.code)) {
     return new ServiceError('conflict', timeoutMessage);

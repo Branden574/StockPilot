@@ -243,7 +243,12 @@ select is(
                     and not public.user_can_access_warehouse(v_uid, l.warehouse_id, 'write')) then
     raise exception 'destination_warehouse_forbidden' using errcode = '42501';
   end if;
-$a2$]),
+$a2$, $a3$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$a3$]),
+  -- Re-pinned by 0578: the third addition is the check 0578 adds first to the body.
   '6d582c364f287b89d40281dd0b344869',
   'C5: the body is 0360''s text (md5 6d582c36) plus the two marked 0493 additions and nothing else');
 

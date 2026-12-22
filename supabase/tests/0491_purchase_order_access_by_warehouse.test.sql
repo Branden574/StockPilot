@@ -1,4 +1,5 @@
 -- supabase/tests/0491_purchase_order_access_by_warehouse.test.sql
+-- Re-pinned by 0560: R6 (was a control that lines stay readable by any member) now expects the line of a purchase order the member cannot read to be unreadable too.
 -- pgTAP proof for migration 0491: purchase order reads go by
 -- purchase_orders_select alone, and purchase order writes need 'View purchase
 -- orders' and stay inside the warehouses the writer may change. Lines,
@@ -51,7 +52,68 @@
 -- begin/rollback: nothing leaks. Namespace 04910000.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 select plan(62);
+-- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: the two member insert rules and the INSERT and UPDATE privileges the migration 0629 removes are put back first (rolled back with the file), as this file proves the rules and privileges as they stood before it.
+create policy "po_attachments manage insert" on public.po_attachments for insert to authenticated
+  with check (
+    ( ( select public.has_org_role(po_attachments.organization_id, 'manager') )
+      or ( select public.has_permission(po_attachments.organization_id, 'purchase_orders:manage') ) )
+    and exists (
+      select 1 from public.purchase_orders p
+       where p.id = po_attachments.purchase_order_id
+         and p.organization_id = po_attachments.organization_id
+    )
+  );
+comment on policy "po_attachments manage insert" on public.po_attachments is
+  'A manager or purchase_orders:manage, and the purchase order readable by the caller, which also keeps it in the row''s organization (0491).';
+create policy "order_request_attachments manager insert" on public.order_request_attachments for insert to authenticated
+  with check (
+    organization_id in (select public.rls_orgs_with_permission('orders:approve'))
+    and organization_id in (select public.rls_orgs_with_module('orders'))
+    and exists (
+      select 1 from public.order_requests o
+      where o.id = order_request_attachments.order_request_id
+        and o.organization_id = order_request_attachments.organization_id
+        and o.status in (
+          'staged_for_pickup', 'staged_for_delivery',
+          'in_transit', 'signature_requested', 'completed'
+        )
+        and public.user_can_access_warehouse((select auth.uid()), o.warehouse_id, 'write')
+    )
+    and split_part(storage_path, '/', 1) = organization_id::text
+    and storage_path = organization_id::text || '/' || order_request_id::text || '/'
+                       || split_part(storage_path, '/', 3)
+    and split_part(storage_path, '/', 3) ~ '^[A-Za-z0-9_-]{1,120}(\.[A-Za-z0-9]{1,10}){1,3}$'
+    and exists (
+      select 1 from storage.objects so
+       where so.bucket_id = 'order-attachments'
+         and so.name = order_request_attachments.storage_path
+         and public.order_attachment_object_readable(so.name, coalesce(so.owner_id, so.owner::text))
+    )
+    and (uploaded_by is null or uploaded_by = (select auth.uid()))
+  );
+comment on policy "order_request_attachments manager insert" on public.order_request_attachments is
+  'S11-F: a member who holds orders:approve, with the Orders module on, adds an attachment to an order of the '
+  'organization in a delivery or completed status whose warehouse they may write in; its path is exactly '
+  '{organization}/{order}/{file} with the web''s file-name rule, the stored file is in the bucket and readable to the '
+  'caller under order_attachment_object_readable, and uploaded_by is the caller or empty. The name is historical.';
+revoke all on table public.po_attachments from anon, authenticated, service_role;
+grant select, insert, update, delete on table public.po_attachments to anon;
+grant select, insert, update, delete on table public.po_attachments to authenticated;
+grant select, insert, update, delete, truncate, references, trigger, maintain on table public.po_attachments to service_role;
+revoke all on table public.order_request_attachments from authenticated, service_role;
+grant select, insert, delete on table public.order_request_attachments to authenticated;
+grant select, insert, update, delete, truncate, references, trigger, maintain on table public.order_request_attachments to service_role;
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.po_attachments',
+  'public.purchase_order_items',
+  'public.purchase_orders',
+  'public.recurring_po_templates'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA       '\'04910000-0000-0000-0000-0000000000a0\''
 \set orgB       '\'04910000-0000-0000-0000-0000000000b0\''
@@ -464,8 +526,8 @@ select is(pg_temp.u(:mgrNoRd, pg_temp.seen_q()) || ' ' || pg_temp.u(:admNoRd, pg
 select is(pg_temp.u(:bAdm, pg_temp.seen_q()), 'ok:',
   'R5: another organization''s admin reads none of organization A''s purchase orders');
 select is(pg_temp.u(:stfMan, format('select count(*)::text from public.purchase_order_items where id = %L', :lnD2)),
-  'ok:1',
-  'R6 (control): purchase order lines stay readable by any member, A2''s draft line included');
+  'ok:0',
+  'R6: purchase order lines follow their purchase order (0560): staff in A1 holding manage read no line of A2''s draft');
 
 -- ═══ W. Purchase order writes ═══════════════════════════════════════════════
 select is(pg_temp.u(:stfMan, pg_temp.notes_q(:poA1)) || ' ' || pg_temp.u(:stfMan, pg_temp.notes_q(:poA2)) || ' '
@@ -857,7 +919,7 @@ select is(
 select is(
   (select string_agg(c.relname || '.' || pol.polname || ':'
             || ((coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''))
-                ~ 'user_can_access_warehouse\(auth\.uid\(\), l\.warehouse_id, ''write''')::text || '|'
+                ~ 'user_can_access_warehouse\(\( SELECT auth\.uid\(\) AS uid\), l\.warehouse_id, ''write''')::text || '|'
             || ((coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''))
                 ~ 'my_warehouse_ids')::text,
           ',' order by c.relname collate "C", pol.polname collate "C")

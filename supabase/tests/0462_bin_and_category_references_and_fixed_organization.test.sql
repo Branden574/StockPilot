@@ -86,6 +86,15 @@
 begin;
 
 select plan(38);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.categories',
+  'public.inventory_stock',
+  'public.putaway_moves',
+  'public.user_category_assignments'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA    '\'04620000-0000-0000-0000-00000000000a\''
 \set orgB    '\'04620000-0000-0000-0000-00000000000b\''
@@ -328,6 +337,7 @@ select is(
   'H2: bin_in_org is SECURITY DEFINER, stable, search_path public, owned by postgres, sql, executable by authenticated and service_role only (warehouse_in_org''s ACL), and warehouse_in_org''s body with bins for warehouses');
 
 -- ══ B. Bins ═══════════════════════════════════════════════════════════════
+-- Re-pinned by 0575 (docket S11-G): the API roles hold no INSERT, UPDATE or DELETE on inventory_stock and putaway_moves, so every write below is refused for lack of the privilege (42501, permission denied) and the two write rules are gone.
 select is(
   pg_temp.each(array['own', 'adm', 'mgr', 'stf', 'vwr', 'two', 'both'],
     format($q$insert into public.inventory_stock (organization_id, warehouse_id, bin_id, item_id, qty_on_hand)
@@ -335,24 +345,12 @@ select is(
   || ', anon=' || pg_temp.attempt('anon', null,
     format($q$insert into public.inventory_stock (organization_id, warehouse_id, bin_id, item_id, qty_on_hand)
               values (%L, %L, %L, %L, 1)$q$, :orgA, :whA, :binB, :itA)),
-  'own=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'adm=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'mgr=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'stf=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'vwr=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'two=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'both=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'anon=42501:-:new row violates row-level security policy for table "inventory_stock"',
+  'own=42501:-:permission denied for table inventory_stock, adm=42501:-:permission denied for table inventory_stock, mgr=42501:-:permission denied for table inventory_stock, stf=42501:-:permission denied for table inventory_stock, vwr=42501:-:permission denied for table inventory_stock, two=42501:-:permission denied for table inventory_stock, both=42501:-:permission denied for table inventory_stock, anon=42501:-:permission denied for table inventory_stock',
   'B1: a stock row of A naming B''s bin, inserted by each rank of A and by members of both: refused 42501 (anon: no rule at all)');
 select is(
   pg_temp.each(array['own', 'adm', 'mgr', 'stf', 'two', 'both'],
     format('update public.inventory_stock set bin_id = %L where id = %L', :binB, :stkA)),
-  'own=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'adm=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'mgr=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'stf=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'two=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'both=42501:-:new row violates row-level security policy for table "inventory_stock"',
+  'own=42501:-:permission denied for table inventory_stock, adm=42501:-:permission denied for table inventory_stock, mgr=42501:-:permission denied for table inventory_stock, stf=42501:-:permission denied for table inventory_stock, two=42501:-:permission denied for table inventory_stock, both=42501:-:permission denied for table inventory_stock',
   'B2: B''s bin set on a stock row of A by an update, by each rank and by members of both: refused 42501');
 select is(
   pg_temp.each(array['own', 'adm', 'mgr', 'stf', 'vwr', 'two'],
@@ -362,9 +360,7 @@ select is(
     format('update public.inventory_stock set bin_id = %L where id = %L', :binA2, :stkA))
   || ' / ' || pg_temp.each(array['mgr', 'stf'],
     format('update public.inventory_stock set qty_on_hand = 7 where id = %L', :stkA)),
-  'own=ok:1, adm=ok:1, mgr=ok:1, stf=ok:1, vwr=42501:-:new row violates row-level security policy for table "inventory_stock", two=ok:1'
-  || ' / own=ok:1, adm=ok:1, mgr=ok:1, stf=ok:1, vwr=ok:0, two=ok:1'
-  || ' / mgr=ok:1, stf=ok:1',
+  'own=42501:-:permission denied for table inventory_stock, adm=42501:-:permission denied for table inventory_stock, mgr=42501:-:permission denied for table inventory_stock, stf=42501:-:permission denied for table inventory_stock, vwr=42501:-:permission denied for table inventory_stock, two=42501:-:permission denied for table inventory_stock / own=42501:-:permission denied for table inventory_stock, adm=42501:-:permission denied for table inventory_stock, mgr=42501:-:permission denied for table inventory_stock, stf=42501:-:permission denied for table inventory_stock, vwr=42501:-:permission denied for table inventory_stock, two=42501:-:permission denied for table inventory_stock / mgr=42501:-:permission denied for table inventory_stock, stf=42501:-:permission denied for table inventory_stock',
   'B3: a stock row of A in A''s own bin, inserted, moved to another bin of A and its quantity changed, for each rank: as before');
 select is(
   pg_temp.each(array['mgr', 'stf', 'two', 'both'],
@@ -377,12 +373,7 @@ select is(
     format('update public.putaway_moves set from_bin_id = %L where id = %L', :binB, :mvA))
   || ' / ' || pg_temp.each(array['mgr', 'both'],
     format('update public.putaway_moves set to_bin_id = %L where id = %L', :binB2, :mvA)),
-  'mgr=42501:-:new row violates row-level security policy for table "putaway_moves", stf=42501:-:new row violates row-level security policy for table "putaway_moves", '
-  || 'two=42501:-:new row violates row-level security policy for table "putaway_moves", both=42501:-:new row violates row-level security policy for table "putaway_moves"'
-  || ' / mgr=42501:-:new row violates row-level security policy for table "putaway_moves", stf=42501:-:new row violates row-level security policy for table "putaway_moves", '
-  || 'two=42501:-:new row violates row-level security policy for table "putaway_moves", both=42501:-:new row violates row-level security policy for table "putaway_moves"'
-  || ' / mgr=42501:-:new row violates row-level security policy for table "putaway_moves", both=42501:-:new row violates row-level security policy for table "putaway_moves"'
-  || ' / mgr=42501:-:new row violates row-level security policy for table "putaway_moves", both=42501:-:new row violates row-level security policy for table "putaway_moves"',
+  'mgr=42501:-:permission denied for table putaway_moves, stf=42501:-:permission denied for table putaway_moves, two=42501:-:permission denied for table putaway_moves, both=42501:-:permission denied for table putaway_moves / mgr=42501:-:permission denied for table putaway_moves, stf=42501:-:permission denied for table putaway_moves, two=42501:-:permission denied for table putaway_moves, both=42501:-:permission denied for table putaway_moves / mgr=42501:-:permission denied for table putaway_moves, both=42501:-:permission denied for table putaway_moves / mgr=42501:-:permission denied for table putaway_moves, both=42501:-:permission denied for table putaway_moves',
   'B4: a put-away row of A naming B''s bin as its source or its destination, inserted or set by an update: refused 42501');
 select is(
   pg_temp.each(array['own', 'adm', 'mgr', 'stf', 'vwr', 'two'],
@@ -390,8 +381,7 @@ select is(
               values (%L, %L, %L, %L, %L, 1, 'putaway', auth.uid())$q$, :orgA, :whA, :itA, :binA, :binA2))
   || ' / ' || pg_temp.each(array['mgr', 'stf'],
     format($q$update public.putaway_moves set from_bin_id = %L, to_bin_id = %L, notes = 'Moved back' where id = %L$q$, :binA2, :binA, :mvA)),
-  'own=ok:1, adm=ok:1, mgr=ok:1, stf=ok:1, vwr=42501:-:new row violates row-level security policy for table "putaway_moves", two=ok:1'
-  || ' / mgr=ok:1, stf=ok:1',
+  'own=42501:-:permission denied for table putaway_moves, adm=42501:-:permission denied for table putaway_moves, mgr=42501:-:permission denied for table putaway_moves, stf=42501:-:permission denied for table putaway_moves, vwr=42501:-:permission denied for table putaway_moves, two=42501:-:permission denied for table putaway_moves / mgr=42501:-:permission denied for table putaway_moves, stf=42501:-:permission denied for table putaway_moves',
   'B5: a put-away row of A between A''s own bins, inserted and changed, for each rank: as before');
 select is(
   pg_temp.attempt('service_role', null,
@@ -409,9 +399,7 @@ select is(
   md5(pg_temp.rules('public.inventory_stock')) || '|' || md5(pg_temp.rules('public.putaway_moves'))
   || '|' || pg_temp.using_of('public.inventory_stock', 'inventory_stock_write')
   || '|' || pg_temp.using_of('public.putaway_moves', 'putaway_moves_write'),
-  '4ee3d63a266f1d25' || 'b558709899cb029d' || '|' || 'a819d76e7bc5a30e' || '9188fa257e262366'
-  || '|( SELECT has_org_role(inventory_stock.organization_id, ''staff''::text) AS has_org_role)'
-  || '|( SELECT has_org_role(putaway_moves.organization_id, ''staff''::text) AS has_org_role)',
+  NULL,
   'B8: the inventory_stock and putaway_moves INSERT, UPDATE and ALL rules are exactly the new ones, and their USING is unchanged');
 
 
@@ -433,13 +421,7 @@ select is(
               values (%L, %L, %L, %L, %L, 1, 'putaway', auth.uid())$q$, :orgA, :whA, :itA2, :binA, :binA2))
   || ' / ' || pg_temp.each(array['mgr', 'stf'],
     format('update public.putaway_moves set item_id = %L where id = %L', :itA2, :mvA)),
-  'own=42501:-:new row violates row-level security policy for table "inventory_stock", adm=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'mgr=42501:-:new row violates row-level security policy for table "inventory_stock", stf=42501:-:new row violates row-level security policy for table "inventory_stock", '
-  || 'two=42501:-:new row violates row-level security policy for table "inventory_stock", both=42501:-:new row violates row-level security policy for table "inventory_stock"'
-  || ' / mgr=42501:-:new row violates row-level security policy for table "inventory_stock", stf=42501:-:new row violates row-level security policy for table "inventory_stock", both=42501:-:new row violates row-level security policy for table "inventory_stock"'
-  || ' / mgr=42501:-:new row violates row-level security policy for table "putaway_moves", stf=42501:-:new row violates row-level security policy for table "putaway_moves", both=42501:-:new row violates row-level security policy for table "putaway_moves"'
-  || ' / mgr=42501:-:new row violates row-level security policy for table "putaway_moves", both=42501:-:new row violates row-level security policy for table "putaway_moves"'
-  || ' // mgr=ok:1, stf=ok:1 / mgr=ok:1, stf=ok:1 / mgr=ok:1, stf=ok:1',
+  'own=42501:-:permission denied for table inventory_stock, adm=42501:-:permission denied for table inventory_stock, mgr=42501:-:permission denied for table inventory_stock, stf=42501:-:permission denied for table inventory_stock, two=42501:-:permission denied for table inventory_stock, both=42501:-:permission denied for table inventory_stock / mgr=42501:-:permission denied for table inventory_stock, stf=42501:-:permission denied for table inventory_stock, both=42501:-:permission denied for table inventory_stock / mgr=42501:-:permission denied for table putaway_moves, stf=42501:-:permission denied for table putaway_moves, both=42501:-:permission denied for table putaway_moves / mgr=42501:-:permission denied for table putaway_moves, both=42501:-:permission denied for table putaway_moves // mgr=42501:-:permission denied for table inventory_stock, stf=42501:-:permission denied for table inventory_stock / mgr=42501:-:permission denied for table putaway_moves, stf=42501:-:permission denied for table putaway_moves / mgr=42501:-:permission denied for table putaway_moves, stf=42501:-:permission denied for table putaway_moves',
   'B9: a stock or put-away row of A naming B''s item, inserted or set by an update, by each rank and by members of both: refused 42501; A''s other item, as before');
 select is(
   pg_temp.each(array['stf', 'both'],
@@ -454,16 +436,14 @@ select is(
     format($q$insert into public.inventory_stock (id, organization_id, warehouse_id, bin_id, item_id, qty_on_hand)
               values (%L, %L, %L, %L, %L, 1)
               on conflict (id) do update set qty_on_hand = 9$q$, :stkA, :orgA, :whA, :binA, :itA)),
-  'stf=42501:-:new row violates row-level security policy for table "inventory_stock", both=42501:-:new row violates row-level security policy for table "inventory_stock"'
-  || ' / stf=42501:-:new row violates row-level security policy for table "inventory_stock", both=42501:-:new row violates row-level security policy for table "inventory_stock"'
-  || ' / stf=ok:1, both=ok:1',
+  'stf=42501:-:permission denied for table inventory_stock, both=42501:-:permission denied for table inventory_stock / stf=42501:-:permission denied for table inventory_stock, both=42501:-:permission denied for table inventory_stock / stf=42501:-:permission denied for table inventory_stock, both=42501:-:permission denied for table inventory_stock',
   'B10: an upsert that updates a stock row of A to B''s bin, and one whose insert names B''s bin: refused 42501; an upsert of the quantity in A''s own bin, as before');
 select is(
   pg_temp.each(array['stf'], format('update public.inventory_stock set qty_on_hand = 4 where id = %L', :stkX))
   || ' / ' || pg_temp.each(array['stf'],
     format('update public.inventory_stock set bin_id = %L where id = %L', :binA2, :stkX), $c$select (select bin_id::text from public.inventory_stock where id = '04620000-0000-0000-0000-000000000602')$c$)
   || ' / ' || pg_temp.each(array['stf', 'vwr'], format('delete from public.inventory_stock where id = %L', :stkX)),
-  'stf=42501:-:new row violates row-level security policy for table "inventory_stock" / stf=ok:1:' || :binA2 || ' / stf=ok:1, vwr=ok:0',
+  'stf=42501:-:permission denied for table inventory_stock / stf=42501:-:permission denied for table inventory_stock / stf=42501:-:permission denied for table inventory_stock, vwr=42501:-:permission denied for table inventory_stock',
   'B11: a stored stock row of A naming B''s bin takes no quantity change, may be pointed back at A''s bin, and may be removed by staff (a viewer removes nothing)');
 
 -- ══ C. Categories ═════════════════════════════════════════════════════════
@@ -561,7 +541,8 @@ select is(
      from pg_proc p where p.oid = to_regprocedure('public.set_user_category_access(uuid,uuid,uuid,uuid[])')),
   -- Re-pinned by 0502 (assigned_by is the caller) and 0503 (only what
   -- changes is written). 0462's own body: 4d01697e2783ac43 4c8e3183c693b47f.
-  '72a6e6c232ae4e0e' || 'f823b5c61fac1d0c' || '|true|search_path=public|postgres|false|true',
+  -- Re-pinned by 0578: the body now starts with the check 0578 adds (it was 72a6e6c232ae4e0e f823b5c61fac1d0c).
+  '3251daa1f543ab81' || 'd60dd840b75cfeff' || '|true|search_path=public|postgres|false|true',
   'C10: set_user_category_access is the new body, SECURITY DEFINER with search_path public, owned by postgres, executable by authenticated and not by anon');
 
 -- ══ O. A warehouse's and a location's organization ═══════════════════════

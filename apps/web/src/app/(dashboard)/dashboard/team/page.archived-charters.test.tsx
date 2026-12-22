@@ -61,6 +61,8 @@ vi.mock('@/server/services/team', () => ({
           charter_ids: m.charter_ids,
         })),
       listPendingInvites: async () => [],
+      // Re-pinned by 0628 (S131): the page also reads the Authenticator set-up list.
+      listMembersWithoutAuthenticator: async () => ({ kind: 'ok', rows: [] }),
     })),
   },
 }));

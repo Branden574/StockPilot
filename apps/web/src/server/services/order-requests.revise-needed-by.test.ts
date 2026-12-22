@@ -1,4 +1,5 @@
 // Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: no order-change message is sent any more.
+// Re-pinned by 0561: an open entry the database leaves alone answers not_moved (its test sets eventStatus completed for left_closed).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -527,10 +528,20 @@ describe('the Schedule entry', () => {
   });
 
   it('completed or cancelled: left as it was, none created', async () => {
-    const { admin, svc } = build({ rpc: { data: answer({ eventUpdated: false }), error: null } });
+    const { admin, svc } = build({ rpc: { data: answer({ eventUpdated: false, eventStatus: 'completed' }), error: null } });
     const out = await svc.reviseNeededBy(input());
     expect(out.schedule).toBe('left_closed');
     expect(admin.chains.get('schedule_events.insert')).toBeUndefined();
+  });
+
+  it('an open entry the database left alone (another warehouse): the order moved, the entry did not, none created', async () => {
+    for (const open of ['scheduled', 'in_progress']) {
+      const { admin, svc } = build({ rpc: { data: answer({ eventUpdated: false, eventStatus: open }), error: null } });
+      const out = await svc.reviseNeededBy(input());
+      expect(out.schedule, open).toBe('not_moved');
+      expect(out.changed, open).toBe(true);
+      expect(admin.chains.get('schedule_events.insert'), open).toBeUndefined();
+    }
   });
 
   it('a pending order has none yet, and none is created (approval makes it)', async () => {
@@ -682,6 +693,30 @@ describe('the Schedule entry', () => {
       ]),
     );
     expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('the entry move names the order\'s organization as well as the entry', async () => {
+    const old = orderScheduleEventDetails({ id: ORDER, orderNumber: 16, neededBy: '2026-10-01T21:00:00Z' }, LA);
+    const { admin, svc } = build({
+      order: { data: orderRow({ needed_by: null }), error: null },
+      rpc: { data: answer({ previous: null, eventId: null, eventUpdated: false, eventStatus: null }), error: null },
+      admin: missingEvent({
+        'schedule_events.insert': { data: null, error: { message: 'duplicate key', code: '23505' } },
+        'schedule_events.select': {
+          data: eventRow({
+            starts_at: '2026-10-01T21:00:00+00:00',
+            ends_at: '2026-10-01T22:30:00+00:00',
+            details: old,
+          }),
+          error: null,
+        },
+        'schedule_events.update': { data: { id: 'ev-9' }, error: null },
+      }),
+    });
+    await svc.reviseNeededBy(input({ expectedNeededBy: null }));
+    expect(admin.chainArgs.get('schedule_events.update')).toEqual(
+      expect.arrayContaining([['organization_id', 'org-test']]),
+    );
   });
 
   it('an entry at another date that cannot be moved (someone moved it again) is reported and said', async () => {

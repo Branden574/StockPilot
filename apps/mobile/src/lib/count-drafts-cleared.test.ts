@@ -96,6 +96,7 @@ function countScreen() {
             : (v as Record<string, string>);
       },
       setHeader: () => undefined,
+      setLinesTotal: () => undefined,
       setLines: (v: unknown[]) => {
         screen.lines = v;
       },
@@ -178,6 +179,7 @@ describe('the scanner cleared for another account', () => {
         countLoadClearsScreen,
         countLoadDraftAction,
         loadLines: async () => undefined,
+        setLinesTotal: () => undefined,
         setLines: () => undefined,
         setScannedMap: () => undefined,
         setSheet: (v: unknown) => sheets.push(v),

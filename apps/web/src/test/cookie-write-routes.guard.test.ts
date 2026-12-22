@@ -1,3 +1,4 @@
+// Re-pinned by 0552 (S24): the new-link route and service are listed.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -171,6 +172,13 @@ const EXEMPT: Record<string, Exemption> = {
     auth: 'public token',
     session: 'none',
     reason: "The return link's exchange sizes: the same token, the same limits, nothing written.",
+  },
+  'api/v1/public/returns/new-link/route.ts': {
+    methods: ['POST'],
+    auth: 'public token',
+    session: 'none',
+    reason:
+      "The expired-link page's \"Email me a new link\": the return code in the body, one answer for every code, limited per IP, per code and per order (fail closed); the new link goes only to the address the order holds.",
   },
   'api/webhooks/easypost/route.ts': {
     methods: ['POST'],

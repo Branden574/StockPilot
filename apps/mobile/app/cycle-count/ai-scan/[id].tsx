@@ -641,7 +641,8 @@ export default function AiScanScreen() {
     return (
       <SafeAreaView style={[styles.permRoot, { backgroundColor: c.paper }]} edges={['top']}>
         <Stack.Screen options={{ headerShown: false }} />
-        <View style={styles.center}>
+        {/* Centred while it fits; scrolls when the text sizes make it taller. */}
+        <ScrollView contentContainerStyle={styles.permScroll}>
           <Text style={[styles.permTitle, { color: c.ink }]}>Camera access needed</Text>
           <Text style={[styles.permBody, { color: c.ink3 }]}>
             {permission.canAskAgain
@@ -658,7 +659,12 @@ export default function AiScanScreen() {
               Open Settings
             </Button>
           )}
-        </View>
+          {/* The way out: this screen has no header, so without this button the
+              edge swipe is the only way out. */}
+          <Button variant="outline" onPress={leave} style={styles.leaveCta}>
+            Done
+          </Button>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -1022,6 +1028,12 @@ const styles = StyleSheet.create({
     padding: space.xl,
   },
   permRoot: { flex: 1 },
+  permScroll: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: space.xl,
+  },
   /** The status bar's strip and the bar under it, one solid dark band. */
   barArea: { backgroundColor: CAMERA.surface },
   topBar: {
@@ -1134,6 +1146,7 @@ const styles = StyleSheet.create({
     marginBottom: space.lg,
   },
   cta: { minWidth: 200 },
+  leaveCta: { minWidth: 200, marginTop: space.md },
 
   // Review screen
   reviewRoot: { flex: 1 },

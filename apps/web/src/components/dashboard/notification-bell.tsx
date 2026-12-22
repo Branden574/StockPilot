@@ -7,6 +7,7 @@ import * as React from 'react';
 
 import { useWarmRoute } from '@/lib/hooks/use-warm-route';
 import { queueLiveNotification } from '@/lib/notifications/live-toast';
+import { askIfCodeOwed } from '@/lib/auth/code-owed-browser';
 import { createClient } from '@/lib/supabase/client';
 import { ensureRealtimeAuth } from '@/lib/supabase/realtime-auth';
 
@@ -87,6 +88,7 @@ export function NotificationBell({ userId, organizationId }: Props) {
         data,
         error,
         count: unreadTotal,
+        status,
       } = await supabase
         .from('notifications')
         // `count: 'exact'` rides along on the SAME request (PostgREST puts the
@@ -101,7 +103,12 @@ export function NotificationBell({ userId, organizationId }: Props) {
         .is('read_at', null)
         .order('created_at', { ascending: false })
         .limit(20);
-      if (error || !data) return;
+      if (error || !data) {
+        // The session owes its authenticator code: ask the server, which
+        // answers with the code page. Any other failure stays quiet.
+        if (error) askIfCodeOwed(error, () => router.refresh(), status);
+        return;
+      }
       // Badge = the EXACT unread total, not the size of this page.
       //
       // SP-117: this used to be `setCount(data.length)` off a LIMIT 20 query.
@@ -156,7 +163,7 @@ export function NotificationBell({ userId, organizationId }: Props) {
     } catch {
       /* ignore — realtime path may still cover it */
     }
-  }, [userId, organizationId, navigate]);
+  }, [userId, organizationId, navigate, router]);
 
   // Throttle to at most once every 500ms so a burst of postgres_changes
   // events doesn't run surfaceUnread 50 times. Leading-edge + trailing
@@ -197,23 +204,27 @@ export function NotificationBell({ userId, organizationId }: Props) {
 
   const lastRefreshAtRef = React.useRef(0);
   const refreshPendingRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A hidden tab reads nothing for an event: the read it owes is the one the
+  // visibility handler below runs when the tab is visible again.
+  const runRefresh = React.useCallback(() => {
+    if (document.visibilityState !== 'hidden') void surfaceUnread();
+    refreshNotificationsPage();
+  }, [surfaceUnread, refreshNotificationsPage]);
   const requestRefresh = React.useCallback(() => {
     const now = Date.now();
     const since = now - lastRefreshAtRef.current;
     if (since >= 500) {
       lastRefreshAtRef.current = now;
-      void surfaceUnread();
-      refreshNotificationsPage();
+      runRefresh();
       return;
     }
     if (refreshPendingRef.current) return;
     refreshPendingRef.current = setTimeout(() => {
       refreshPendingRef.current = null;
       lastRefreshAtRef.current = Date.now();
-      void surfaceUnread();
-      refreshNotificationsPage();
+      runRefresh();
     }, 500 - since);
-  }, [surfaceUnread, refreshNotificationsPage]);
+  }, [runRefresh]);
 
   // Realtime path. Each event triggers a surfaceUnread() — the function
   // dedups via seenIds so it's safe to call on every event without
@@ -254,7 +265,10 @@ export function NotificationBell({ userId, organizationId }: Props) {
         // refetch path still works — we deliberately don't surface the
         // failure to the user because a working bell is more important
         // than a "realtime broken" message.
-        channel.subscribe((status) => {
+        channel.subscribe((status, err) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            askIfCodeOwed(err, () => router.refresh());
+          }
           if (status === 'SUBSCRIBED') {
             // Initial seed: this also marks already-unread rows as seen
             // so we don't pop stale toasts on page load.
@@ -282,7 +296,7 @@ export function NotificationBell({ userId, organizationId }: Props) {
         refreshPendingRef.current = null;
       }
     };
-  }, [userId, requestRefresh, surfaceUnread]);
+  }, [userId, requestRefresh, surfaceUnread, router]);
 
   // Path change → catch up. Visiting /dashboard/notifications marks
   // rows read; surfaceUnread() will return an empty set, count drops

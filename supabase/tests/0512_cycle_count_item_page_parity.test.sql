@@ -18,6 +18,7 @@
 -- request.jwt.claim.sub. begin/rollback: nothing leaks. Namespace c548f000.
 begin;
 select plan(16);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: iNull was a record with no warehouse, which no record may be now; it is a North record and its count line keeps the empty line warehouse, so the item-page parity cases still compare the page with the direct read for the same lines. Every assertion is unchanged.
 
 \set org    c548f000-0000-4000-8000-00000000000a
 \set org2   c548f000-0000-4000-8000-00000000000b
@@ -104,7 +105,7 @@ insert into public.user_category_assignments (organization_id, user_id, category
 insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type, category_id, charter_id) values
   (:'iN1',  :'org', :'whN', 'S8P-N1', 'North one', 5, 'active', 'none', null, null),
   (:'iS1',  :'org', :'whS', 'S8P-S1', 'South one', 5, 'active', 'none', null, null),
-  (:'iNull',:'org', null,   'S8P-NU', 'No warehouse', 5, 'active', 'none', null, null),
+  (:'iNull',:'org', :'whN', 'S8P-NU', 'Counted on a line with no warehouse', 5, 'active', 'none', null, null),
   (:'iMove',:'org', :'whS', 'S8P-MV', 'Moves S to N', 5, 'active', 'none', null, null),
   (:'iDel', :'org', :'whN', 'S8P-DL', 'Later deleted', 5, 'active', 'none', null, null),
   (:'iCatA',:'org', :'whN', 'S8P-CA', 'Cat A North', 5, 'active', 'none', :'catA', null),

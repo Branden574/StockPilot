@@ -1239,13 +1239,14 @@ select is(
   -- Re-pinned by 0416 (was 7883f466ae2642cbb4664ebc473e571b): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R1:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  E'approve_order_request(uuid)|96e1b3bac997a88e9ac7e230d14f43af|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0613: the md5(prosrc) pins of approve_order_request 96e1b3ba->44afdfe7, approve_partial 155e9e79->e83771e7, complete_picking 5fa9ac1d->3f70b04d moved; 0613 adds the session check first to each body and nothing else (its test H2 proves it).
+  E'approve_order_request(uuid)|44afdfe7c3952a7eea4a9bf39a90a203|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 64bb847ffc8681adeed4b881c1b6a4ab): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R2:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'approve_partial(uuid)|155e9e7985033b6030248760261a6a9c|true|{search_path=public}|postgres\n'
+  'approve_partial(uuid)|e83771e70fc3a8448f3f7a541c60eb83|true|{search_path=public}|postgres\n'
   'caller_can_read_item(uuid)|80523d2cc0fafe7fc6b3599903d7f014|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 7a2302dec888970054738b0dad420fd3): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
@@ -1280,7 +1281,8 @@ select is(
   -- line of one item sees what the first took and no line is skipped (0497 P1: removing
   -- them and putting the loop's for update of ii back gives 0496's body exactly); for
   -- an order whose items are each on one line the pick is unchanged (0497 S5).
-  'complete_picking(uuid)|5fa9ac1daa95f6d803287baf478c3f79|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0617: the md5(prosrc) pins of complete_picking 3f70b04d->f00b10fe and partial_pick_line 9e5f2eb1->dcf9652b moved; 0617 adds the items:update check after the warehouse check to each body and nothing else (its test H2 proves it).
+  'complete_picking(uuid)|f00b10fee7f753db314532f880175ff7|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
@@ -1313,7 +1315,7 @@ select is(
   -- the gate (0491 N3-N5).
   -- F2 reads no PO number. Computed on the local stack after 0491.
   'next_po_number(uuid)|ac32e00ece826f72f7046fca0bcc2a9b|true|{search_path=public}|postgres\n'
-  'partial_pick_line(uuid,numeric)|9e5f2eb13fb654a7629b2abdbe51d131|true|{search_path=public}|postgres\n'
+  'partial_pick_line(uuid,numeric)|dcf9652b8a1032b6e2e6954fe2ec5e9d|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was efc01e2e0ea98531c92c7db27f17695c): the wrapper refuses a direct
   -- call without stock:adjust before raising the flag (0395 R9); its body and
   -- what a posted receipt writes are unchanged.

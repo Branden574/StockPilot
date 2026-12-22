@@ -148,7 +148,45 @@
      AMENDED 2026-12-06 (docket S67, migration 0501): INV-C10 added, carried
      from the closed PR #517 (its migration shipped as 0501). Its facts were
      checked against 0501 and its two pgTAP files as they are on main. The
-     counts in section 10 were not re-derived. -->
+     counts in section 10 were not re-derived.
+
+     AMENDED 2026-12-12 (migration 0548): consume_mfa_recovery_code() counts
+     each call of the signed-in account in rate_limit_buckets before it
+     compares a code (allowlist A's reason for it says so; INV-2 still finds
+     auth.uid() in its body). The two file counts in section 10 were counted
+     again from the manifests in `scripts/security-test.sh`, which gain one
+     pgTAP file with this entry; the assertion count was not re-derived.
+
+     AMENDED 2026-12-12 (migration 0571): INV-B5 now reads `public`, `ledger`
+     and `gate`. 0571 adds schema `gate` with two SECURITY DEFINER functions
+     owned by postgres (gate.session_meets_mfa, gate.factor_read_state), so
+     INV-27 judges their search_path and INV-27b accepts first-party
+     functions there and reads their bodies; their posture and grants are
+     pinned by the 0571 test. INV-B6 and INV-B7 (INV-40b, INV-40c and
+     INV-40d) now read `gate` too, as does test 18 of
+     `0359_ledger_flag_carriers.test.sql`; nothing they accept in the other
+     schemas changed. No invariant was added, so no number was taken. The
+     pgTAP file count in section 10 was counted from the manifest in
+     `scripts/security-test.sh`, which gains the 0571 test with this entry
+     (it had read 168, behind the manifest); the other two figures beside it
+     were not re-derived.
+
+     AMENDED 2026-12-13 (migration 0577): schema `gate` gains a third
+     function, gate.aal2_pre_request(), SECURITY INVOKER with an empty
+     search_path (INV-27 judges that pin), granted to anon, authenticated
+     and service_role; it sets `response.headers` through one quoted
+     literal (INV-40d). No invariant was added, so no number was taken. The
+     pgTAP file count in section 10 was not re-derived; the manifest in
+     `scripts/security-test.sh` gains the 0577 test with this entry.
+
+     AMENDED 2026-12-13 (migrations 0614, 0615, 0616): gate.aal2_pre_request()
+     is replaced in place by 0614 and again by 0616 (same attributes, same
+     grants; no new function in schema `gate`), and 0615 adds
+     public.request_api_config_reload(), a SECURITY INVOKER function with an
+     empty search_path that only the service role may execute. No invariant
+     was added, so no number was taken. The pgTAP file count in section 10
+     was not re-derived; the manifest gains the three tests, one with each
+     entry. -->
 
 # Security invariants
 
@@ -527,8 +565,10 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
   declares once from it and never changes by `:=`, a `v = ...` statement,
   INTO, a FOR or FOREACH loop or a second declaration; forms the text cannot
   tell apart count as not the caller), with INV-43b as its control. INV-44
-  allows only those four functions to name a twin (no other function, view
-  or policy), with INV-44b as its control. Operator SQL with no sign-in gets
+  allows only those four functions and `_return_replacement_warehouse_gate`
+  (0546: the replacement's warehouse gate, which asks about the subject an
+  RMA function passes it; no API role may execute it) to name a twin (no
+  other function, view or policy), with INV-44b as its control. Operator SQL with no sign-in gets
   false from the public gates and should call the twins.
   The fourth is reached at the manager floor, not the admin floor of the
   public gates. No API role may execute `_cycle_count_assignee_block`, but
@@ -629,14 +669,14 @@ Three design points in that pair of assertions are load-bearing, the same way
 the trigger-return exclusion and the self-policing allowlist are under INV-B1.
 
 **The allowlist cannot be used as a bypass, and it is not a place to park a
-writer.** Its 15 entries are read-only predicates — the `*_in_org` FK-org
-guards, `module_enabled`, `org_can_enable_module`, `org_effective_tier` — that RLS
+writer.** Its 14 entries are read-only predicates — the `*_in_org` FK-org
+guards, `module_enabled`, `org_can_enable_module` — that RLS
 policies and other function bodies evaluate *as the user*, which is precisely
 why INV-C1 requires them to keep `authenticated` `EXECUTE`. Each answers a
 boolean about a caller-supplied uuid — `assert_location_in_org` returns void and
-raises instead, which is the same answer with a different calling convention —
-and the single exception, `org_effective_tier`, returns the org's plan-tier
-string, which is not tenant data. **None writes**, and that is the property the
+raises instead, which is the same answer with a different calling convention.
+`org_effective_tier` is not on the list: only its owner and `service_role` may
+run it. **None writes**, and that is the property the
 exemption is bought with: INV-26 withdraws it the day one of them grows a write
 or a side effect, or starts calling something that has one, and INV-30,
 INV-30c and INV-30e prove INV-26 can still see that happen.
@@ -726,13 +766,13 @@ select p.proname,
 
 ### INV-B5 — every first-party function pins `search_path`
 
-- **Invariant**: every non-extension function in `public` and `ledger` sets
-  `search_path` in its own definition, unless **allowlist J**
+- **Invariant**: every non-extension function in `public`, `ledger` and `gate`
+  sets `search_path` in its own definition, unless **allowlist J**
   (`_sec_inv_search_path_allow`) lists its exact signature with a reason and
   the function is `SECURITY INVOKER` with no `EXECUTE` for `anon`,
   `authenticated` or `service_role`. Every first-party function (non-extension,
-  owned by `postgres`) lives in `public` or `ledger`, and none there has an
-  SQL-standard body (`BEGIN ATOMIC`, or `RETURN` with no `AS` string) or a
+  owned by `postgres`) lives in `public`, `ledger` or `gate`, and none there
+  has an SQL-standard body (`BEGIN ATOMIC`, or `RETURN` with no `AS` string) or a
   body the invariant test's strip pass does not follow: a backslash-escaped
   quote inside an `E''` string, a dollar-quoted literal, a block comment
   inside a block comment, a quote left once the pass is done,
@@ -742,7 +782,11 @@ select p.proname,
   its caller's `search_path`. Under `SECURITY DEFINER` that is a
   privilege-escalation primitive; under `SECURITY INVOKER` it is a correctness
   hazard. `ledger` is first-party: `authenticated` holds `USAGE` and `EXECUTE`
-  there. A first-party function in a schema the sweep does not read would go
+  there. So is `gate` (0571): `anon`, `authenticated` and `service_role` hold
+  `USAGE` there, and each of its two functions is `SECURITY DEFINER` with
+  `EXECUTE` for one API role; their posture and grants are pinned in
+  [`0571_gate_schema_and_helper.test.sql`](../../supabase/tests/0571_gate_schema_and_helper.test.sql)
+  (H1 to H6). A first-party function in a schema the sweep does not read would go
   unjudged, and a trigger function fires for a role with no `USAGE` on its
   schema, so `USAGE` is not the test. An SQL-standard body stores an empty
   `prosrc`, which every text census in the invariant test reads. Those
@@ -763,9 +807,9 @@ select p.proname,
 - **Tested at**: INV-27 (the sweep, naming offenders, plus allowlist J's own
   audit: an entry whose function is gone or pinned now, or that is
   `SECURITY DEFINER` or executable by an API role, fails), INV-27b (the
-  first-party census: a function outside the two schemas, an SQL-standard
+  first-party census: a function outside the three schemas, an SQL-standard
   body, or a body the strip pass does not follow, each by name), INV-28 (the
-  population is not empty in either schema, and the unpinned detector still
+  population is not empty in `public` or in `ledger`, and the unpinned detector still
   fires on the excluded extension members) and INV-28b (plants an unpinned
   `ledger` function, an unpinned second overload of the allowlisted name,
   three bad allowlist-J rows, a function in a new schema, an SQL-standard
@@ -781,8 +825,8 @@ select p.proname,
 
 ### INV-B6 — only listed functions set an identity setting
 
-- **Invariant**: every non-extension function in `public`, `ledger`, `storage`
-  and `graphql_public` that sets `request.jwt.*`, `role` or
+- **Invariant**: every non-extension function in `public`, `ledger`, `storage`,
+  `graphql_public` and `gate` that sets `request.jwt.*`, `role` or
   `session_authorization`, in its body (through `set_config`, or a `SET` or
   `RESET` statement) or through its own `SET` clause, is on **allowlist L**
   (`_sec_inv_identity_setter_allow`), keyed on its full signature with a
@@ -833,8 +877,8 @@ select p.proname,
 
 ### INV-B7 — only listed functions raise a transaction flag
 
-- **Invariant**: every non-extension function in `public`, `ledger`, `storage`
-  and `graphql_public` that sets a `stockpilot.*` setting, in its body
+- **Invariant**: every non-extension function in `public`, `ledger`, `storage`,
+  `graphql_public` and `gate` that sets a `stockpilot.*` setting, in its body
   (through `set_config` with a literal name, or a `SET` statement) or through
   its own `SET` clause, is on **allowlist M** (`_sec_inv_flag_setter_allow`)
   for that flag, and every row of the list still matches a function body or
@@ -1404,7 +1448,10 @@ actually fire.
     unless the RMA's functions set the transaction-bound flag
     `stockpilot.return_exchange` (`replacement_cancel_via_return`), so a
     manager cancelling from the order page is refused and the RMA stays in
-    step; the requester's own cancel is refused one step earlier by
+    step. The gate is SECURITY DEFINER, so it asks no role: the header guard
+    below, which sorts before it, also covers a move into `cancelled` or
+    `denied` and asks the role first, with the same error. The requester's
+    own cancel is refused one step earlier by
     `cancel_order_request`'s pending-approval window (0395,
     `requester_pending_only`), since a replacement is approved in the
     transaction that creates it. A replacement already picked is cancelled through
@@ -1428,21 +1475,33 @@ actually fire.
     in. The RMA cancel raises the flag around its own `close_partial` (pinned
     by the 0396 preflight since verification V-3), and so does "Close the
     rest" (`close_return_replacement_rest`, 0397, returns RX-4; below). A
-    data fix by the owner raises the flag the same way. Residual
-    (verification V-1, recorded): the
-    RMA's gates read the ORIGINAL order's warehouse, which this guard does not
-    pin; `order_requests_update` still lets an `orders:approve` holder who
-    writes both warehouses move a completed original by a raw PATCH (no
-    screen or service writes an order's warehouse), and the RMA's warehouse
-    scope follows it: staff of the new warehouse can then release or cancel
-    the replacement in the old one (no order crosses warehouses: a change to
-    an item of the old warehouse is `exchange_item_not_eligible`). Production
-    had 0 such RMAs on 2026-10-11. "Close the rest" (RX-4) also asks write
-    access to the live replacement's own warehouse, under its lock, so it is
-    closed for that path (0397 B7); change, cancel and release keep the
-    residual. Follow-up for a later returns slice: refuse a warehouse change
-    on an order that has an RMA, or ask the replacement's warehouse in those
-    three functions too.
+    data fix by the owner raises the flag the same way. The guard also
+    covers a replacement's move into `cancelled` or `denied` (the status
+    gate's flagged edge, asked here because the gate is SECURITY DEFINER),
+    and the flag counts only when `current_user` is `postgres` or
+    `supabase_admin` (an allowlist: an API role, `authenticator` or any role
+    added later that set it itself is refused); see the flag below.
+    **The replacement's warehouse** (verification V-1; docket S7). Release
+    early, Cancel replacement, Change replacement, Close the rest and the RMA
+    cancel ask write access to the live replacement's own warehouse through
+    one helper, `_return_replacement_warehouse_gate` (INVOKER, EXECUTE for
+    nobody; it asks the subject through the definer-only twin
+    `_subject_can_access_inventory`, so INV-43 and INV-44 hold): before their
+    first row lock, so a caller who may not act never waits on one, and again
+    under the replacement's row lock (the RMA cancel in its exchange hook;
+    Close the rest keeps its own 0397 check there). The original's gates
+    stay, so after the original order moves to another warehouse every action
+    on the replacement needs both warehouses (fail closed; a completed
+    replacement counts); without a move they are the same warehouse. The
+    original's warehouse is not pinned (owner question Q4): the RMA's own
+    scope (receive, close, a new replacement) follows it, and stock moves at
+    close stay gated on each item's own warehouse. The helper's first read
+    takes no lock; the second, under the lock, keeps it fail closed. It reads
+    only the live replacement (not cancelled or denied), so a cancelled one
+    left in the old warehouse neither refuses staff of the new one nor lets
+    staff of the old one act on the live one (0546 V-1-8, V-1-9 and M7).
+    Proofs: the 0546 suite's V section and
+    `scripts/db-concurrency/0546_replacement_warehouse_gate_race.sh`.
   - **Close the rest** (0397, returns RX-4; RX-2 verification V3).
     `close_return_replacement_rest` (SECURITY DEFINER, EXECUTE for
     `authenticated` only, 5 s lock timeout) ends a replacement handed over
@@ -1452,9 +1511,12 @@ actually fire.
     foreign RMA answers like a missing one); the Returns and Orders modules;
     `returns:manage`; `orders:approve`; write access to the original order's
     warehouse; a reason (1 to 1,000 characters) and the revision the caller
-    saw. Then the RMA row and the live replacement `FOR UPDATE` (the X-2
-    order; it names no item, so it takes no item lock), write access to the
-    replacement's warehouse, the revision (head kinds, unchanged:
+    saw; and (0546; S4, returns plan 13.18) write access to the live
+    replacement's own warehouse, so a caller who may not act is refused
+    before waiting on either row. Then the RMA row and the live replacement
+    `FOR UPDATE` (the X-2 order; it names no item, so it takes no item
+    lock), write access to the replacement's warehouse again, the revision
+    (head kinds, unchanged:
     `return_changed`), the RMA status (`invalid_status_transition`), a
     replay (completed after an earlier close: `{changed: false}`), the
     status the caller's screen showed (`return_changed`), and a backorder
@@ -1477,27 +1539,88 @@ actually fire.
     stock S2).
   - **The flag** (security review F-5). `stockpilot.return_exchange` is the
     only barrier for SECURITY DEFINER callers of `cancel_order_request` and
-    `close_partial` on a replacement, and of the header guard. It counts only
-    when it holds the current transaction's id, and no API role can set it:
-    PostgREST sets only `request.*` and the role, and no API-callable
-    function sets it. Exactly three functions set it, each around one call
-    of its own and each with no EXECUTE for any role:
+    `close_partial` on a replacement, of the header guard and of the lines
+    guard. It counts only when it holds the current transaction's id, and no
+    API role can set it: PostgREST sets only `request.*` and the role, and no
+    API-callable function sets it. Exactly three functions set it, each
+    around one call of its own and each with no EXECUTE for any role:
     `_return_replacement_cancel_order`, `_return_exchange_on_cancel` and (RX-4)
-    `_return_replacement_close_partial` (0397 A1b pins the list). Keep it
-    that way: never add an API-callable function that sets this setting, or
-    that takes a setting's name from its input.
-  - **Fixed lines.** `trg_zz_order_request_lines_replacement_guard`
-    (BEFORE INSERT only) refuses an API-role insert of a replacement's lines
-    (`replacement_lines_fixed`); an update is refused by the
-    `order_request_lines_no_update` policy, not by this trigger (desk check
-    F8). The app refuses both before any write. Recorded (verification V7):
-    unlike the header guard, the lines guard holds for API roles only; the
-    service role bypasses the policy and the trigger returns early for it,
-    so a service-role line insert or quantity update on a replacement would
-    pass outside the exchange budget. Today every admin-client line edit goes
-    through `loadEditableOrderHeader`, which refuses a replacement first; an
-    every-role guard (allowed only under the flag, and only for the columns
-    picking and approval write) is defence in depth for a later slice.
+    `_return_replacement_close_partial` (0397 A1b and 0546 P3 pin the list).
+    They always run inside a SECURITY DEFINER RMA function, as `postgres`.
+    The two INVOKER guards that read it (the header guard and the lines
+    guard) also ask the writer's role, by an allowlist as 0413's guards do:
+    the flag counts only when `current_user` is `postgres` (the RMA
+    functions' owner) or `supabase_admin` (the superuser). An API session
+    that set the flag itself is refused a direct write, and so is any other
+    role, `authenticator` or one added later with the service role's rights
+    included (0546 FR6, M16). The role test sits only in SECURITY INVOKER
+    guards, where `current_user` is the writer: inside a SECURITY DEFINER
+    function it is always the owner, so a role test there would refuse no
+    one. The status gate, which is SECURITY DEFINER and asks no role, has its
+    flagged edge covered by the INVOKER header guard, which fires before it
+    (0546 FR1 to FR4, M1 to M3 and P8). P9 pins the roles that can log in or
+    that the Data API becomes, so a role added or granted fails the suite
+    until the allowlist is reviewed. Never pair the allowlist with the
+    ledger, `order_submit` or `add_lines` flags: their legitimate writers run
+    as `authenticated` (0546 P10). Residual: inside a SECURITY DEFINER
+    function every caller is `postgres`, so no role tells a flag the RMA code
+    raised from one an API session raised before calling such a function;
+    there the barrier is that no API role can set it. Keep it that way: never
+    add an API-callable function that sets this setting, or that takes a
+    setting's name from its input. A data fix on a replacement's header,
+    status or lines runs as `postgres` and raises the flag inside its own
+    transaction (the statement is in the release kit's notes).
+  - **Fixed lines** (every role; verification V7; docket S7).
+    `trg_zz_order_request_lines_replacement_guard` fires BEFORE INSERT OR
+    UPDATE. For every role: an UPDATE that changes only the workflow columns
+    (`quantity_picked`, `picked_at`, `picked_by`, `quantity_packed`,
+    `packed_at`, `packed_by`, `quantity_fulfilled`, `returned_quantity`),
+    keeps their value rules (`quantity_fulfilled` and `returned_quantity`
+    never go down, `quantity_fulfilled <= quantity_requested`,
+    `returned_quantity <= quantity_fulfilled`,
+    `quantity_picked <= quantity_requested`,
+    `quantity_packed <= quantity_picked`) and lowers neither
+    `quantity_picked` nor `quantity_packed` passes with no lookup, on any
+    order. The one way down is the hand-over: both signatures move what was
+    picked into what was handed over
+    (`quantity_fulfilled + quantity_picked`, then `quantity_picked` null),
+    and that exact shape passes. The flag passes `postgres` or
+    `supabase_admin` (the one path for a data fix). Otherwise the guard reads
+    the line's order (both orders of a move) through
+    `_replacement_line_parents`: SECURITY DEFINER, so what the writer may
+    read does not decide. It answers only for the row's own organization
+    (the line's current order on an update, the order an insert names; a
+    move's new order must be in it) and, for any writer but `postgres`,
+    `supabase_admin` and `service_role`, only when the writer is a member of
+    that organization (`is_org_member`). An order not found there (none, or
+    another organization's) is refused, fail closed, with the same refusal
+    whatever that order is, so another organization's replacement cannot be
+    told from its ordinary order (0546 V7-12 to V7-15, M13 to M15 and M18).
+    The line's item is not asked: a line of another organization's item is
+    the insert policy's to refuse, and the 0377 to 0379 suites keep such
+    rows as defence in depth. The parent read answers only inside a trigger
+    (`trigger_only` otherwise, P7); EXECUTE is for `authenticated` and
+    `service_role`, which write lines through the guard. A line of an
+    ordinary order passes; an insert by `postgres` or `supabase_admin` while
+    the replacement is still `pending_approval` passes (only
+    `_return_replacement_issue`, in the transaction that creates and
+    approves it); an API role's insert there is refused (0546 FR5 and M6).
+    While the replacement is `picking_in_progress` an update within the value
+    rules may lower what was picked or packed: `reopen_picking` rewinds there
+    keeping `quantity_picked`, and the re-pick (`partial_pick_line`,
+    `complete_picking`, `complete_picking_with_racks`) may lower it (0546
+    V7-10, V7-11, V7-16, M8 to M12). Anything else on a replacement's line,
+    or moving a line into or out of one, is `replacement_lines_fixed`. The
+    guard reads the order with no lock, so a writer racing a status change
+    can be judged on the status just before it. The comparison is the whole
+    row minus the workflow columns, so a column added later is guarded. Every
+    function that writes `order_request_lines` is pinned by the 0546 suite's
+    census (V7-9, 13 writers, read from the catalog) and by the migration's
+    preflight: a new writer fails there first. An API-role update is also
+    refused by the `order_request_lines_no_update` policy (desk check F8),
+    and the app refuses both before any write (`loadEditableOrderHeader`). No
+    DELETE arm: `return_exchange_lines`' foreign key refuses deleting a line
+    it names, for every role.
   - **Reads.** `return_exchange_lines`: members SELECT (RLS on the RMA's
     organization), no API write; `return_decisions.exchange_line_id` is a
     composite key to (exchange line, RMA). A line's decision (approved item,
@@ -1580,6 +1703,23 @@ actually fire.
     travels in the request body and never in a PostgREST query string the
     API gateway logs; a token that is not a uuid asks nothing. No product
     file filters on `return_token` (`order-secrets.test.ts`).
+  - **Return links expire (docket S24, 0552).** A return code opens its order
+    only while it is live: issued on or after 2026-09-21 00:00 UTC, and
+    either less than 90 days ago or with a return on the order open
+    (requested, approved or received). A code with no stamp is judged by its
+    order's completion time, else its row's creation time. A code that is not
+    live opens nothing on the token page, the public submit or the sizes read
+    (`order_id_for_return_token`), and the places that hand a link out (the
+    requester's order page, the tracking read, the return and replacement
+    update emails) ask `order_return_token_fresh`, which never mints and
+    replaces a code that is not live. "Email me a new link"
+    (`POST /api/v1/public/returns/new-link`) takes only the code, in the body,
+    answers one way for every code (the lookup, the per-order count and the
+    email run after the answer), is limited by address, by sha256(code) and
+    by sha256(order id) (fail-closed), emails only the address the order
+    already holds, never to an order whose requester deleted the account or
+    whose returns module is off, replaces a code that is not live exactly
+    once, and writes one audit row with no code, address or name.
   - **The signature token lookup (docket S21, 0516).**
     `resolveSignatureToken` (the sign page, the sign route and the phone's
     scan lookup) calls the service-role SECURITY DEFINER function
@@ -1754,6 +1894,980 @@ actually fire.
   (tests 8-10). App side: `src/test/outbox-publish-sites.guard.test.ts` and
   `src/server/lib/outbox-events.test.ts`.
 
+### INV-C11 — the stock movement ledger is written only by the ledger functions
+
+- **Invariant**: `anon` holds no `INSERT`, `UPDATE` or `DELETE` on
+  `public.stock_movements`; `authenticated` holds `SELECT` and `INSERT` and
+  no `UPDATE` or `DELETE`. A row guard (`trg_zz_stock_movements_guard`, which
+  calls `tg_ledger_only_guard`, enabled, before every insert, update and
+  delete, for each row, ahead of the `via_ledger` stamp) refuses, with 42501
+  `ledger_only`, a write by `anon` or a signed-in user outside a ledger
+  function. The owner, `service_role` and foreign key actions are not API
+  roles and pass. A new item inserted by an API role outside a ledger
+  function carries no quantity (42501, hint `opening_stock`); its stock is
+  recorded by `open_item_stock`, which is `SECURITY DEFINER` with a pinned
+  search path and executable by neither `anon` nor PUBLIC.
+- **Why it matters**: the movement ledger is the record that every on-hand
+  quantity is reconciled against. Its rows must exist only because a ledger
+  function moved stock, so the table cannot be written, edited or emptied by
+  a plain table write, and an item cannot appear with stock that has no
+  movement behind it.
+- **Enforced by**: migration 0538 (the guard, the four revokes, the item
+  guard's opening-stock rule), with `authenticated` keeping `INSERT` because
+  five `SECURITY INVOKER` ledger functions insert as the caller, behind the
+  guard. Never roll the web back past the build that opens stock through
+  `open_item_stock` (S8a).
+- **Tested at**: INV-45 to INV-47 (privileges, guard, opening function, with
+  a planted-grant and disabled-guard control) and
+  [`0538_ledger_lockdown_step3_enforce.test.sql`](../../supabase/tests/0538_ledger_lockdown_step3_enforce.test.sql)
+  (privileges, refusals, the functions that keep working, the preflight, lock
+  prelude and post-check replayed from the recorded statements).
+
+### INV-C12 — an admin writes warehouses, charters and their links only while holding organization:update
+
+- **Invariant**: `warehouses_admin_write`, `charters_admin_write` and
+  `wc_admin_write` (on `warehouse_charters`) are `FOR ALL TO authenticated`
+  and ask, in `USING` and in `WITH CHECK`, `has_org_role(organization_id,
+  'admin')` and `has_permission(organization_id, 'organization:update')`
+  (for the link rule, on the organization of the link's charter). The owner
+  and an owner-level Act-as seat hold the permission by role; a member below
+  admin writes none of these tables, with or without the permission. The
+  link rule's `WITH CHECK` also keeps the warehouse-in-organization and the
+  organization-stamp conjuncts, and its `USING` carries no stamp term.
+  Reads, `organizations_update` and every privilege are unchanged.
+- **Why it matters**: the app asks the same two things before every setup
+  write (`assertCanEditOrganizationSetup`), so the database follows the
+  app's rule and does not depend on which client wrote the row.
+- **Enforced by**: migration 0539, three rules restated whole by drop and
+  create, behind a preflight, a lock prelude and a post-check.
+- **Tested at**:
+  [`0539_org_setup_writes_need_the_permission.test.sql`](../../supabase/tests/0539_org_setup_writes_need_the_permission.test.sql)
+  (every write shape for each kind of member, reads, the rule text, the
+  mutation controls, the preflight, lock prelude and post-check replayed from
+  the recorded statements), with
+  [`warehouse_writes_owner_admin_only.test.sql`](../../supabase/tests/warehouse_writes_owner_admin_only.test.sql)
+  and the lock footprint in
+  `scripts/db-concurrency/0539_migration_lock_footprint.sh`.
+
+### INV-C13 — the sign-in policy changes only from the second sign-in level
+
+- **Invariant**: a change of `organizations.mfa_policy`, in either direction,
+  by `anon` or a signed-in user (`current_user` `authenticated` or `anon`) is
+  refused (42501, hint `aal2_required`) unless the session's token is at the
+  second sign-in level (`auth.jwt() ->> 'aal'` is `aal2`; a token with no
+  level, or claims that are not JSON, count as the first). The guard is
+  `organizations_mfa_policy_guard` (before update of `mfa_policy`, for each
+  row, when the value changes), calling `tg_organizations_mfa_policy_guard`
+  (`SECURITY INVOKER`, search path pinned, executable by no API role). The
+  owner, `service_role` and `SECURITY DEFINER` bodies are not held. An insert
+  needs no rule of its own: no API role has an `INSERT` policy on
+  `organizations` (0138).
+- **Why it matters**: the sign-in policy decides who must hold an
+  authenticator. The web already asks for the second level before it changes
+  the policy; the rule now holds for every request that carries a member's
+  own token, not only for that action.
+- **Enforced by**: migration 0540.
+- **Tested at**: INV-48 (the guard's shape, with a disabled-guard and a
+  false-condition control) and
+  [`0540_sign_in_policy_change_needs_second_step.test.sql`](../../supabase/tests/0540_sign_in_policy_change_needs_second_step.test.sql)
+  (refusals at the first level in both directions for an owner and an admin,
+  the same changes at the second level, the roles that are not held, the
+  other organization triggers, mutation controls, the preflight, lock prelude
+  and post-check replayed from the recorded statements).
+
+### INV-C14 — admin writes on invites, warehouse access, procedure categories, export presets and module rows ask the permission the app asks
+
+- **Invariant**: `organization_invites_insert` and `_delete`, the three
+  `uwa_admin_*` rules on `user_warehouse_assignments` and the three
+  `procedure_categories_*` write rules ask, in `USING` and in `WITH CHECK`,
+  `has_org_role(organization_id, 'admin')` and `has_permission(organization_id,
+  <key>)` (`members:invite` for invites and warehouse access,
+  `organization:update` for procedure categories). `export_presets_delete`
+  asks membership, `items:export`, and the creator or an admin. A row trigger
+  on `organization_modules`, for `anon` and `authenticated` only, refuses a
+  module switch (an enabled insert, a change of `enabled`, `tier`,
+  `enabled_at` or `enabled_by`, any delete) without `organization:update`,
+  any change to the `maintenance_requests` settings without
+  `maintenance_requests:configure`, and any move of a row between
+  organizations or modules. The owner and an owner-level Act-as seat hold
+  every permission by role; a member below admin writes none of these
+  tables. Reads and every privilege are unchanged. A new column that
+  switches a module, or a new module setting with its own permission, belongs
+  in the trigger function.
+- **Why it matters**: the app asks the same permission before each of these
+  writes, so the database follows the app's rule and does not depend on which
+  client wrote the row.
+- **Enforced by**: migration 0541, nine rules restated whole by drop and
+  create and one `SECURITY INVOKER` function with two triggers, behind a
+  preflight, a lock prelude and a post-check.
+- **Tested at**:
+  [`0541_admin_writes_follow_permission.test.sql`](../../supabase/tests/0541_admin_writes_follow_permission.test.sql)
+  (every write shape for each kind of member on every table, reads, the rule
+  text, the function's posture, the mutation controls, the preflight, lock
+  prelude and post-check replayed from the recorded statements) and the lock
+  footprint in `scripts/db-concurrency/0541_migration_lock_footprint.sh`.
+
+### INV-C15 — a portal user's invitation and acceptance times are recorded by the server
+
+- **Invariant**: on `public.customer_users`, `accepted_at`, `invited_at`,
+  `user_id` and `customer_id` are set by the server only. A row trigger
+  (`trg_customer_users_server_stamps`, which calls
+  `tg_customer_users_server_stamps`, enabled, before every insert and update,
+  for each row, no WHEN clause, the table's only trigger) holds every writer
+  except `service_role`, `postgres` and `supabase_admin` (`current_user`;
+  the function is `SECURITY INVOKER`): an insert leaves `accepted_at` null
+  and `invited_at` the database's `now()`, whatever the statement named, and
+  an update that changes any of the four columns is refused (42501, hint
+  `customer_users_server_managed`). A statement that names a column with
+  the value it already holds is not a change. `email` and `invited_by` are
+  not held, and who may write a row at all stays the table's own rules
+  (`customer_users_write`: a manager, or a holder of `customers:manage`, of
+  the customer's organization). The function is owned by `postgres`, has a
+  pinned search path and is executable by no API role and not by PUBLIC.
+- **Why it matters**: the portal opens the workspace of the account's
+  accepted mappings, so the acceptance time must be written only by the
+  portal's own server-side stamp.
+- **Enforced by**: the migration that adds the function and the trigger
+  (preflight, lock prelude, post-check; the trigger is never dropped; the
+  prepared revert neutralises it with `WHEN (false)`).
+- **Tested at**: INV-49 and INV-49b (the trigger census, with disabled and
+  WHEN-narrowed controls) and
+  [`0544_customer_users_server_stamps.test.sql`](../../supabase/tests/0544_customer_users_server_stamps.test.sql)
+  (the refusals, every role that keeps working, the service role's stamp, the
+  foreign key actions, the preflight, lock prelude and post-check replayed
+  from the recorded statements).
+
+### INV-C19 — the integration records follow Manage integrations and Manage shipping
+
+- **Invariant**: a connection row (`org_connections`) is added and changed by
+  a member who holds `shipping:manage` (the `easypost` row) or
+  `integrations:manage` (every other provider), through
+  `rls_orgs_with_permission` and no role floor; no signed-in role deletes one.
+  A failed sync entry (`connection_sync_log`, `error` or `dead`) is set back
+  to `pending` by a member who holds either key, and the new row's connection
+  and queued event belong to its organization (`connection_in_org`,
+  `outbox_event_in_org`). Webhook endpoints and deliveries
+  (`integration_endpoints`, `integration_deliveries`) follow
+  `integrations:manage`. `connection_mappings` and `carrier_shipments` have
+  member read rules only; the service role writes them. For `authenticated`
+  and `anon`, an update that changes a connection's `id` or `provider_id` is
+  refused (42501, `trg_zz_org_connections_identity_fixed`); its organization
+  (0463) and its stored secret (0465) are fixed by their own triggers.
+- **Why it matters**: the app asks the same keys before every integration
+  write, so the database follows the app's rule whichever client wrote the
+  row, and a revoked key is revoked in the database too.
+- **Enforced by**: migration 0545, five rules created and six dropped, behind
+  a preflight, a lock prelude and a post-check.
+- **Tested at**:
+  [`0545_integration_records_follow_their_permission.test.sql`](../../supabase/tests/0545_integration_records_follow_their_permission.test.sql)
+  (16 personas for every write shape, the replay rule's two terms, the
+  triggers, the rule text, the preflight, lock prelude and post-check
+  replayed from the recorded statements) and
+  `packages/core/src/constants/permissions.integrations.test.ts` (the newest
+  definition of each rule in the migrations).
+
+### INV-C16 — a Wet signature photo has an audience; order attachments, shipments and Schedule writes hold their rules
+
+- **Invariant**: an order attachment of kind `signature` is read and removed,
+  as a row and as a stored file, only by the person who added it, by a member
+  who holds `orders:approve` in the order's organization (any warehouse) and
+  by the order's driver (read); other kinds keep the membership rule. A new
+  attachment row names a stored file that is in the `order-attachments`
+  bucket and that the caller can read, under exactly
+  `{organization}/{order}/{file}` with the web's file-name rule
+  (`OBJECT_FILENAME_SEGMENT`), with `uploaded_by` the caller or empty; one
+  stored file is named by at most one row (`order_request_attachments_storage_path_key`).
+  `anon` holds no privilege on `order_request_attachments`, `shipments` or
+  `shipment_lines`; `authenticated` holds no `SELECT`, `INSERT`, `UPDATE` or
+  `DELETE` on the two shipment tables, only `SELECT` and `DELETE` on
+  attachments (the table has no `INSERT` rule since 0629, INV-C42) and no
+  `DELETE` on `order_requests`. A `schedule_events` insert, update or delete
+  asks `schedule:manage` and the Schedule module (an insert or update also a
+  kit of the event's organization, `bundle_in_org`), and the insert keeps its
+  member, own-event, warehouse, bundle-source-warehouse, order and
+  warehouse-in-organization terms. `order_signature_photo_reader`,
+  `order_attachment_object_readable` and `bundle_in_org` are `SECURITY
+  DEFINER` with a pinned search path and executable by neither `anon` nor
+  PUBLIC.
+- **Why it matters**: a Wet signature photo is a person's signature; the
+  bucket and the table are read through the member's own token, so the rule
+  has to hold in both places, and a row may not point at a file it was not
+  filed for. The shipment tables and `order_requests` are written by the
+  service role only, and a Schedule event reaches every owner, admin and
+  manager as a reminder.
+- **Enforced by**: migration 0547 (the policies restated whole, the three
+  helpers, the unique index, the revokes), with a preflight pinning eleven
+  policies, a lock prelude and a post-check.
+- **Tested at**: INV-50 and INV-51 (INV-51b is the planted control) and
+  [`0547_order_photo_audience_and_grants.test.sql`](../../supabase/tests/0547_order_photo_audience_and_grants.test.sql)
+  (audience, path rules, privileges, Schedule writes, helpers, policy text,
+  and the preflight, lock prelude and post-check replayed from the recorded
+  statements).
+
+### INV-C17 — the default organization is a membership
+
+- **Invariant**: a write by `anon` or a signed-in user that changes
+  `user_profiles.default_organization_id` to a non-null value is refused
+  (42501, hint `default_organization`) unless the account holds an accepted
+  membership there that it can see; clearing it is allowed. A row guard
+  (`trg_zz_user_profile_default_org`, enabled, before update, for each row,
+  only when the column changes) enforces it. The owner, `service_role` and
+  `SECURITY DEFINER` bodies are not API roles and pass. The completed-change
+  row `user.email.changed` is filed under the account's audit organization
+  (`_account_audit_organization`): its default when that is an accepted
+  membership with no end time, else its oldest such membership, else none.
+- **Why it matters**: the default organization is a preference the account
+  writes on its own row, never proof of membership; an audit row about an
+  account must never land in an organization the account is not a member of.
+- **Enforced by**: migration 0550. The helper and both trigger functions are
+  executable by no API role.
+- **Tested at**:
+  [`0550_default_organization_must_be_a_membership.test.sql`](../../supabase/tests/0550_default_organization_must_be_a_membership.test.sql)
+  (refusals, kept-working writes, the helper case by case, the email-change
+  flow end to end, the preflight, lock prelude and post-check replayed from
+  the recorded statements, mutation controls).
+
+### INV-C20 — retry key rows are removed only by the scheduled purge, and only past their scope's floor
+
+- **Invariant**: `public.idempotency_keys` rows are removed by
+  `public.purge_retry_keys()` and by nothing an API role can run. The function
+  is `SECURITY DEFINER` with an empty search path, executable by
+  `service_role` alone (called as `authenticated` or `anon` it raises 42501,
+  `retry_keys_not_allowed`), and removes a row only when both of its
+  timestamps are older than the floor of its scope (the numbers are written
+  in `public._retry_key_floors()` and nowhere else; a scope not listed is
+  never removed), oldest first, at most 5,000 rows a call, skipping a row
+  another transaction holds. `anon` and `authenticated` hold no `DELETE` on
+  the table. The migration removes nothing when applied.
+- **Why it matters**: a retry key is how a repeated request is recognised and
+  answered with its stored answer. Removing keys too early would turn a
+  repeated request into a new one; never removing them would let the table
+  grow without limit. The floors are wide, the removal is bounded and
+  switched off by default, and no API role can run it.
+- **Enforced by**: migration 0553 (the two functions, their privileges, a
+  preflight and a post-check), and the daily `purge-ai-chat-history` job,
+  which calls the purge only while its flag equals `on`.
+- **Tested at**:
+  [`0553_retry_key_retention.test.sql`](../../supabase/tests/0553_retry_key_retention.test.sql)
+  (posture, gate, floors per scope, batch, replays per kind of request, the
+  preflight and post-check replayed from the recorded statements) and
+  `scripts/db-concurrency/0553_migration_lock_footprint.sh`.
+
+### INV-C18 — serial numbers follow the item and the warehouse
+
+- **Invariant**: `serial_registry` has one rule per command, each `TO
+  authenticated`, and no rule for all commands. `serial_registry_select`
+  returns a row to a member of its organization who may read the row's
+  warehouse (manager rank and above read every warehouse) and may open its
+  item (the item is read under the member's own rules); its membership and
+  warehouse questions are the per-statement sets of the item read rule
+  (`rls_member_org_ids`, `rls_manager_org_ids`, `rls_inv_read_full_warehouse_ids`,
+  `rls_inv_read_assigned_warehouse_ids`), not a per-row function call, and give
+  the answer of `has_org_role` / `user_can_access_warehouse` for every kind of
+  member. `serial_registry_insert`,
+  `_update` and `_delete` ask staff rank, then manager rank or write access to
+  the row's warehouse, then an item of the row's own organization that the
+  member may change (manager rank, or an item with no warehouse, or write
+  access to the item's warehouse); inserted and changed rows also name a
+  warehouse of the row's organization. The permission `items:update` is not
+  part of the rule.
+- **Why it matters**: the app asks the same of every serial list and save
+  (`SerialsService`), so the database follows the app's rule and does not
+  depend on which client wrote the row. A rule for all commands also answers
+  reads, so it must not sit beside the read rule.
+- **Enforced by**: migration 0558, behind a preflight, a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0558_serial_rows_follow_item_and_warehouse_access.test.sql`](../../supabase/tests/0558_serial_rows_follow_item_and_warehouse_access.test.sql)
+  (reads and writes for each kind of member, the read rule's set form against
+  the per-row gates it replaces for every kind of member, the statements the
+  phone's older
+  versions send under the old and the new rules, the receipt functions, the
+  rule text, the mutation controls, the preflight, lock prelude and
+  post-check replayed from the recorded statements) and the lock footprint in
+  `scripts/db-concurrency/0558_migration_lock_footprint.sh`.
+
+### INV-C21 — receipts and purchase order lines follow the warehouse
+
+- **Invariant**: `receipts`, `receipt_lines` and `receipt_line_lots` have one
+  rule per command, each `TO authenticated`, and no rule for all commands.
+  `receipts_select` returns a receipt to a member of its organization whose
+  warehouses (every warehouse for manager rank and above, the assigned ones for
+  staff and viewers) include the receipt's warehouse; lines and lots follow
+  their receipt. The write rules ask staff rank, then manager rank or write
+  access to the receipt's warehouse (a receipt also names a warehouse of its
+  own organization). `purchase_order_items_select` returns a line to manager
+  rank and above, or to a member who may read the line's purchase order.
+- **Why it matters**: the app lists receipts and purchase order lines of the
+  member's own warehouses, and the stock tables answer by warehouse; a rule that
+  answers only by membership shows other warehouses' receipts to anyone in the
+  organization. The set helpers keep the read rule to one answer per statement,
+  not one per row.
+- **Enforced by**: migration 0560, behind a preflight, a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0560_receipts_and_po_lines_follow_warehouse_access.test.sql`](../../supabase/tests/0560_receipts_and_po_lines_follow_warehouse_access.test.sql)
+  (reads and writes for each kind of member, posting and reversing a receipt,
+  the purchase order page's reads, the set form against the per-row form, the
+  rule text, the mutation controls, the preflight, lock prelude and post-check
+  replayed from the recorded statements) and the lock footprint in
+  `scripts/db-concurrency/0560_migration_lock_footprint.sh`.
+
+### INV-C22 — an order's date moves its Schedule event only within the member's warehouses
+
+- **Invariant**: `revise_order_needed_by` changes the order's needed-by for
+  every caller it admits, and changes the order's Schedule event only when the
+  event has no warehouse or the caller may write the event's warehouse
+  (`user_can_access_warehouse`, write).
+- **Why it matters**: the function runs with the owner's rights, so the check
+  on the event's own warehouse is made in the function.
+- **Enforced by**: migration 0561 (a preflight and a post-check).
+- **Tested at**:
+  [`0561_order_date_moves_only_events_the_member_may_write.test.sql`](../../supabase/tests/0561_order_date_moves_only_events_the_member_may_write.test.sql).
+
+### INV-C9 — API roles hold none of TRUNCATE, REFERENCES, TRIGGER and MAINTAIN; the report functions and the attachment tables hold their rules
+
+- **Invariant**: no relation of `public` that the migration role owns gives
+  `anon` or `authenticated` any of `TRUNCATE`, `REFERENCES`, `TRIGGER` or
+  `MAINTAIN`, and the migration role's default table privileges (in `public`
+  and database-wide) give neither role any of them, so a new table starts
+  without them. The six `report_*` functions are executable by `authenticated`
+  only (not `anon`, `PUBLIC` or `service_role`), and their bodies refuse a call
+  with no signed-in user whatever role makes it. `item_attachments` keeps row
+  level security with no policy and the `item-attachments` bucket is gone;
+  `maintenance_request_attachments` has no INSERT policy and gives neither
+  `anon` nor `authenticated` INSERT (its rows are written by the server), and
+  every row's `storage_path` is `{organization_id}/{maintenance_request_id}/
+  {uuid}.{jpg|jpeg|png|webp}` with a `thumbnail_path` that is empty or that
+  photo's own `{uuid}-thumb.webp` (a validated CHECK).
+- **Why it matters**: the four privileges are for table administration, not
+  for any call the apps make; the server's own role keeps them. A rule that the
+  report functions answer a signed-in user only keeps the reports on the
+  caller's own rows. A photo row that names only its own request's folder
+  keeps every reader of the row on one path shape.
+- **Enforced by**: migrations 0564 (privileges, default privileges, the report
+  function bodies) and 0569 (policies, the empty bucket, the path rule), each
+  behind a preflight and a post-check; 0569 also behind a lock prelude.
+- **Tested at**:
+  [`0564_privileges_no_caller_uses.test.sql`](../../supabase/tests/0564_privileges_no_caller_uses.test.sql),
+  [`0569_unused_attachment_rules_and_photo_path_check.test.sql`](../../supabase/tests/0569_unused_attachment_rules_and_photo_path_check.test.sql)
+  and `security_invariants.test.sql` INV-52, INV-53 and INV-53b (with planted
+  grants as the mutation control); lock footprints in
+  `scripts/db-concurrency/0564_migration_lock_footprint.sh` and
+  `scripts/db-concurrency/0569_migration_lock_footprint.sh`.
+
+### INV-C23 — membership writes ask the permission the app asks
+
+- **Invariant**: on `public.organization_members`, `organization_members_update`
+  asks the admin role and either `members:update_role` or `members:invite`, in
+  both clauses, and `organization_members_delete` asks the member's own row or
+  the admin role and `members:remove`. A row trigger
+  (`trg_zz_organization_members_permission_guard`, which calls the
+  `SECURITY INVOKER` function `_guard_organization_member_permissions`, before
+  every update, for each row), for `anon` and `authenticated` only, asks
+  `members:update_role` for a change of `role` or `is_delivery_driver` and
+  `members:invite` for a change of `all_warehouses`, and refuses with 42501 and
+  a plain sentence. It fires after the owner and column guard of 0393, which
+  keeps its own refusals. The owner and an owner-level Act-as seat hold every
+  permission by role; a member below admin changes no membership row. The
+  service role, the table's owner and `SECURITY DEFINER` code are not held.
+  `organization_members_insert` is not in use (0473) and is not touched. Reads
+  and every privilege are unchanged. A new column an admin may change belongs
+  in the trigger function.
+- **Why it matters**: the app asks the same permission before each of these
+  writes (`TeamService`), so the database follows the app's rule and does not
+  depend on which client wrote the row.
+- **Enforced by**: migration 0566, two rules restated whole by drop and create
+  and one function with one trigger, behind a preflight, a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0566_member_writes_follow_permission.test.sql`](../../supabase/tests/0566_member_writes_follow_permission.test.sql)
+  (every write shape for each kind of member, the phone's request, a member's
+  own removal, reads, the rule text, the function's posture, the mutation
+  controls, the preflight, lock prelude and post-check replayed from the
+  recorded statements) and the lock footprint in
+  `scripts/db-concurrency/0566_migration_lock_footprint.sh`.
+
+### INV-C24 — a portal user row is written only by the server
+
+- **Invariant**: on `public.customer_users`, `anon` and `authenticated` hold
+  no `INSERT`, no `UPDATE` and no column-level privilege of either kind, and
+  PUBLIC holds nothing. `SELECT` and `DELETE` stay for them (the Customers
+  page reads and removes with the member's own client; row-level security
+  still decides which rows), and `service_role` holds every privilege. The
+  only writer of a row is the server: the invite writes it with the
+  service-role client, after the module, permission, plan and
+  customer-in-organization checks, for the account GoTrue returned for the
+  address it has just emailed, and only once the email provider accepted the
+  email. A member's token therefore cannot create a mapping for an account
+  the workspace did not invite, nor change a row's address or inviter. No
+  source writes the table with a member's client (a guard test reads the
+  repository).
+- **Why it matters**: the portal opens the workspace of the account's
+  mappings. A mapping that the invited account never received an email for
+  would let a workspace place itself in another workspace's customer's
+  portal; and the portal stores an acceptance only through the invitation the
+  person pressed (the pass the confirm route leaves, which names one account
+  and one customer), never by a visit.
+- **Enforced by**: migration 0568 (a revoke, behind a preflight and a
+  post-check; it takes no table lock), the stamp trigger of 0544 as depth, and
+  the invite's server-client write in `CustomersService.inviteUser`.
+- **Tested at**: INV-54 and INV-54b,
+  [`0568_portal_user_rows_are_written_by_the_server.test.sql`](../../supabase/tests/0568_portal_user_rows_are_written_by_the_server.test.sql)
+  (the grants, the refusals for every role, the kept reads, removals, stamps
+  and cascades, the preflight and post-check replayed from the recorded
+  statements), `src/test/customer-users-writes.guard.test.ts` and
+  `src/test/portal-invite-pass.guard.test.ts`.
+
+### INV-C25 — the per-person Realtime channels are private
+
+- **Invariant**: `realtime.messages` carries exactly two rules, both `FOR
+  SELECT TO authenticated`: `session_channel_read_own` and
+  `perms_channel_read_own`. Each asks the message's extension (`broadcast`)
+  and that the topic of the joined channel (`realtime.topic()`) equals
+  `'user:' || auth.uid() || ':sessions'` or `':perms'`, as one exact text
+  value. They call nothing in `public`, so a disabled account still receives
+  the messages addressed to it. No `INSERT`, `UPDATE`, `DELETE` or `ALL` rule
+  exists for any role: only the server (the service role) sends on these
+  channels. The migration makes no grant or revoke.
+- **Why it matters**: the messages say that a person's sessions ended and that
+  their access changed; only that person's own sign-in should receive them,
+  and only the server should be able to send them.
+- **Enforced by**: migration 0570, behind a preflight (the table carries no
+  rule yet), a lock prelude and a post-check. A rule added later on
+  `realtime.messages` is a permissive rule that widens these two: the whole
+  rule set is pinned by md5 in the test below.
+- **Tested at**:
+  [`0570_private_realtime_channels.test.sql`](../../supabase/tests/0570_private_realtime_channels.test.sql)
+  (the rule set and its pinned md5, reads for each kind of caller, writes,
+  mutation controls, the preflight, lock prelude and post-check replayed from
+  the recorded statements) and the lock footprint in
+  `scripts/db-concurrency/0570_migration_lock_footprint.sh`.
+
+### INV-C26 — password changes and verified authenticators are recorded by the database
+
+- **Invariant**: a change of an account's stored password value
+  (`auth.users.encrypted_password`) writes one `audit_logs` row
+  `auth_user.password.changed`; a factor that becomes verified (inserted
+  verified, or its status moved to verified) writes `auth_factor.enrolled`; a
+  verified factor that is deleted or whose status leaves verified writes
+  `auth_factor.unenrolled`. The row is written in the transaction of the
+  change, by a `SECURITY DEFINER` trigger function with an empty search path
+  that no API role can execute; it holds the account, its audit organization
+  (`_account_audit_organization`), `source` `database`, `made_as`, and for a
+  factor its id and type, never a password value, secret or credential. A
+  factor that was never verified, and a factor removed with its account, write
+  nothing. The recorders never fail the write that fired them: an error is
+  caught and logged as one server log line starting
+  `account_audit_recorder_lost` (event and sqlstate only). The web's own rows
+  for the same changes keep their names and are not folded.
+- **Why it matters**: these changes happen inside the auth server, so a
+  record kept only by the web is absent for any change that did not pass the
+  web. The record is kept where the change is committed, without ever making
+  sign-up, a password change or an authenticator set-up depend on it.
+- **Enforced by**: migration 0572 (two functions, four `CREATE OR REPLACE
+  TRIGGER` statements), behind a preflight, a lock prelude and a post-check.
+- **Tested at**:
+  [`0572_sign_in_changes_recorded_by_the_database.test.sql`](../../supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql)
+  and `security_invariants.test.sql` INV-55 and INV-55b (with planted
+  controls); lock footprint in
+  `scripts/db-concurrency/0572_migration_lock_footprint.sh`.
+
+### INV-C27 — tables and a bucket that no app writes carry no member write rule
+
+- **Invariant**: `import_jobs`, `inventory_stock`, `putaway_moves`,
+  `size_count_adjustments` and `tolerance_profiles` keep row level security
+  with their SELECT policy as the only policy, and give neither `anon` nor
+  `authenticated` INSERT, UPDATE or DELETE (SELECT stays for both; the
+  server's own role keeps all four privileges). `shipments`,
+  `shipment_lines` and `outbox_events` give those two roles no write
+  privilege either. `storage.objects` carries no INSERT, UPDATE or DELETE
+  rule for the `size-count-training` or `cycle-count-scans` bucket (both are
+  written only with the service-role client; their read rules stay).
+- **Why it matters**: a rule or privilege no app uses is a write path only a
+  hand-made request could take. The tables and buckets are written by the
+  server's own role (or by nothing), so a signed-in member keeps every read
+  and loses a write nothing in the web app or on the phone makes.
+- **Enforced by**: migration 0575 (five policy drops, a REVOKE per table, two
+  storage policy drops), behind a preflight with a lock-out guard, a lock
+  prelude and a post-check.
+- **Tested at**:
+  [`0575_unused_table_and_bucket_writes.test.sql`](../../supabase/tests/0575_unused_table_and_bucket_writes.test.sql)
+  and `security_invariants.test.sql` INV-56 and INV-56b (with planted
+  controls); lock footprint in
+  `scripts/db-concurrency/0575_migration_lock_footprint.sh`.
+
+### INV-C28 — an order's attachments and a calendar event are written by the members the app lets write them
+
+- **Invariant**: an `order_request_attachments` row is added or removed, and
+  a file of the `order-attachments` bucket is added, changed or removed, only
+  by a member who holds `orders:approve` while the Orders module is on and
+  who may write in the order's warehouse (`user_can_access_warehouse(...,
+  'write')`); a new row or file also needs the order out for delivery or
+  completed, and a file name is exactly `{organization}/{order}/{file}`. The
+  bucket asks it through `order_attachment_object_writable`, `SECURITY
+  DEFINER` with an empty search path and executable by neither `anon` nor
+  PUBLIC. A `schedule_events` update or delete asks `schedule:manage` and the
+  Schedule module, and, when the event names a warehouse, write access to it
+  (an update asks it of the new row as well). Reads, the other rules, every
+  table privilege and every trigger are unchanged.
+  Since 0629 the attachment rows are inserted by the server only (INV-C42):
+  the terms above for a new row are the server's own checks.
+- **Why it matters**: the web and the phone write these through the member's
+  own token, so the database has to hold the same rule the app asks; a rank
+  name no longer stands in for the permission that was granted or taken away.
+- **Enforced by**: migration 0576 (the four table policies restated whole, the
+  three bucket policies and the helper), behind a preflight, a lock prelude
+  and a post-check.
+- **Tested at**:
+  [`0576_order_attachment_and_calendar_rules.test.sql`](../../supabase/tests/0576_order_attachment_and_calendar_rules.test.sql)
+  and `security_invariants.test.sql` INV-57 and INV-57b (with planted
+  controls); lock footprint in
+  `scripts/db-concurrency/0576_migration_lock_footprint.sh`.
+
+### INV-C29 — three actions need the authenticator code
+
+- **Invariant**: `approve_po_import_commit`, `create_rental` and
+  `set_user_category_access` start with
+  `if not gate.session_meets_mfa() then raise exception 'Enter your
+  authenticator code to continue.' using errcode = '42501', hint =
+  'aal2_required'; end if;`. A session whose account has a verified factor
+  and whose token is not at `aal2` is refused with that error before any other
+  check of the function. A session at `aal2`, an account with no verified
+  factor, and a call with no account on the request (the service role, a cron
+  job, a trigger fired by a service write) reach the function's own first
+  check as before. Signature, language, `SECURITY DEFINER`, `search_path`,
+  owner, comment and grants (EXECUTE for `authenticated` and `service_role`
+  only) are unchanged.
+- **Why it matters**: the web's step-up prompt and the phone's code screen
+  act on `42501` with the hint `aal2_required`; these three functions write
+  with their owner's rights, so the rule has to be asked inside each of them.
+- **Enforced by**: migration 0578, behind a preflight (each body is the pinned
+  one, the helper is the 0571 body) and a post-check (each body is the pinned
+  new body, equals its old body once the check is taken out, and starts with
+  the check).
+- **Tested at**:
+  [`0578_three_actions_need_the_authenticator_code.test.sql`](../../supabase/tests/0578_three_actions_need_the_authenticator_code.test.sql)
+  (behaviour for each kind of session, mutation controls, structure, the
+  preflight and post-check replayed from the recorded statements) and
+  `security_invariants.test.sql` INV-58 and INV-58b; lock footprint in
+  `scripts/db-concurrency/0578_migration_lock_footprint.sh`.
+
+### INV-C30 — ending the account's sessions needs the sign-in factors met
+
+- **Invariant**: `public.revoke_my_other_sessions` and
+  `public.revoke_my_session` begin with the check `gate.session_meets_mfa()`.
+  A session that has not met its account's sign-in factors (the account has
+  a verified factor and the token's `aal` is not `aal2`) is refused with
+  SQLSTATE `42501`, hint `aal2_required` and the sentence "Enter your
+  authenticator code to continue."; no session is ended. A session at
+  `aal2`, an account with no verified factor, and a request with no account
+  on it (the service role) are answered by the function's own body.
+  `public.list_my_sessions` is not changed.
+- **Why it matters**: ending sessions is a change to the account, so it
+  follows the same sign-in rule as the other changes that need the code.
+- **Enforced by**: migration 0579 (two `CREATE OR REPLACE FUNCTION`
+  statements, the grants restated), behind a preflight that pins the
+  earlier bodies by md5 and a post-check.
+- **Tested at**:
+  [`0579_session_functions_need_the_authenticator_code.test.sql`](../../supabase/tests/0579_session_functions_need_the_authenticator_code.test.sql)
+  and `security_invariants.test.sql` INV-59 and INV-59b (with planted
+  controls); lock footprint in
+  `scripts/db-concurrency/0579_migration_lock_footprint.sh`.
+
+### INV-C31 — a session that owes its authenticator code reads only its own membership rows
+
+- **Invariant**: `public.organization_members` carries four `RESTRICTIVE`
+  rules for `authenticated`, `aal2_gate_select`, `aal2_gate_insert`,
+  `aal2_gate_update` and `aal2_gate_delete`. Each asks
+  `gate.session_meets_mfa()` (true with no account on the request, at the
+  second level, or for an account with no verified factor); the select rule
+  also lets through a row whose `user_id` is the caller's own. The write rules
+  have no such term. So a session that owes its code reads its own membership
+  rows and no other member's, and inserts, updates and deletes nothing; every
+  other session is unchanged. The four rules the table already carries are
+  not touched. The SECURITY DEFINER helpers (`is_org_member`, `has_org_role`,
+  `has_permission`, the `rls_*` functions) run as the table's owner, to which
+  row level security does not apply, and answer the same for every session.
+- **Why it matters**: a person who holds only the password of an account with
+  an authenticator should not read the list of their colleagues' memberships
+  or change any of them.
+- **Enforced by**: migration 0584, behind a preflight, a lock prelude and a
+  post-check. A permissive rule added later cannot widen what these rules
+  refuse (they combine with it by AND); only a change to these four rules can.
+- **Tested at**:
+  [`0584_membership_rows_need_the_authenticator_code.test.sql`](../../supabase/tests/0584_membership_rows_need_the_authenticator_code.test.sql)
+  (the rule set pinned by md5, every cell for each kind of session compared
+  with the table without the four rules, the helpers, a sweep of every table
+  readable by authenticated, the paths of a session that owes its code,
+  mutation controls, the preflight, lock prelude and post-check replayed from
+  the recorded statements); lock footprint in
+  `scripts/db-concurrency/0584_migration_lock_footprint.sh`.
+
+### INV-C32 — a session that owes its authenticator code reads only its own set-up rows and writes none
+
+- **Invariant**: `public.user_onboarding`, `public.user_appearance` and
+  `public.push_tokens` each carry four `RESTRICTIVE` rules for `authenticated`,
+  `aal2_gate_select`, `aal2_gate_insert`, `aal2_gate_update` and
+  `aal2_gate_delete`. Each asks `gate.session_meets_mfa()` (true with no
+  account on the request, at the second level, or for an account with no
+  verified factor). The select rules also let through a row whose `user_id` is
+  the caller's own, and so does the `push_tokens` delete rule (a phone that
+  signs out while it owes its code removes its own device token). No other
+  write rule has such a term. So a session that owes its code reads its own
+  rows, inserts and updates nothing, and deletes nothing but its own push
+  token rows; every other session is unchanged. The seven rules the tables
+  already carry are not touched, and the SECURITY DEFINER functions that name
+  the tables (`register_push_token`, the push dispatch trigger) run as the
+  tables' owner, to which row level security does not apply.
+- **Why it matters**: a person who holds only the password of an account with
+  an authenticator should not change that account's saved look, tour progress
+  or push token bindings.
+- **Enforced by**: migration 0585, behind a preflight, a lock prelude and a
+  post-check. A permissive rule added later cannot widen what these rules
+  refuse (they combine with it by AND); only a change to these twelve rules
+  can.
+- **Tested at**:
+  [`0585_setup_rows_need_the_authenticator_code.test.sql`](../../supabase/tests/0585_setup_rows_need_the_authenticator_code.test.sql)
+  (the rule sets pinned by md5, every cell for each kind of session compared
+  with the tables without the twelve rules, the push token delete the phone
+  sends, the functions that name the tables, a sweep of every table readable
+  by a role, mutation controls, the preflight, lock prelude and post-check
+  replayed from the recorded statements); lock footprint in
+  `scripts/db-concurrency/0585_migration_lock_footprint.sh`.
+
+### INV-C33 — a session that owes its authenticator code reads and writes no row of the live stock, order, notification and purchasing tables
+
+- **Invariant**: each of `public.inventory_items`, `public.stock_movements`,
+  `public.notifications`, `public.order_requests`, `public.purchase_orders`,
+  `public.rentals`, `public.po_imports`, `public.stock_reservations`,
+  `public.role_permission_overrides` and `public.user_permission_overrides`
+  carries one `RESTRICTIVE` rule named `aal2_gate`, for all commands, to
+  `authenticated`, whose `USING` and `WITH CHECK` are both
+  `(select gate.session_meets_mfa())` (true with no account on the request, at
+  the second level, or for an account with no verified factor). The rule has
+  no exception. So a session that owes its code reads, inserts, updates and
+  deletes nothing in these tables; every other session, the service role, the
+  SECURITY DEFINER functions and the triggers they fire are unchanged. The
+  rules each table already carries are not touched. A permissive rule added
+  later cannot widen what `aal2_gate` refuses (they combine by AND).
+- **Why it matters**: a person who holds only the password of an account with
+  an authenticator should not read or change the stock, its movements,
+  orders, purchasing rows, notifications or permission overrides.
+- **Enforced by**: migrations 0589 to 0594 (one per group of tables), each
+  behind a preflight, a lock prelude and a post-check.
+- **Tested at**: the six tests
+  `supabase/tests/0589_inventory_items_need_the_authenticator_code.test.sql`
+  to `supabase/tests/0594_reservations_and_overrides_need_the_authenticator_code.test.sql`
+  (the rule set pinned by md5, every cell for each kind of session compared
+  with the table without the rule, dependents, a sweep of every table
+  readable by authenticated, mutation controls, the preflight, lock prelude
+  and post-check replayed from the recorded statements); lock footprints in
+  `scripts/db-concurrency/0589_migration_lock_footprint.sh` to
+  `scripts/db-concurrency/0594_migration_lock_footprint.sh`.
+
+### INV-C34 — order, return and stock-level actions need the authenticator code
+
+- **Invariant**: `approve_order_request`, `approve_partial`,
+  `complete_picking`, `complete_picking_with_racks`, `approve_return`,
+  `receive_return`, `create_return_request` and `apply_level_delta` start with
+  `if not gate.session_meets_mfa() then raise exception 'Enter your
+  authenticator code to continue.' using errcode = '42501', hint =
+  'aal2_required'; end if;`. A session whose account has a verified factor
+  and whose token is not at `aal2` is refused with that error before any other
+  check of the function. A session at `aal2`, an account with no verified
+  factor, and a call with no account on the request (the service role, a cron
+  job, a trigger fired by a service write) reach the function's own first
+  check as before. A call made inside the database (`approve_return` reaching
+  `approve_partial` to issue a replacement, `ledger.post_cycle_count` reaching
+  `apply_level_delta`) is made in the caller's request and meets the check
+  at its first function. Signature, language, `SECURITY DEFINER`, settings,
+  owner, comment and grants are unchanged.
+- **Why it matters**: the web's step-up prompt and the phone's code screen
+  act on `42501` with the hint `aal2_required`; these functions write with
+  their owner's rights, so the rule has to be asked inside each of them.
+- **Enforced by**: migration 0613, behind a preflight (each body is the pinned
+  one, the helper is the 0571 body) and a post-check (each body is the pinned
+  new body, equals its old body once the check is taken out, and starts with
+  the check).
+- **Tested at**:
+  [`0613_order_and_return_actions_need_the_authenticator_code.test.sql`](../../supabase/tests/0613_order_and_return_actions_need_the_authenticator_code.test.sql)
+  (behaviour for each kind of session, mutation controls, structure, the
+  preflight and post-check replayed from the recorded statements) and
+  `security_invariants.test.sql` INV-60 and INV-60b; lock footprint in
+  `scripts/db-concurrency/0613_migration_lock_footprint.sh`.
+
+### INV-C35 — customer-portal rows name rows of their own organization
+
+- **Invariant**: a customer's price list, the item of a price list item and
+  the item of a customer catalog entry belong to the organization of the row
+  they are written on (the customer's, the price list's, the customer's). The
+  new row of every insert and update is judged by this in the `WITH CHECK` of
+  `customers_write`, `price_list_items_write` and `customer_catalog_write`;
+  holding the right to write in two organizations does not allow a row of one to
+  name a row of the other. `USING` is as it was, so a row that already names
+  another organization can still be read and removed by the people who could
+  before; a change to it is judged by the new terms. `customer_users_write` is
+  unchanged (its only reference is the customer it sits under, and 0568 left
+  the member-facing roles no insert or update privilege on it).
+- **Why it matters**: the references are single-column foreign keys, so the
+  database alone does not tie them to one organization.
+- **Enforced by**: migration 0619, behind a preflight (helper bodies, the rules
+  as they were, grants, triggers, the default permission, and a count of the
+  rows that already name another organization, which must be zero) and a
+  post-check (the new rule text, the comments, the helpers, grants and triggers).
+- **Tested at**:
+  [`0619_portal_rows_reference_own_organization.test.sql`](../../supabase/tests/0619_portal_rows_reference_own_organization.test.sql)
+  (every default role over nine write shapes, the refused shapes for one
+  organization and for a manager of both, legacy rows, mutation controls, the
+  preflight, lock prelude and post-check replayed from the recorded statements)
+  and `security_invariants.test.sql` INV-61 and INV-61b; lock footprint in
+  `scripts/db-concurrency/0619_migration_lock_footprint.sh`.
+
+### INV-C36 — three platform columns of organizations are read through the service role only
+
+- **Invariant**: `authenticated` holds no whole-table `SELECT` on
+  `public.organizations` and holds `SELECT` on 31 columns by name; it holds
+  none on `billing_notes`, `custom_price_cents` and `custom_price_interval`.
+  A select as a member that names one of the three, or asks for every column
+  (`select *`, a `RETURNING *`, a whole-row value), is refused with `42501`.
+  The platform console reads and writes the three with the service role
+  client; no member read of the web or the phone app names them or asks for
+  every column. `INSERT`, `UPDATE` and `DELETE` privileges, the row rules, the
+  billing write guard (0218) and the grants of `anon` and `service_role` are
+  unchanged. **A new column of `organizations` needs its grant decided in its
+  own migration**: until it is granted by name it is not readable by
+  `authenticated`, and the pgTAP pin of the column list and of the column
+  grants turns red until the migration says so.
+- **Why it matters**: the row rule lets any member read their own
+  organization's row, and a row rule grants every column of it. The three
+  columns are the platform operator's private notes and price for the
+  workspace.
+- **Enforced by**: migration 0620 (column-level `SELECT`, as 0311 did for
+  `user_profiles`), behind a preflight (the exact column list, the privileges
+  of the three roles) and a post-check.
+- **Tested at**:
+  [`0620_organization_platform_notes_readable_by_the_platform_only.test.sql`](../../supabase/tests/0620_organization_platform_notes_readable_by_the_platform_only.test.sql)
+  (every default role keeps the request-context function, the dashboard
+  organization read, the API context reads and the phone's membership embed;
+  refusals; the service role; the column list and grants pinned; mutation
+  controls; the preflight, lock prelude and post-check replayed from the
+  recorded statements), the source guard
+  [`organization-platform-columns.guard.test.ts`](../../apps/web/src/lib/auth/organization-platform-columns.guard.test.ts)
+  and the lock footprint in
+  `scripts/db-concurrency/0620_migration_lock_footprint.sh`.
+
+### INV-C37 — two tables that only the server's role uses give the API roles no privilege
+
+- **Invariant**: `inventory_stock` and `putaway_moves` give neither `anon`
+  nor `authenticated` any table or column privilege (read or write). Their
+  rules (the SELECT rule and `aal2_gate`) and row level security are as they
+  were; the server's own role keeps SELECT, INSERT, UPDATE and DELETE. The
+  put-away function (`putaway_transfer`, caller rights) is executable by the
+  server's role only. No view, no foreign key, no rule of another table and
+  no caller-rights function other than that one depends on either table.
+- **Why it matters**: nothing a member does in the web app or on the phone
+  reads or writes these tables; a privilege that no flow uses is a read path
+  that only a hand-made request could take.
+- **Enforced by**: migration 0621 (a REVOKE per table), behind a preflight
+  (the rules are the pinned ones, the census above, a lock-out guard for the
+  server's role; a second run stops) and a post-check.
+- **Tested at**:
+  [`0621_two_unused_warehouse_tables_closed_to_member_roles.test.sql`](../../supabase/tests/0621_two_unused_warehouse_tables_closed_to_member_roles.test.sql)
+  (catalog, refusals for every default role, flows that keep working, the
+  preflight and post-check replayed from the recorded statements); lock
+  footprint in `scripts/db-concurrency/0621_migration_lock_footprint.sh`.
+
+### INV-C38 — a price list stays in its organization
+
+- **Invariant**: for the API roles (`authenticated`, `anon`) an update that
+  changes `organization_id` of a row of `public.price_lists` is refused with
+  `42501` ("A price list cannot be moved to another organization."), whatever
+  the person's rank in either organization, by an update, an upsert or a
+  bulk update. An update that leaves `organization_id` as it is (a rename, the
+  same value sent again), an insert and a delete are as before for every
+  default role. The service role, a `SECURITY DEFINER` body owned by the
+  database owner and foreign key actions are not held (as for customers, 0463);
+  no application code and no SQL function changes the column.
+- **Why it matters**: the organization of a price list is the fact that its
+  prices and the customers naming it are judged against (0619); the write rule
+  asks for rights in the row's organization and does not itself keep the column
+  fixed, so a rule on the column is what holds it.
+- **Enforced by**: migration 0622 (`tg_organization_id_fixed` of 0462, bound
+  `BEFORE UPDATE FOR EACH ROW ... WHEN (new.organization_id IS DISTINCT FROM
+  old.organization_id)`), behind a preflight (the function's body and
+  privileges, the table's one trigger, no second run) and a post-check.
+- **Tested at**:
+  [`0622_price_list_keeps_its_organization.test.sql`](../../supabase/tests/0622_price_list_keeps_its_organization.test.sql)
+  (every persona over the move, the upsert and the bulk move, the kept shapes
+  for every default role, the web's whole flow, the roles the guard does not
+  hold, the catalog, mutation controls, the preflight, lock prelude and
+  post-check replayed from the recorded statements) and
+  `security_invariants.test.sql` INV-62 and INV-62b; lock footprint in
+  `scripts/db-concurrency/0622_migration_lock_footprint.sh`.
+
+### INV-C39 — a procedure video row holds the paths of its own organization and procedure
+
+- **Invariant**: the video path and the poster path (when there is one) of a
+  procedure video row are `{organization_id}/{procedure_id}/{file}` of the
+  row's own organization and procedure, with a file name of one to 120
+  letters, digits, underscores or hyphens and one to three extensions of one
+  to ten letters or digits (the shape the web writes and checks). The new row
+  of every insert and update by a signed-in member is judged by this in the
+  `WITH CHECK` of `procedure_videos_insert` and `procedure_videos_update`;
+  `USING` is as it was, so a row that already holds another path can still be
+  read and removed by the people who could before; a change to it is judged by
+  the new terms. The service role is not row-secured and is held to the same
+  shape by the web.
+- **Why it matters**: the web signs the stored path with the service role, so
+  the row is the only record of which stored file a video is; the web checks
+  the shape when it records and when it signs, and the database now holds the
+  same rule for a member's own write.
+- **Enforced by**: migration 0623, behind a preflight (helper bodies, the rules
+  as they were, grants, triggers, constraints, the default permission, and a
+  count of stored rows whose paths do not fit, which must be zero) and a
+  post-check (the new rule text, the comments, the helpers, constraints,
+  grants and triggers).
+- **Tested at**:
+  [`0623_procedure_video_rows_name_paths_of_their_own_procedure.test.sql`](../../supabase/tests/0623_procedure_video_rows_name_paths_of_their_own_procedure.test.sql)
+  (every default role over seven write shapes, a list of paths that fit and
+  paths that do not, on insert and update, legacy rows, mutation controls, the
+  preflight, lock prelude and post-check replayed from the recorded
+  statements) and `security_invariants.test.sql` INV-64 and INV-64b; lock
+  footprint in `scripts/db-concurrency/0623_migration_lock_footprint.sh`.
+
+### INV-C40 — reading an organization's invitations asks the admin role and members:invite
+
+- **Invariant**: `organization_invites_select` (FOR SELECT, `authenticated`)
+  accepts a row only for a person who is an admin of its organization and
+  holds `members:invite`: the two terms the table's insert, update and delete
+  rules ask. The owner and an owner-level Act-as seat hold every permission by
+  role; the admin role holds `members:invite` by default; a member below
+  admin reads none, with or without the permission. The invited person's own
+  page, the sign-up and accept paths and the Perf Lab check read through the
+  service role, and the removal counts through `SECURITY DEFINER` code, none
+  of which the rule touches. No row, column, trigger, function or grant
+  changes. A page that counts open invitations asks `members:invite` before
+  it reads.
+- **Why it matters**: the app lists invitations only for a person who holds
+  `members:invite`; the database follows the app's rule instead of relying on
+  which client asked.
+- **Enforced by**: migration 0624 (one rule restated whole by drop and
+  create), behind a preflight (helper bodies, the table's five rules as the
+  catalog deparses them, the privileges and triggers, a lock-out guard on the
+  default holders of the permission; a second run stops), a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0624_pending_invitations_read_asks_the_invite_permission.test.sql`](../../supabase/tests/0624_pending_invitations_read_asks_the_invite_permission.test.sql)
+  (every default role, a person's own setting and a role's setting, the Team
+  page flow, the removal count, refusals, the rule text, mutation controls, the
+  preflight, lock prelude and post-check replayed from the recorded
+  statements) and the lock footprint in
+  `scripts/db-concurrency/0624_migration_lock_footprint.sh`.
+
+### INV-C41 — the upload rules of the maintenance-photos and exception-evidence buckets ask what their feature asks
+
+- **Invariant**: `maintenance-photos org write` and `exception-evidence org write`
+  (FOR INSERT, `authenticated`, on `storage.objects`) accept an object only
+  when the first folder of its name is an organization in which the caller
+  holds what the feature that owns the bucket asks, and the account is not
+  disabled. Maintenance photos: `maintenance_requests:submit` and the
+  `maintenance_requests` module being on. Exception photos: `items:read` and
+  `stock:adjust` (no module: exceptions belong to the core inventory module;
+  no warehouse term: that check stays with the server), and the whole name is
+  still `{uuid}/{uuid}/{uuid}.(jpg|jpeg|png|webp)`. The first folder is
+  compared as text in both, so a first folder that is not a uuid is a plain
+  refusal. The restrictive session rule `aal2_gate` is untouched and ANDed.
+  No select, update or delete rule names either bucket; the server reads and
+  writes with the service role. No row, object, bucket, grant, trigger or
+  function changes.
+- **Why it matters**: the services that mint the upload addresses ask these
+  terms; the database asks the same ones.
+- **Enforced by**: migration 0625 (each rule restated whole by drop and
+  create, policy statements last), behind a preflight (both rules pinned by
+  md5 of the catalog's text, no other rule names either bucket, the session
+  rule present, the five helpers pinned, a lock-out guard on the default
+  holders of the three permissions; a second run stops), a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0625_two_upload_rules_ask_the_feature_permission.test.sql`](../../supabase/tests/0625_two_upload_rules_ask_the_feature_permission.test.sql)
+  (every default role, per-person and per-role settings, a module-off
+  organization, an expired Act-as seat, a disabled and a pending account,
+  foreign and non-uuid folders, the rule text, mutation controls, the
+  preflight, lock prelude and post-check replayed from the recorded
+  statements) and the lock footprint in
+  `scripts/db-concurrency/0625_migration_lock_footprint.sh`.
+
+### INV-C42 — the rows of po_attachments and order_request_attachments are inserted by the server only
+
+- **Invariant**: a row of `public.po_attachments` or
+  `public.order_request_attachments` is inserted by the server (the web
+  services `PoAttachmentsService.add` and `OrderAttachmentsService.add`, which
+  the phone's finalize routes call), with the service-role client, after its
+  own checks of the caller, of the parent and of the stored file. Neither table
+  has an INSERT rule, and `anon` and `authenticated` hold no INSERT privilege
+  on either. Each table keeps exactly three rules: the restrictive session rule
+  `aal2_gate`, the read rule and the delete rule; `authenticated` holds SELECT
+  and DELETE on both and nothing else, `anon` holds nothing on
+  `po_attachments`, and the service role keeps every privilege. No trigger,
+  column, row or function changes.
+- **Why it matters**: the checks that decide whether a row may exist (the
+  stored file, its type, the caller's permission, the parent's state) are the
+  server's; the database states that the server is the only writer.
+- **Enforced by**: migration 0629 (the two insert rules dropped and the
+  privileges revoked), behind a preflight (both tables, each of their four
+  rules pinned by md5 of the catalog's text, the privileges, no trigger of the
+  tables' own, no function that writes either table, the service role's
+  privileges; a second run stops), a lock prelude and a post-check. A later
+  change must not grant INSERT on either table to `anon` or `authenticated`
+  and must not add a permissive INSERT or ALL rule to either table.
+- **Tested at**:
+  [`0629_attachment_rows_are_inserted_by_the_server_only.test.sql`](../../supabase/tests/0629_attachment_rows_are_inserted_by_the_server_only.test.sql)
+  (the service role's insert and the whole server flow, reads and deletes
+  of the people who do them, direct inserts refused for a manager, the owner
+  and staff holding the override, anon and update refused, the rules and
+  privileges as the catalog shows them, mutation controls, the preflight, lock
+  prelude and post-check replayed from the recorded statements),
+  [`attachment_rows_written_by_the_server.test.sql`](../../supabase/tests/attachment_rows_written_by_the_server.test.sql)
+  and the lock footprint in
+  `scripts/db-concurrency/0629_migration_lock_footprint.sh`.
+
+### INV-C43 — a factor becomes verified only with a permission the server wrote
+
+- **Invariant**: the status of a row of `auth.mfa_factors` changes to
+  `verified` only when a row of `public.factor_confirm_permissions` names that
+  factor and its account and has not ended (at most 5 minutes after it was
+  made). The permission is used once: the change deletes it in the same
+  statement that checks it. Without it the change is refused (`42501`, hint
+  `factor_confirm_permission`) and nothing about the factor changes. The rule
+  holds for every writer: the auth server, the table's owner, an
+  administrator, the service role. Enrolment, any other column, a change to
+  unverified and a removal are not held to it. The gate function is
+  `SECURITY DEFINER` with an empty search path, no role can execute it, and it
+  catches nothing. One enabled BEFORE UPDATE OF status trigger on
+  `auth.mfa_factors` calls it. The permission table has row level security on
+  with no policy, `anon`, `authenticated` and `PUBLIC` hold nothing on it, and
+  `service_role` holds SELECT, INSERT and DELETE only (SELECT because a
+  DELETE with a condition reads the columns of its condition).
+- **Why it matters**: a sign-in method is confirmed only after the app's own checks. The database holds that by requiring a row that only the app's server can write.
+- **Enforced by**: migration 0637 (the table, row level security, explicit
+  grants, post-check) and migration 0638 (the function and the trigger),
+  behind a preflight, a lock prelude and a post-check. A later change must not
+  add a policy or a grant to the permission table, must not add a way to
+  confirm a factor without a row, and must not change the trigger's name,
+  timing or condition. The prepared revert makes the trigger inert (its
+  condition replaced by `false`) and never drops it; a census of the two auth
+  tables' triggers in the release kit sees any such change.
+- **Tested at**:
+  [`0637_factor_confirm_permissions_table.test.sql`](../../supabase/tests/0637_factor_confirm_permissions_table.test.sql),
+  [`0638_factor_confirm_follows_permission.test.sql`](../../supabase/tests/0638_factor_confirm_follows_permission.test.sql)
+  (the gate for each condition, one use, what is not gated, posture, the
+  preflight, lock prelude and post-check replayed from the recorded
+  statements, the revert statement and its re-arm, mutation controls),
+  `security_invariants.test.sql` INV-65 and INV-65b (with planted controls)
+  and the lock footprint in
+  `scripts/db-concurrency/0638_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
@@ -1881,7 +2995,11 @@ migration; INV-16 fails if that is forgotten.
   policy text. INV-42 (control INV-42b, from 0483) keeps every permissive
   `storage.objects` policy limited to one named bucket, no policy naming
   `held-uploads` and none on `storage.buckets`, so a private bucket with no
-  policy of its own stays out of reach of anon and authenticated.
+  policy of its own stays out of reach of anon and authenticated. The `org-logos`
+  read rule (0551) is "org-logos admin read": an admin of the organization named by
+  the first folder of the object name reads that folder, and nobody else reads the
+  bucket's object list (an object is still served by its public address, as above).
+  Proven against `storage.objects` in `0551_logo_bucket_read_rule.test.sql`.
 
 ---
 
@@ -2604,9 +3722,9 @@ checked.
   reads code only, and `user_can_see_item_category` is no longer one of the
   functions it judges.
 - **A high-assurance baseline is implemented and covered by executable
-  invariants**: 64 class-wide assertions in
-  `supabase/tests/security_invariants.test.sql`, plus the 107 other pgTAP
-  files and the 390 vitest files on the manifests of
+  invariants**: 66 class-wide assertions in
+  `supabase/tests/security_invariants.test.sql`, plus the 196 other pgTAP
+  files and the 512 vitest files on the manifests of
   `scripts/security-test.sh`, gated together as `pnpm security:test` and
   wired into CI.
 - **Two risks are accepted and tracked**, not closed (section 7), each with a

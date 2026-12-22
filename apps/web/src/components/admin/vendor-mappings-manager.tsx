@@ -6,6 +6,11 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { STICKY_ACTIONS } from '@/components/admin/sticky-actions';
+import {
+  itemPickerLabel,
+  ServerItemPicker,
+  type PickerItem,
+} from '@/components/inventory/server-item-picker';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
@@ -49,17 +54,25 @@ export function VendorMappingsManager({
   mappings,
   suppliers,
   items,
+  itemsTotal,
+  itemLabels = [],
   reachedLimit = false,
 }: {
   mappings: Mapping[];
   suppliers: Array<{ id: string; name: string }>;
+  /** The first rows of the items a mapping can point at: the picker's empty-box list. */
   items: Array<{ id: string; sku: string; name: string }>;
+  /** How many items the picker offers in all; the loaded rows may be fewer. */
+  itemsTotal?: number;
+  /** Labels of mapped items the loaded rows do not hold, read by id on the server. */
+  itemLabels?: Array<{ id: string; sku: string; name: string }>;
   /** The organization holds more mappings than the page read (B55). */
   reachedLimit?: boolean;
 }) {
   const router = useRouter();
   const [vendorId, setVendorId] = React.useState('');
   const [itemId, setItemId] = React.useState('');
+  const [pickedLabel, setPickedLabel] = React.useState<string | null>(null);
   const [vendorItemNumber, setVendorItemNumber] = React.useState('');
   const [vendorDescription, setVendorDescription] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -137,7 +150,9 @@ export function VendorMappingsManager({
   }
 
   const vendorMap = new Map(suppliers.map((s) => [s.id, s.name]));
-  const itemMap = new Map(items.map((i) => [i.id, `${i.sku} — ${i.name}`]));
+  const itemMap = new Map(
+    [...itemLabels, ...items].map((i) => [i.id, `${i.sku} — ${i.name}`]),
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -160,18 +175,19 @@ export function VendorMappingsManager({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="vm-item">Internal item</Label>
-            <Select value={itemId} onValueChange={setItemId}>
-              <SelectTrigger id="vm-item">
-                <SelectValue placeholder="Pick item" />
-              </SelectTrigger>
-              <SelectContent>
-                {items.map((i) => (
-                  <SelectItem key={i.id} value={i.id}>
-                    {i.sku} — {i.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <ServerItemPicker
+              set="vendor-mappings"
+              id="vm-item"
+              items={items}
+              itemsTotal={itemsTotal}
+              value={itemId || null}
+              valueLabel={pickedLabel}
+              onPick={(i: PickerItem) => {
+                setItemId(i.id);
+                setPickedLabel(itemPickerLabel(i));
+              }}
+              placeholder="Pick item"
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="vm-number">Vendor item number</Label>

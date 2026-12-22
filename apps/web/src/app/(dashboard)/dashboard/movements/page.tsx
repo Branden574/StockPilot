@@ -30,6 +30,7 @@ import {
 } from '@/lib/movements-filters';
 import { MovementsService, type MovementWithItem } from '@/server/services/movements';
 import { getCachedOrgDashboardRow } from '@/lib/dashboard/cached-org';
+import { movementsExportCutCopy } from '@/lib/movements-export-limit';
 import { getActiveWarehouseFilter } from '@/lib/warehouse-filter';
 
 import {
@@ -274,6 +275,9 @@ export default async function MovementsPage({
   // Server mode keeps its controls whenever there is a ledger to filter, or
   // filters to clear: a no-match filter must stay visible (and clearable).
   const serverControls = !instant && (total !== 0 || hasActiveFilters);
+  // The export holds the newest 10,000 rows; say so before the download when
+  // the filter on screen matches more (the instant ledger is under 1,000).
+  const exportCutCopy = instant ? null : movementsExportCutCopy(total);
 
   return (
     // The page area (DESIGN-SPEC 4 and 5.3): 1320 wide at most, 28 / 32 / 64
@@ -303,6 +307,12 @@ export default async function MovementsPage({
             ) : undefined
           }
         />
+
+        {exportCutCopy ? (
+          <p role="status" className="text-muted-foreground text-[12.5px]">
+            {exportCutCopy}
+          </p>
+        ) : null}
 
         {/* Server mode: the type chips, then search, dates and the top pager,
             the same rows MovementsInstantTable renders in instant mode. */}

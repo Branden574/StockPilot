@@ -54,7 +54,7 @@
 --            shape). Since S49 a mention in a comment, in a quoted string or
 --            inside a longer name does not count (see _sec_inv_gate_re
 --            below).
---   * INV-27 create a function in public or ledger without `set search_path`
+--   * INV-27 create a function in public, ledger or gate without `set search_path`
 --            (or `alter function ... reset search_path` on an existing one).
 --
 -- INV-29 and INV-30 need no hand recipe: they plant their own probes and are
@@ -78,8 +78,28 @@
 -- ============================================================================
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
-select plan(71);
+-- Re-pinned by 0578: the plan counts INV-58 and INV-58b.
+-- Re-pinned by 0579: the plan counts INV-59 and INV-59b.
+-- Re-pinned by 0613: the plan counts INV-60 and INV-60b.
+-- Re-pinned by 0623: the plan counts INV-64 and INV-64b.
+select plan(110);
+-- Re-pinned by db/factor-confirm-follows-permission: the plan counts INV-65 and INV-65b.
+-- Re-pinned by db/order-entry-through-placing-functions: the fixtures insert orders and lines as the signed-in role, which now needs the placing flag, so the file raises it once for its transaction (as the placing function does in the product); and the flag allowlist M gains the placing function's stockpilot.order_create.
+do $order_entry$ begin perform set_config('stockpilot.order_create', pg_current_xact_id()::text, true); end $order_entry$;
+-- Re-pinned by fix/attachment-rows-are-inserted-by-the-server-only: INV-50, INV-57 and INV-57b hold the state the migration 0629 leaves (no INSERT rule and no INSERT or UPDATE privilege on the attachment tables for the API roles).
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.import_jobs',
+  'public.inventory_stock',
+  'public.maintenance_request_attachments',
+  'public.putaway_moves',
+  'public.size_count_adjustments',
+  'public.tolerance_profiles'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -132,7 +152,8 @@ insert into _sec_inv_anon_secdef_allow (proname, why) values
   ('force_reassign_cycle_count','manager override; gates on has_permission and requires a reason'),
   -- Per-user MFA material (0027). Scoped to auth.uid() by construction.
   ('generate_mfa_recovery_codes','issues codes for auth.uid() only; anon has no row to write'),
-  ('consume_mfa_recovery_code', 'consumes a code belonging to auth.uid() only'),
+  -- Re-pinned by 0548: the reason now says the call is counted for auth.uid() first.
+  ('consume_mfa_recovery_code', 'consumes a code belonging to auth.uid() only; counts each call of auth.uid() first'),
   -- Per-user session management (0213).
   ('revoke_my_other_sessions',  'operates on auth.uid()''s own sessions only'),
   ('revoke_my_session',         'operates on auth.uid()''s own sessions only'),
@@ -190,8 +211,7 @@ insert into _sec_inv_auth_secdef_nogate_allow (proname, why) values
   ('purchase_order_in_org',       'boolean FK-org predicate used by write RLS'),
   ('product_group_in_org',        'boolean FK-org predicate used by write RLS (0294+)'),
   ('module_enabled',              'boolean entitlement read (organization_modules row, OR organizations.all_modules_comp answered only to that org''s members, 0354) evaluated inside RLS/RPCs'),
-  ('org_can_enable_module',       'boolean entitlement read (plan tier) used by module settings'),
-  ('org_effective_tier',          'returns the org plan tier string; no tenant data');
+  ('org_can_enable_module',       'boolean entitlement read (plan tier), answered only to a member of the organization asked about or a context with no end user (0354 form), used by module settings');
 
 -- ── B. Tables in `public` allowed to run without RLS ───────────────────────
 -- Intentionally EMPTY. Every table in this schema has RLS enabled today, and
@@ -400,7 +420,8 @@ insert into _sec_inv_ledger_secdef_nogate_allow (proname, why) values
 -- row here, and INV-35 would call one stale.
 create temporary table _sec_inv_forall_on_scoped_allow (relname text primary key, why text not null);
 insert into _sec_inv_forall_on_scoped_allow (relname, why) values
-  ('warehouses',      'warehouses_admin_write USING is has_org_role(admin), narrower than warehouses_select (member AND (manager+ OR user_can_access_warehouse read)), so it cannot widen reads');
+  -- Re-pinned by 0539 (S54): the reason names the permission term.
+  ('warehouses',      'warehouses_admin_write USING is has_org_role(admin) and has_permission(organization:update), narrower than warehouses_select (member AND (manager+ OR user_can_access_warehouse read)), so it cannot widen reads');
 
 -- ── H. Functions that still call the NON-recording public.apply_level_delta
 --       (0373) ──────────────────────────────────────────────────────────────
@@ -496,6 +517,7 @@ insert into _sec_inv_flag_setter_allow (flag, fn, why) values
   ('stockpilot.ledger', 'public.reverse_receipt',             'ledger wrapper (0359; also 0359 test 17)'),
   ('stockpilot.ledger', 'public.transfer_stock',              'ledger wrapper (0359; also 0359 test 17)'),
   ('stockpilot.order_submit', 'public.place_order_request',       'one of the two writers of order_submissions (0391; also 0391 G5)'),
+  ('stockpilot.order_create', 'public.place_order_request',       'raises the flag around its one create call and clears it after; an order header or line inserted by an API role is accepted only while it (or add_lines, for a line) holds the transaction''s id'),
   ('stockpilot.order_submit', 'public.withdraw_order_submission', 'one of the two writers of order_submissions (0391; also 0391 G5)'),
   ('stockpilot.portal_order_submit', 'public.place_portal_order_request', 'the portal''s keyed Place order: raises the flag around its one call to _record_portal_order_submission and puts the previous value back; service_role only (also portal_order_submission_key G4)'),
   ('stockpilot.return_exchange', 'public._return_exchange_on_cancel',        'no API role may execute it (0396, 0397; also 0397 A1b)'),
@@ -517,6 +539,8 @@ insert into _sec_inv_flag_setter_allow (flag, fn, why) values
   ('stockpilot.idempotency_write', 'public.start_filtered_cycle_count', 'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back; the idempotency_keys guard admits an API role''s write only under it (0536; also 0536 I1)'),
   ('stockpilot.cc_criteria_write', 'public.start_filtered_cycle_count', 'raises the flag (the transaction id) around its one header insert and its one line insert, and puts the previous value back; the filtered count guards admit an API role''s criteria and line writes only under it (0536; also 0536 C1, C1c)'),
   ('stockpilot.auto_response_set', 'public.platform_auto_response_set', 'raises the flag (the transaction id) around its one write of the automatic response state or a kind, and clears it; the two guards admit a raised mode or a released all_off only under it and only from that statement; service_role only (0484; also 0484 test)');
+insert into _sec_inv_flag_setter_allow (flag, fn, why) values
+  ('stockpilot.stock_operation', 'public.adjust_stock_once', 'raises the flag (the transaction id) around its one stock_operations insert, and puts the previous value back; the table''s insert rule admits an API role''s write only under it (0630; also 0630 test D1, Z3)');
 
 -- ── N. Inlinable row predicates: an SQL-standard body and no SET clause
 --       (T23, 0470) ─────────────────────────────────────────────────────────
@@ -958,7 +982,7 @@ select ok(
     !~ '([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*) = \1\.\2'
   and '(a.organization_id = b.organization_id)'
     !~ '\m([a-z_][a-z0-9_]*) = \1\M'
-  and '(user_id = auth.uid())'
+  and '(user_id = ( SELECT auth.uid() AS uid))'
     !~ '\m([a-z_][a-z0-9_]*) = \1\M',
   'INV-14 control: neither pattern-#25 leg matches a legitimate comparison'
 );
@@ -1510,8 +1534,9 @@ select is(
 -- (0329's header states this; its test #42 pins it from the other side).
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- The sweep's detector (T23): first-party functions in public and ledger
--- (ledger, 0359, is ours: authenticated holds USAGE and EXECUTE there), less
+-- The sweep's detector (T23): first-party functions in public, ledger and gate
+-- (ledger, 0359, is ours: authenticated holds USAGE and EXECUTE there; so is
+-- gate, 0571: anon, authenticated and service_role hold USAGE there), less
 -- extension members, with no search_path in proconfig, less allowlist J and
 -- the allowlist-N entries within their terms; and allowlist J's and N's own
 -- audits.
@@ -1520,7 +1545,7 @@ create temporary view _sec_inv_search_path_violations as
     select p.oid, p.oid::regprocedure::text as sig, p.prosecdef,
            exists (select 1 from unnest(coalesce(p.proconfig, '{}'::text[])) c where c like 'search_path=%') as pinned
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-     where n.nspname in ('public', 'ledger')
+     where n.nspname in ('public', 'ledger', 'gate')
        and not exists (select 1 from pg_depend d
                         where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')),
   j as (select a.sig, to_regprocedure(a.sig) as oid from _sec_inv_search_path_allow a)
@@ -1555,12 +1580,12 @@ create temporary view _sec_inv_search_path_violations as
 --     forces the decision here). USAGE is not the test: a trigger function
 --     fires for a role with no USAGE on its schema, under that role's
 --     search_path;
---   * a first-party function in public or ledger with an SQL-standard body
+--   * a first-party function in public, ledger or gate with an SQL-standard body
 --     (BEGIN ATOMIC, or RETURN with no AS string): its prosrc is empty, and
 --     every text census in this suite reads prosrc, so such a body would be
 --     invisible to all of them (an allowlist-N predicate within its terms
 --     excepted: its dependencies show it reads and calls nothing);
---   * a first-party function in public or ledger whose body the strip pass
+--   * a first-party function in public, ledger or gate whose body the strip pass
 --     does not follow: one of the forms of _sec_inv_unread_re, a quote left
 --     once the pass is done, standard_conforming_strings in the function's
 --     own SET clause, or a body written in a language other than SQL or
@@ -1570,7 +1595,7 @@ create temporary view _sec_inv_first_party_census as
   select 'unswept schema: ' || n.nspname as x, n.nspname::text as nspname
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where pg_get_userbyid(p.proowner) = 'postgres'
-     and n.nspname not in ('public', 'ledger')
+     and n.nspname not in ('public', 'ledger', 'gate')
      and n.nspname !~ '^pg_(toast_)?temp_'
      and not exists (select 1 from pg_depend d
                       where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
@@ -1578,7 +1603,7 @@ create temporary view _sec_inv_first_party_census as
   union all
   select 'sql-standard body: ' || p.oid::regprocedure::text, n.nspname::text
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname in ('public', 'ledger')
+   where n.nspname in ('public', 'ledger', 'gate')
      and p.prosqlbody is not null
      and not exists (select 1 from pg_depend d
                       where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
@@ -1586,37 +1611,38 @@ create temporary view _sec_inv_first_party_census as
   union all
   select 'body the text censuses do not follow (' || u.form || '): ' || f.sig, f.nspname
     from _sec_inv_fn_scope f join _sec_inv_unread_re u on f.raw ~* u.re
-   where f.nspname in ('public', 'ledger') and not f.ext
+   where f.nspname in ('public', 'ledger', 'gate') and not f.ext
   union all
   select 'body the text censuses do not follow (a quote left after the pass): ' || f.sig, f.nspname
     from _sec_inv_fn_scope f
-   where f.nspname in ('public', 'ledger') and not f.ext
+   where f.nspname in ('public', 'ledger', 'gate') and not f.ext
      and position('''' in replace(f.s, '''''', '')) > 0
   union all
   select 'body the text censuses do not follow (standard_conforming_strings in its SET clause): ' || f.sig, f.nspname
     from _sec_inv_fn_scope f
-   where f.nspname in ('public', 'ledger') and not f.ext
+   where f.nspname in ('public', 'ledger', 'gate') and not f.ext
      and exists (select 1 from unnest(f.config) k where k ~* '^standard_conforming_strings=')
   union all
   select 'body the text censuses do not follow (written in ' || f.lang || ', not SQL or PL/pgSQL): ' || f.sig, f.nspname
     from _sec_inv_fn_scope f
-   where f.nspname in ('public', 'ledger') and not f.ext
+   where f.nspname in ('public', 'ledger', 'gate') and not f.ext
      and f.lang not in ('sql', 'plpgsql');
 
+-- Re-pinned by 0571 (schema gate is read by INV-27, INV-27b, INV-40b, INV-40c and INV-40d).
 -- INV-27. The sweep. Offenders are named.
 select is(
   (select coalesce(string_agg(v.x, ', ' order by v.x collate "C"), '') from _sec_inv_search_path_violations v),
   '',
-  'INV-27: every first-party function in public and ledger pins search_path, or is on allowlist J and within its terms'
+  'INV-27: every first-party function in public, ledger and gate pins search_path, or is on allowlist J and within its terms'
 );
 
 -- INV-27b. The census (T23): every first-party function lives in a schema
--- INV-27 sweeps, and none in public or ledger hides its body from prosrc or
+-- INV-27 sweeps, and none in public, ledger or gate hides its body from prosrc or
 -- holds a form the strip pass does not follow.
 select is(
   (select coalesce(string_agg(c.x, ', ' order by c.x collate "C"), '') from _sec_inv_first_party_census c),
   '',
-  'INV-27b: every first-party function (non-extension, owned by postgres) lives in public or ledger, and none there has an SQL-standard body or a body the text censuses do not follow'
+  'INV-27b: every first-party function (non-extension, owned by postgres) lives in public, ledger or gate, and none there has an SQL-standard body or a body the text censuses do not follow'
 );
 
 -- INV-28. VACUITY CONTROL, both halves of the detector.
@@ -3029,7 +3055,7 @@ drop function public._sec_inv_probe_draw_scope();
 -- reads request.jwt.claim.sub and request.jwt.claims), role and
 -- session_authorization, set through set_config, through a SET or RESET
 -- statement, or through the function's own SET clause (pg_proc.proconfig).
--- Every function in public, ledger, storage and graphql_public that sets one
+-- Every function in public, ledger, storage, graphql_public and gate that sets one
 -- is on allowlist L with its reason, and none of them is executable by anon
 -- or authenticated. Extension members are not judged. The second census
 -- holds every stockpilot.* flag and every function that raises it (allowlist
@@ -3045,7 +3071,7 @@ create temporary view _sec_inv_identity_setters as
   with setters as (
     select f.oid, f.sig
       from _sec_inv_fn_scope f
-     where f.nspname in ('public', 'ledger', 'storage', 'graphql_public') and not f.ext
+     where f.nspname in ('public', 'ledger', 'storage', 'graphql_public', 'gate') and not f.ext
        and (f.c ~* (select re from _sec_inv_identity_set_re)
             or exists (select 1 from unnest(f.config) k
                         where k ~* (select cfg from _sec_inv_identity_set_re)))),
@@ -3169,12 +3195,12 @@ create temporary view _sec_inv_flag_setters as
     select distinct lower(m[1]) as flag, f.fn
       from _sec_inv_fn_scope f
       cross join lateral regexp_matches(f.c, (select re from _sec_inv_flag_set_re), 'gi') m
-     where f.nspname in ('public', 'ledger', 'storage', 'graphql_public') and not f.ext
+     where f.nspname in ('public', 'ledger', 'storage', 'graphql_public', 'gate') and not f.ext
     union
     select lower((regexp_match(k, (select cfg from _sec_inv_flag_set_re), 'i'))[1]), f.fn
       from _sec_inv_fn_scope f
       cross join lateral unnest(f.config) k
-     where f.nspname in ('public', 'ledger', 'storage', 'graphql_public') and not f.ext
+     where f.nspname in ('public', 'ledger', 'storage', 'graphql_public', 'gate') and not f.ext
        and k ~* (select cfg from _sec_inv_flag_set_re))
   select 'unlisted flag setter: ' || d.flag || ' <- ' || d.fn as x, d.flag, d.fn
     from found d
@@ -3270,14 +3296,14 @@ create temporary view _sec_inv_setting_names as
       select (select count(*) from regexp_matches(f.s, r.any_re, 'gi')) as n_all,
              (select count(*) from regexp_matches(f.s, r.literal_re, 'gi')) as n_lit
         from _sec_inv_setting_call_re r) t
-   where f.nspname in ('public', 'ledger', 'storage', 'graphql_public') and not f.ext
+   where f.nspname in ('public', 'ledger', 'storage', 'graphql_public', 'gate') and not f.ext
      and t.n_all <> t.n_lit;
 
 -- INV-40d. The census. Offenders are named.
 select is(
   (select coalesce(string_agg(v.x, ', ' order by v.x collate "C"), '') from _sec_inv_setting_names v),
   '',
-  'INV-40d: every set_config call in public, ledger, storage and graphql_public names its setting with one quoted literal'
+  'INV-40d: every set_config call in public, ledger, storage, graphql_public and gate names its setting with one quoted literal'
 );
 
 -- INV-41d. VACUITY + MUTATION CONTROL for INV-40d. The census has calls to
@@ -3533,7 +3559,10 @@ insert into _sec_inv_subject_twin_allow (fn, why) values
   ('public._notify_po_readable_by(uuid,uuid)',
    'purchase order notice reader; no API role may execute it'),
   ('public._cycle_count_assignee_block(uuid,uuid,uuid[],boolean)',
-   'the cycle count assignee rule (0524): asks whether the person to be assigned can write the count''s warehouses; no API role may execute it. Two functions authenticated may execute reach it, cycle_count_assignee_block and cycle_count_assignee_options, at the manager floor (has_org_role manager of their caller first); assign_cycle_count and force_reassign_cycle_count reach it through _assert_cycle_count_assignee after their own manager check');
+   'the cycle count assignee rule (0524): asks whether the person to be assigned can write the count''s warehouses; no API role may execute it. Two functions authenticated may execute reach it, cycle_count_assignee_block and cycle_count_assignee_options, at the manager floor (has_org_role manager of their caller first); assign_cycle_count and force_reassign_cycle_count reach it through _assert_cycle_count_assignee after their own manager check'),
+  -- Re-pinned by 0546 (S7): the fifth name, the replacement's warehouse gate.
+  ('public._return_replacement_warehouse_gate(uuid,uuid)',
+   'the replacement warehouse gate (S7): asks whether the caller an RMA function passes it may write the live replacement''s warehouse; no API role may execute it, and its five callers are SECURITY DEFINER functions that pass auth.uid()');
 create temporary view _sec_inv_subject_twin_names as
   with src as (
     select n.nspname || '.' || p.proname || '('
@@ -3574,7 +3603,7 @@ select is(
         where not exists (select 1 from _sec_inv_subject_twin_names t where t.fn = a.fn)
      ) v),
   '',
-  'INV-44: only assign_picking, _notify_order_request_changes, _notify_po_readable_by and _cycle_count_assignee_block name the definer-only twins; no other function, view or policy does'
+  'INV-44: only assign_picking, _notify_order_request_changes, _notify_po_readable_by, _cycle_count_assignee_block and _return_replacement_warehouse_gate name the definer-only twins; no other function, view or policy does'
 );
 
 -- INV-44b. VACUITY + MUTATION CONTROL for INV-44: the four allowlisted
@@ -3597,14 +3626,719 @@ select is(
     where t.fn in (select a.fn from _sec_inv_subject_twin_allow a))::text || ' ' ||
   (select coalesce(string_agg(t.fn, ', ' order by t.fn collate "C"), '')
      from _sec_inv_subject_twin_names t where t.fn like '%zz_inv44%'),
-  '4 policy public.zz_inv44_t.zz_inv44_pol, public.zz_inv44_fn(uuid), view public.zz_inv44_v',
-  'INV-44b control: the four allowlisted functions are found, and a planted function, view and policy naming a twin are named; a mention in a comment or a string is not'
+  '5 policy public.zz_inv44_t.zz_inv44_pol, public.zz_inv44_fn(uuid), view public.zz_inv44_v',
+  'INV-44b control: the five allowlisted functions are found, and a planted function, view and policy naming a twin are named; a mention in a comment or a string is not'
 );
 
 drop policy zz_inv44_pol on public.zz_inv44_t;
 drop table public.zz_inv44_t;
 drop view public.zz_inv44_v;
 drop function public.zz_inv44_fn(uuid), public.zz_inv44_ok_text();
+
+-- INV-45. The stock movement ledger is written only by the ledger functions
+-- (S8b, INV-C11). anon holds no INSERT, UPDATE or DELETE on
+-- public.stock_movements; authenticated holds SELECT and INSERT and no UPDATE
+-- or DELETE (five SECURITY INVOKER ledger functions insert as the caller,
+-- behind the row guard of INV-46); service_role is the server's own client and
+-- keeps what it had. Read from the catalog, the same census for the control.
+create function pg_temp.sm_privs() returns text language sql stable as $f$
+  select string_agg(r || ':' || p, ',' order by r, p)
+    from unnest(array['anon', 'authenticated']) r,
+         unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+   where has_table_privilege(r, 'public.stock_movements', p)
+$f$;
+select is(
+  pg_temp.sm_privs(),
+  'anon:SELECT,authenticated:INSERT,authenticated:SELECT',
+  'INV-45: anon holds no INSERT, UPDATE or DELETE on stock_movements, and authenticated holds SELECT and INSERT but not UPDATE or DELETE'
+);
+
+-- INV-46. The row guard is on the table: trg_zz_stock_movements_guard is
+-- enabled, fires before every insert, update and delete for each row (tgtype
+-- 31 = row + before + insert + delete + update; no WHEN clause), calls public.tg_ledger_only_guard, and sorts before the
+-- via_ledger stamp, so the refusal comes first. The guard's function is
+-- SECURITY INVOKER (a DEFINER trigger always sees the owner and never
+-- enforces), and the item guard that refuses a new item with stock is
+-- SECURITY INVOKER too.
+create function pg_temp.sm_guard() returns text language sql stable as $f$
+  select coalesce((select t.tgenabled::text || '|' || t.tgtype::text
+                          || '|' || (t.tgqual is null)::text || '|' || p.proname || '|' || p.prosecdef::text
+                          || '|' || (select min(o.tgname collate "C") from pg_trigger o where o.tgrelid = t.tgrelid and not o.tgisinternal)
+                     from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                    where t.tgrelid = 'public.stock_movements'::regclass
+                      and t.tgname = 'trg_zz_stock_movements_guard'), 'missing')
+$f$;
+select is(
+  pg_temp.sm_guard() || '|' || (select prosecdef::text from pg_proc where oid = 'public.tg_inventory_items_guard()'::regprocedure),
+  'O|31|true|tg_ledger_only_guard|false|trg_zz_stock_movements_guard|false',
+  'INV-46: the ledger-only guard is enabled on stock_movements, before insert, update and delete, for each row, with no WHEN clause, calls tg_ledger_only_guard (SECURITY INVOKER), fires first, and the item guard is SECURITY INVOKER'
+);
+
+-- INV-46b. VACUITY + MUTATION CONTROL for INV-45 and INV-46: a planted grant
+-- to anon and a planted UPDATE grant to authenticated are seen by the same
+-- census, and a disabled guard is seen by the same reading. Undone at once.
+grant update on table public.stock_movements to anon;
+grant delete on table public.stock_movements to authenticated;
+alter table public.stock_movements disable trigger trg_zz_stock_movements_guard;
+select is(
+  pg_temp.sm_privs() || ' / ' || substr(pg_temp.sm_guard(), 1, 1),
+  'anon:SELECT,anon:UPDATE,authenticated:DELETE,authenticated:INSERT,authenticated:SELECT / D',
+  'INV-46b control: a planted UPDATE grant to anon, a planted DELETE grant to authenticated and a disabled guard are each seen'
+);
+revoke update on table public.stock_movements from anon;
+revoke delete on table public.stock_movements from authenticated;
+alter table public.stock_movements enable trigger trg_zz_stock_movements_guard;
+
+-- INV-47. Opening stock is recorded by one definer function (S8a/S8b):
+-- open_item_stock is SECURITY DEFINER with a pinned search_path, neither anon
+-- nor PUBLIC can execute it, and _opening_stock_location is executable by its
+-- owner only.
+select is(
+  (select p.prosecdef::text || '|' || array_to_string(p.proconfig, ',')
+          || '|' || has_function_privilege('anon', p.oid, 'execute')::text
+          || '|' || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
+          || '|' || has_function_privilege('authenticated', 'public._opening_stock_location(public.inventory_items)', 'execute')::text
+          || '|' || has_function_privilege('anon', 'public._opening_stock_location(public.inventory_items)', 'execute')::text
+          || '|' || has_function_privilege('service_role', 'public._opening_stock_location(public.inventory_items)', 'execute')::text
+     from pg_proc p where p.oid = 'public.open_item_stock(uuid,jsonb)'::regprocedure),
+  'true|search_path=public|false|false|false|false|false',
+  'INV-47: open_item_stock is SECURITY DEFINER with search_path pinned and neither anon nor PUBLIC can execute it; _opening_stock_location is executable by no API role'
+);
+
+-- INV-48. The sign-in policy changes only from a session at the second
+-- sign-in level (0540). organizations_mfa_policy_guard is enabled, fires
+-- before an update of the mfa_policy column only (tgtype 19 = row + before +
+-- update; not an insert trigger), for each row, when the value changes, and
+-- calls tg_organizations_mfa_policy_guard: SECURITY INVOKER (a DEFINER
+-- trigger sees the owner and never enforces), search_path pinned, executable by
+-- no API role and not PUBLIC.
+create function pg_temp.org_policy_guard() returns text language sql stable as $f$
+  select coalesce((select t.tgenabled::text || '|' || t.tgtype::text || '|' || p.proname || '|' || p.prosecdef::text
+                          || '|' || coalesce(array_to_string(p.proconfig, ','), 'none')
+                          || '|' || (pg_get_triggerdef(t.oid) like '%UPDATE OF mfa_policy ON%')::text
+                          || '|' || (pg_get_triggerdef(t.oid) like '%WHEN ((old.mfa_policy IS DISTINCT FROM new.mfa_policy))%')::text
+                          || '|' || (has_function_privilege('anon', p.oid, 'execute')
+                                     or has_function_privilege('authenticated', p.oid, 'execute')
+                                     or exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0))::text
+                     from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                    where t.tgrelid = 'public.organizations'::regclass
+                      and t.tgname = 'organizations_mfa_policy_guard'), 'missing')
+$f$;
+select is(
+  pg_temp.org_policy_guard(),
+  'O|19|tg_organizations_mfa_policy_guard|false|search_path=""|true|true|false',
+  'INV-48: the sign-in policy guard is enabled on organizations, before update of mfa_policy for each row when the value changes, calls a SECURITY INVOKER function with a pinned search_path that no API role can execute'
+);
+
+-- INV-48b. VACUITY + MUTATION CONTROL for INV-48: a disabled guard and a guard
+-- whose condition is false are each seen by the same reading. Undone at once.
+alter table public.organizations disable trigger organizations_mfa_policy_guard;
+select is(
+  substr(pg_temp.org_policy_guard(), 1, 1),
+  'D',
+  'INV-48b control: a disabled sign-in policy guard is seen'
+);
+alter table public.organizations enable trigger organizations_mfa_policy_guard;
+create or replace trigger organizations_mfa_policy_guard
+  before update of mfa_policy on public.organizations
+  for each row when (false) execute function public.tg_organizations_mfa_policy_guard();
+select is(
+  split_part(pg_temp.org_policy_guard(), '|', 7),
+  'false',
+  'INV-48b control: a guard whose condition was replaced by false is seen'
+);
+create or replace trigger organizations_mfa_policy_guard
+  before update of mfa_policy on public.organizations
+  for each row when (old.mfa_policy is distinct from new.mfa_policy)
+  execute function public.tg_organizations_mfa_policy_guard();
+
+-- INV-49. A portal user's invitation and acceptance times, and the customer
+-- and account a customer_users row joins, are recorded by the server (S64,
+-- INV-C15): trg_customer_users_server_stamps is enabled, fires before every
+-- insert and update for each row (tgtype 23, no WHEN clause, no column list),
+-- calls tg_customer_users_server_stamps, which is SECURITY INVOKER (a DEFINER
+-- trigger always sees the owner and never enforces), is owned by postgres, has
+-- a pinned search_path and is executable by no API role and not by PUBLIC; and
+-- it is the table's only trigger.
+create function pg_temp.cu_stamps() returns text language sql stable as $f$
+  select coalesce((select t.tgenabled::text || '|' || t.tgtype::text || '|' || (t.tgqual is null)::text
+                          || '|' || coalesce(nullif(t.tgattr::text, ''), '-') || '|' || p.proname || '|' || p.prosecdef::text
+                          || '|' || array_to_string(p.proconfig, ',') || '|' || pg_get_userbyid(p.proowner)
+                          || '|' || has_function_privilege('anon', p.oid, 'execute')::text
+                          || '|' || has_function_privilege('authenticated', p.oid, 'execute')::text
+                          || '|' || has_function_privilege('service_role', p.oid, 'execute')::text
+                          || '|' || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
+                          || '|' || (select count(*) from pg_trigger o where o.tgrelid = t.tgrelid and not o.tgisinternal)::text
+                     from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                    where t.tgrelid = 'public.customer_users'::regclass
+                      and t.tgname = 'trg_customer_users_server_stamps'), 'missing')
+$f$;
+select is(
+  pg_temp.cu_stamps(),
+  'O|23|true|-|tg_customer_users_server_stamps|false|search_path=public, pg_temp|postgres|false|false|false|false|1',
+  'INV-49: the customer_users stamp trigger is enabled, before insert and update, for each row, with no WHEN clause or column list, runs a SECURITY INVOKER function owned by postgres with a pinned search path that no API role or PUBLIC can execute, and is the table''s only trigger'
+);
+
+-- INV-49b. VACUITY + MUTATION CONTROL for INV-49: a disabled trigger and a
+-- trigger narrowed by a WHEN clause are each seen by the same reading. Each
+-- is undone at once.
+alter table public.customer_users disable trigger trg_customer_users_server_stamps;
+select is(substr(pg_temp.cu_stamps(), 1, 1), 'D', 'INV-49b control: a disabled customer_users stamp trigger is seen');
+alter table public.customer_users enable trigger trg_customer_users_server_stamps;
+create or replace trigger trg_customer_users_server_stamps
+  before insert or update on public.customer_users
+  for each row when (false) execute function public.tg_customer_users_server_stamps();
+select is(substr(pg_temp.cu_stamps(), 6, 5), 'false', 'INV-49b control: a customer_users stamp trigger narrowed by a WHEN clause is seen');
+create or replace trigger trg_customer_users_server_stamps
+  before insert or update on public.customer_users
+  for each row execute function public.tg_customer_users_server_stamps();
+
+-- INV-50. Order photo audience and the legacy tables (S3): anon holds nothing
+-- on order_request_attachments, shipments or shipment_lines; authenticated
+-- holds no SELECT, INSERT, UPDATE or DELETE on the two shipment tables, no
+-- UPDATE on order_request_attachments and no DELETE on order_requests.
+select is(
+  (select coalesce(string_agg(r || ':' || t || ':' || p, ',' order by r, t, p), 'none')
+     from unnest(array['anon', 'authenticated']) r,
+          unnest(array['public.order_request_attachments', 'public.shipments', 'public.shipment_lines', 'public.order_requests']) t,
+          unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+    where has_table_privilege(r, t, p)
+      and not (r = 'authenticated' and t = 'public.order_request_attachments' and p in ('SELECT', 'DELETE'))
+      and not (r = 'authenticated' and t = 'public.order_requests' and p = 'SELECT')),
+  'none',
+  'INV-50: anon holds no data privilege on order_request_attachments, shipments or shipment_lines; authenticated holds none on the shipment tables, only SELECT and DELETE on attachments and no DELETE on order_requests'
+);
+
+-- INV-51. A Wet signature photo (kind signature) is read and removed only by
+-- its uploader, people who hold orders:approve and the order's driver, row and
+-- stored file alike; a Schedule event write asks schedule:manage and the
+-- Schedule module. The three helpers are SECURITY DEFINER with a pinned
+-- search_path and executable by neither anon nor PUBLIC.
+select is(
+  (select string_agg(x, ',' order by x) from (
+     select 'att:' || policyname || ':' || (coalesce(qual, '') like '%order_signature_photo_reader(order_request_id)%')::text as x
+       from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments' and cmd in ('SELECT', 'DELETE')
+     union all
+     select 'ev:' || policyname || ':' || ((coalesce(qual, '') || coalesce(with_check, '')) like '%has_permission(schedule_events.organization_id, ''schedule:manage''::text)%'
+                                          and (coalesce(qual, '') || coalesce(with_check, '')) like '%module_enabled(schedule_events.organization_id, ''schedule''::text)%')::text
+       from pg_policies where schemaname = 'public' and tablename = 'schedule_events' and cmd in ('INSERT', 'UPDATE', 'DELETE')
+     union all
+     select 'bucket:' || policyname || ':' || (coalesce(qual, '') like '%order_attachment_object_readable(name,%')::text
+       from pg_policies where schemaname = 'storage' and tablename = 'objects'
+        and policyname in ('order-attachments read', 'order-attachments manager update', 'order-attachments manager delete')
+     union all
+     select 'fn:' || p.proname || ':' || p.prosecdef::text || ':' || coalesce(array_to_string(p.proconfig, ','), '-') || ':'
+            || has_function_privilege('anon', p.oid, 'execute')::text || ':'
+            || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
+       from pg_proc p where p.pronamespace = 'public'::regnamespace
+        and p.proname in ('order_signature_photo_reader', 'order_attachment_object_readable', 'bundle_in_org')
+   ) q),
+  'att:order_request_attachments manager delete:true,att:order_request_attachments read:true,'
+  'bucket:order-attachments manager delete:true,bucket:order-attachments manager update:true,bucket:order-attachments read:true,'
+  'ev:schedule_events_delete:true,ev:schedule_events_insert:true,ev:schedule_events_update:true,'
+  'fn:bundle_in_org:true:search_path=public:false:false,'
+  'fn:order_attachment_object_readable:true:search_path=public, pg_temp:false:false,'
+  'fn:order_signature_photo_reader:true:search_path=public, pg_temp:false:false',
+  'INV-51: the attachment read and delete policies, the bucket policies and the three Schedule write policies carry the Wet signature, file and schedule:manage terms; the three helpers are SECURITY DEFINER, search_path pinned, executable by neither anon nor PUBLIC'
+);
+
+-- INV-51b. VACUITY + MUTATION CONTROL for INV-50 and INV-51: a planted grant
+-- to anon and a policy without the Wet signature term are each seen.
+grant select on table public.shipments to anon;
+alter policy "order_request_attachments read" on public.order_request_attachments using (true);
+select is(
+  (select has_table_privilege('anon', 'public.shipments', 'SELECT')::text)
+  || '|' || (select (qual like '%order_signature_photo_reader(order_request_id)%')::text
+               from pg_policies where tablename = 'order_request_attachments' and policyname = 'order_request_attachments read'),
+  'true|false',
+  'INV-51b control: a planted SELECT grant to anon and a read policy without the Wet signature term are each seen'
+);
+revoke select on table public.shipments from anon;
+
+-- INV-52. TRUNCATE, REFERENCES, TRIGGER and MAINTAIN (S9, 0564): no relation
+-- of public that the migration role owns gives anon or authenticated any of
+-- them, and the migration role's default table privileges (in public and
+-- database-wide) give neither role any of them, so a new table starts without
+-- them too.
+select is(
+  (select coalesce(string_agg(n.nspname || '.' || c.relname || ':' || a.grantee::regrole::text || ':' || a.privilege_type, ',' order by c.relname, a.privilege_type), 'none')
+     from pg_class c
+     join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
+     cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+    where c.relkind in ('r', 'p', 'v', 'm', 'f')
+      and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+      and a.privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'))
+  || '|' ||
+  (select coalesce(string_agg(d.defaclnamespace::text || ':' || a.grantee::regrole::text || ':' || a.privilege_type, ',' order by a.privilege_type), 'none')
+     from pg_default_acl d cross join lateral aclexplode(d.defaclacl) a
+    where d.defaclrole = 'postgres'::regrole and d.defaclobjtype = 'r'
+      and (d.defaclnamespace = 0 or d.defaclnamespace = 'public'::regnamespace)
+      and a.grantee in ('anon'::regrole, 'authenticated'::regrole)
+      and a.privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN')),
+  'none|none',
+  'INV-52: no public relation and no default privilege of the migration role gives anon or authenticated TRUNCATE, REFERENCES, TRIGGER or MAINTAIN'
+);
+
+-- INV-53. The six report functions answer a signed-in caller only (S9, 0564):
+-- service_role, anon and PUBLIC hold no EXECUTE, and no body tests the calling
+-- role. Attachment tables (0569): item_attachments keeps row level security
+-- with no policy, the maintenance photo table has no INSERT policy and no
+-- INSERT privilege for anon or authenticated, and its rows carry the path
+-- rule (validated).
+select is(
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname in
+          ('report_movement_type_summary', 'report_top_movers', 'report_shrinkage_totals',
+           'report_item_out_movements', 'report_bundle_activity', 'report_bundle_component_value')
+      and (has_function_privilege('service_role', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute')
+           or p.prosrc ~ 'service_role' or p.prosecdef
+           or exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)))
+  || '|' ||
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname like 'report\_%' and has_function_privilege('authenticated', p.oid, 'execute'))
+  || '|' ||
+  (select (relrowsecurity and not exists (select 1 from pg_policy where polrelid = c.oid))::text from pg_class c where c.oid = 'public.item_attachments'::regclass)
+  || '|' ||
+  (select count(*)::text from pg_policy where polrelid = 'public.maintenance_request_attachments'::regclass and polcmd in ('a', '*'))
+  || '|' ||
+  (select (has_table_privilege('anon', 'public.maintenance_request_attachments', 'INSERT')
+           or has_table_privilege('authenticated', 'public.maintenance_request_attachments', 'INSERT'))::text)
+  || '|' ||
+  (select count(*)::text from pg_constraint where conrelid = 'public.maintenance_request_attachments'::regclass
+      and conname = 'maintenance_request_attachments_path_in_request_folder' and convalidated),
+  '0|6|true|0|false|1',
+  'INV-53: the report functions are authenticated-only and name no role; item_attachments has no policy; the maintenance photo table has no INSERT policy or privilege for the API roles and carries its validated path rule'
+);
+
+-- INV-53b. VACUITY + MUTATION CONTROL for INV-52 and INV-53: a planted
+-- TRUNCATE grant to authenticated, a service_role EXECUTE and an INSERT grant
+-- on the maintenance table are each seen by the same reads.
+grant truncate on table public.organizations to authenticated;
+grant insert on table public.maintenance_request_attachments to anon;
+grant execute on function public.report_top_movers(uuid, timestamptz, integer) to service_role;
+select is(
+  (select count(*)::text from pg_class c, aclexplode(c.relacl) a
+    where c.oid = 'public.organizations'::regclass and a.grantee = 'authenticated'::regrole and a.privilege_type = 'TRUNCATE')
+  || '|' || has_table_privilege('anon', 'public.maintenance_request_attachments', 'INSERT')::text
+  || '|' || has_function_privilege('service_role', 'public.report_top_movers(uuid, timestamptz, integer)', 'execute')::text,
+  '1|true|true',
+  'INV-53b control: a planted TRUNCATE grant, an INSERT grant on the maintenance photo table and a service_role EXECUTE on a report function are each seen'
+);
+revoke truncate on table public.organizations from authenticated;
+revoke insert on table public.maintenance_request_attachments from anon;
+revoke execute on function public.report_top_movers(uuid, timestamptz, integer) from service_role;
+
+-- INV-54. A portal user row is written only by the server (S84, INV-C24,
+-- 0568): anon and authenticated hold no INSERT, no UPDATE and no column
+-- privilege of either kind on customer_users, PUBLIC holds nothing, and they
+-- keep SELECT and DELETE; service_role keeps INSERT, UPDATE, SELECT and DELETE.
+select is(
+  (select string_agg(r || ':' || has_table_privilege(r, 'public.customer_users', 'INSERT')::text
+                       || ':' || has_table_privilege(r, 'public.customer_users', 'UPDATE')::text
+                       || ':' || has_any_column_privilege(r, 'public.customer_users', 'INSERT')::text
+                       || ':' || has_any_column_privilege(r, 'public.customer_users', 'UPDATE')::text
+                       || ':' || has_table_privilege(r, 'public.customer_users', 'SELECT')::text
+                       || ':' || has_table_privilege(r, 'public.customer_users', 'DELETE')::text, ' ' order by r)
+     from unnest(array['anon', 'authenticated', 'service_role']) r)
+  || ' public:' || (select count(*) from pg_class c cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                     where c.oid = 'public.customer_users'::regclass and a.grantee = 0)::text,
+  'anon:false:false:false:false:true:true authenticated:false:false:false:false:true:true service_role:true:true:true:true:true:true public:0',
+  'INV-54: anon and authenticated hold no INSERT or UPDATE (table or column) on customer_users and keep SELECT and DELETE; service_role holds all four; PUBLIC holds nothing'
+);
+
+-- INV-54b. VACUITY + MUTATION CONTROL for INV-54: a planted INSERT grant to
+-- authenticated and a planted column UPDATE grant to anon are each seen. Each
+-- is undone at once.
+grant insert on table public.customer_users to authenticated;
+grant update (email) on table public.customer_users to anon;
+select is(
+  has_table_privilege('authenticated', 'public.customer_users', 'INSERT')::text
+    || '|' || has_any_column_privilege('anon', 'public.customer_users', 'UPDATE')::text,
+  'true|true',
+  'INV-54b control: a planted INSERT grant to authenticated and a planted column UPDATE grant to anon are each seen'
+);
+revoke insert on table public.customer_users from authenticated;
+revoke update (email) on table public.customer_users from anon;
+
+-- INV-55. The recorders of password and authenticator changes (S92, 0572):
+-- both are SECURITY DEFINER with an empty search_path, no API role and no
+-- PUBLIC entry can execute them, each catches every error of its own write
+-- and logs the marker account_audit_recorder_lost, and the four triggers on
+-- the two auth tables that call them are enabled AFTER row triggers.
+select is(
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname in ('tg_record_password_change', 'tg_record_factor_change')
+      and p.prosecdef and p.proconfig = array['search_path=""']
+      and p.prosrc ~ 'exception when others then'
+      and p.prosrc ~ 'raise log ''account_audit_recorder_lost'
+      and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('service_role', p.oid, 'execute')
+      and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0))
+  || '|' ||
+  (select count(*)::text from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+    where t.tgrelid in ('auth.users'::regclass, 'auth.mfa_factors'::regclass) and not t.tgisinternal
+      and p.proname in ('tg_record_password_change', 'tg_record_factor_change')
+      and t.tgenabled = 'O' and (t.tgtype & 2) = 0 and (t.tgtype & 1) = 1),
+  '2|4',
+  'INV-55: both recorders are definer with an empty search_path, executable by no API role, catch every error and log the marker; four enabled AFTER row triggers call them'
+);
+
+-- INV-55b. VACUITY + MUTATION CONTROL for INV-55: a planted EXECUTE grant to
+-- authenticated on a recorder and a recorder body without its catch are each
+-- seen by the same reads.
+grant execute on function public.tg_record_factor_change() to authenticated;
+select is(
+  has_function_privilege('authenticated', 'public.tg_record_factor_change()', 'execute')::text
+  || '|' || (replace(pg_get_functiondef('public.tg_record_password_change()'::regprocedure), 'when others then', 'when no_data_found then') !~ 'exception when others then')::text,
+  'true|true',
+  'INV-55b control: a planted EXECUTE grant on a recorder and a recorder without its catch are each seen'
+);
+revoke execute on function public.tg_record_factor_change() from authenticated;
+
+-- INV-56. Tables and a bucket that no app writes (S11-G, 0575): import_jobs,
+-- inventory_stock, putaway_moves, size_count_adjustments and
+-- tolerance_profiles keep row level security with their SELECT policy as the
+-- only policy and give neither anon nor authenticated INSERT, UPDATE or
+-- DELETE; shipments, shipment_lines and outbox_events give them none either;
+-- storage.objects has no INSERT, UPDATE or DELETE rule for the
+-- size-count-training or cycle-count-scans bucket.
+select is(
+  (select count(*)::text from pg_class c
+    where c.oid = any (array['public.import_jobs'::regclass, 'public.inventory_stock'::regclass, 'public.putaway_moves'::regclass,
+                             'public.size_count_adjustments'::regclass, 'public.tolerance_profiles'::regclass])
+      and c.relrowsecurity
+      and (select array_agg(p.polcmd::text) from pg_policy p where p.polrelid = c.oid) = array['r'])
+  || '|' ||
+  (select count(*)::text from unnest(array['import_jobs', 'inventory_stock', 'putaway_moves', 'size_count_adjustments', 'tolerance_profiles',
+                                           'shipments', 'shipment_lines', 'outbox_events']) t(t),
+          unnest(array['anon', 'authenticated']) r(r), unnest(array['INSERT', 'UPDATE', 'DELETE']) pr(pr)
+    where has_table_privilege(r.r, format('public.%I', t.t), pr.pr))
+  || '|' ||
+  (select count(*)::text from pg_policy p
+    where p.polrelid = 'storage.objects'::regclass and p.polcmd in ('a', 'w', 'd', '*')
+      and (p.polname ~ '^(size-count-training|cycle-count-scans)'
+           or coalesce(pg_get_expr(p.polqual, p.polrelid), '') || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') ~ '(size-count-training|cycle-count-scans)')),
+  '5|0|0',
+  'INV-56: the five unused tables have only their SELECT policy and no API write privilege (nor shipments, shipment_lines, outbox_events); no write rule names the size-count-training or cycle-count-scans bucket'
+);
+
+-- INV-56b. VACUITY + MUTATION CONTROL for INV-56: a planted INSERT grant to
+-- authenticated and a planted bucket write rule are each seen by the same
+-- reads.
+grant insert on table public.tolerance_profiles to authenticated;
+create policy "size-count-training plant" on storage.objects for insert to authenticated
+  with check (bucket_id = 'size-count-training');
+select is(
+  has_table_privilege('authenticated', 'public.tolerance_profiles', 'INSERT')::text
+  || '|' || (select count(*)::text from pg_policy p
+              where p.polrelid = 'storage.objects'::regclass and p.polcmd in ('a', 'w', 'd', '*')
+                and p.polname ~ '^(size-count-training|cycle-count-scans)'),
+  'true|1',
+  'INV-56b control: a planted INSERT grant on an unused table and a planted bucket write rule are each seen'
+);
+revoke insert on table public.tolerance_profiles from authenticated;
+drop policy "size-count-training plant" on storage.objects;
+
+-- INV-57. An order's attachment rows and stored files are written by members
+-- who hold orders:approve with the Orders module on and write access to the
+-- order's warehouse (the helper answers it for the bucket); a calendar event is
+-- changed or removed by members who hold schedule:manage with the Schedule
+-- module on, when it has no warehouse or one they may write in.
+select is(
+  (select string_agg(x, ',' order by x) from (
+     select 'att:' || policyname || ':' || (
+              (coalesce(qual, '') || coalesce(with_check, '')) like '%rls_orgs_with_permission(''orders:approve''::text)%'
+              and (coalesce(qual, '') || coalesce(with_check, '')) like '%rls_orgs_with_module(''orders''::text)%'
+              and (coalesce(qual, '') || coalesce(with_check, '')) like '%user_can_access_warehouse(( SELECT auth.uid() AS uid), o.warehouse_id, ''write''::text)%')::text as x
+       from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments' and cmd in ('INSERT', 'DELETE')
+     union all
+     select 'bucket:' || policyname || ':' || ((coalesce(qual, '') || coalesce(with_check, '')) like '%order_attachment_object_writable(name,%')::text
+       from pg_policies where schemaname = 'storage' and tablename = 'objects'
+        and policyname in ('order-attachments manager write', 'order-attachments manager update', 'order-attachments manager delete')
+     union all
+     select 'ev:' || policyname || ':' || (
+              (coalesce(qual, '') like '%user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)%')
+              and (coalesce(qual, '') like '%has_permission(schedule_events.organization_id, ''schedule:manage''::text)%')
+              and (coalesce(qual, '') not like '%has_org_role%'))::text
+       from pg_policies where schemaname = 'public' and tablename = 'schedule_events' and cmd in ('UPDATE', 'DELETE')
+     union all
+     select 'fn:' || p.proname || ':' || p.prosecdef::text || ':' || coalesce(array_to_string(p.proconfig, ','), '-') || ':'
+            || has_function_privilege('anon', p.oid, 'execute')::text || ':'
+            || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
+       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'order_attachment_object_writable'
+   ) q),
+  'att:order_request_attachments manager delete:true,'
+  'bucket:order-attachments manager delete:true,bucket:order-attachments manager update:true,bucket:order-attachments manager write:true,'
+  'ev:schedule_events_delete:true,ev:schedule_events_update:true,'
+  'fn:order_attachment_object_writable:true:search_path="":false:false',
+  'INV-57: the attachment delete policy (the table has no INSERT policy), the bucket write, update and delete policies and the event update and delete policies carry the orders:approve, module, warehouse-write and schedule:manage terms; the file helper is SECURITY DEFINER, search_path empty, executable by neither anon nor PUBLIC'
+);
+
+-- INV-57b. VACUITY + MUTATION CONTROL for INV-57: a bucket rule without the
+-- helper and an event rule with the role term back are each seen by the same reads.
+create policy "order_request_attachments manager insert" on public.order_request_attachments for insert to authenticated with check (true);
+alter policy schedule_events_delete on public.schedule_events using (public.has_org_role(organization_id, 'manager'));
+select is(
+  (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments'
+     and permissive = 'PERMISSIVE' and cmd in ('INSERT', 'ALL'))
+  || '|' || (select count(*)::text from pg_policies where schemaname = 'public' and tablename = 'schedule_events'
+     and policyname = 'schedule_events_delete' and coalesce(qual, '') like '%user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)%'),
+  '1|0',
+  'INV-57b control: a permissive insert rule on the attachment table and an event delete rule without the warehouse term are each seen'
+);
+
+-- INV-58. Three actions start with the session check (0578): the first
+-- statement of approve_po_import_commit, create_rental and
+-- set_user_category_access, straight after the one begin of the body, is
+--   if not gate.session_meets_mfa() then raise exception ... 42501 ... aal2_required
+-- so a later restatement of any of them that drops or moves it fails here.
+select is(
+  (select string_agg(p.proname || '=' ||
+            (substr(p.prosrc, position(E'\nbegin\n' in p.prosrc) + 7,
+                    length($b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)) = $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)::text, ', ' order by p.proname)
+     from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and p.proname in ('approve_po_import_commit', 'create_rental', 'set_user_category_access')),
+  'approve_po_import_commit=true, create_rental=true, set_user_category_access=true',
+  'INV-58: approve_po_import_commit, create_rental and set_user_category_access each start with the session check (42501, hint aal2_required)'
+);
+
+-- INV-58b. VACUITY + MUTATION CONTROL for INV-58: the same read on a body
+-- with the check taken out sees it missing.
+select is(
+  (select (substr(x.src, position(E'\nbegin\n' in x.src) + 7,
+                  length($b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)) = $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)::text
+     from (select replace(p.prosrc, $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$, '') as src
+             from pg_proc p where p.oid = 'public.create_rental(uuid, uuid, text, text, timestamptz, text, jsonb)'::regprocedure) x),
+  'false',
+  'INV-58b control: a create_rental body without the check is seen as not starting with it'
+);
+
+-- INV-59. The two functions that end the caller's sessions (0579) begin with
+-- the check that the session has met its account's sign-in factors: the first
+-- statement of each body is the refusal (42501, hint aal2_required), both stay
+-- SECURITY DEFINER with search_path auth, public and are executable by
+-- authenticated and service_role and by no anon or PUBLIC entry.
+select is(
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname in ('revoke_my_other_sessions', 'revoke_my_session')
+      and p.prosecdef and p.proconfig = array['search_path=auth, public']
+      and btrim(substring(p.prosrc from '(?s)begin(.*?)delete from'), E' \n\t')
+          = 'if not gate.session_meets_mfa() then raise exception ''Enter your authenticator code to continue.'' using errcode = ''42501'', hint = ''aal2_required''; end if;'
+      and has_function_privilege('authenticated', p.oid, 'execute') and has_function_privilege('service_role', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+      and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)),
+  '2',
+  'INV-59: both session-ending functions start with the sign-in factor check and keep their posture and grants'
+);
+
+-- INV-59b. VACUITY + MUTATION CONTROL for INV-59: a body with the check made
+-- inert and a planted EXECUTE grant to anon are each seen by the same reads.
+select is(
+  (btrim(substring(replace(pg_get_functiondef('public.revoke_my_session(uuid)'::regprocedure), 'if not gate.session_meets_mfa() then', 'if false then')
+          from '(?s)begin(.*?)delete from'), E' \n\t')
+     = 'if not gate.session_meets_mfa() then raise exception ''Enter your authenticator code to continue.'' using errcode = ''42501'', hint = ''aal2_required''; end if;')::text,
+  'false',
+  'INV-59b control: a body whose check is inert is not read as having it'
+);
+grant execute on function public.revoke_my_session(uuid) to anon;
+select is(
+  has_function_privilege('anon', 'public.revoke_my_session(uuid)', 'execute')::text,
+  'true',
+  'INV-59b control: a planted EXECUTE grant to anon on a session function is seen'
+);
+revoke execute on function public.revoke_my_session(uuid) from anon;
+
+-- INV-60. Order, return and stock-level actions start with the session check
+-- (0613): the first statement of approve_order_request, approve_partial,
+-- complete_picking, complete_picking_with_racks, approve_return,
+-- receive_return, create_return_request and apply_level_delta,
+-- straight after the one begin of the body, is
+--   if not gate.session_meets_mfa() then raise exception ... 42501 ... aal2_required
+-- so a later restatement of any of them that drops or moves it fails here.
+select is(
+  (select string_agg(p.proname || '=' ||
+            (substr(p.prosrc, position(E'\nbegin\n' in p.prosrc) + 7,
+                    length($b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)) = $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)::text, ', ' order by p.proname)
+     from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and p.proname in ('approve_order_request', 'approve_partial', 'complete_picking', 'complete_picking_with_racks',
+                        'approve_return', 'receive_return', 'create_return_request', 'apply_level_delta')),
+  'apply_level_delta=true, approve_order_request=true, approve_partial=true, approve_return=true, complete_picking=true, complete_picking_with_racks=true, create_return_request=true, receive_return=true',
+  'INV-60: the eight order, return and stock-level functions each start with the session check (42501, hint aal2_required)'
+);
+
+-- INV-60b. VACUITY + MUTATION CONTROL for INV-60: the same read on a body
+-- with the check taken out sees it missing.
+select is(
+  (select (substr(x.src, position(E'\nbegin\n' in x.src) + 7,
+                  length($b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)) = $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$)::text
+     from (select replace(p.prosrc, $b$  if not gate.session_meets_mfa() then
+    raise exception 'Enter your authenticator code to continue.'
+      using errcode = '42501', hint = 'aal2_required';
+  end if;
+$b$, '') as src
+             from pg_proc p where p.oid = 'public.complete_picking(uuid)'::regprocedure) x),
+  'false',
+  'INV-60b control: a complete_picking body without the check is seen as not starting with it'
+);
+
+-- INV-61. A customer, a price and a catalog entry name rows of their own
+-- organization (0619): the WITH CHECK of the three write rules carries the
+-- price list term (customers) and item_in_org (price_list_items and
+-- customer_catalog), each against the organization of the row's parent.
+select is(
+  (select string_agg(pol.polname || '=' || (
+            case pol.polname
+              when 'customers_write' then pg_get_expr(pol.polwithcheck, pol.polrelid) like '%pl.organization_id = customers.organization_id%'
+              when 'price_list_items_write' then pg_get_expr(pol.polwithcheck, pol.polrelid) like '%item_in_org(price_list_items.item_id, pl.organization_id)%'
+              else pg_get_expr(pol.polwithcheck, pol.polrelid) like '%item_in_org(customer_catalog.item_id, cu.organization_id)%'
+            end)::text, ', ' order by pol.polname collate "C")
+     from pg_policy pol
+    where pol.polrelid in ('public.customers'::regclass, 'public.price_list_items'::regclass, 'public.customer_catalog'::regclass)
+      and pol.polname in ('customers_write', 'price_list_items_write', 'customer_catalog_write')),
+  'customer_catalog_write=true, customers_write=true, price_list_items_write=true',
+  'INV-61: the three customer-portal write rules ask that the item or price list a row names is the organization''s own'
+);
+
+-- INV-61b. VACUITY + MUTATION CONTROL for INV-61: the same read on the text of
+-- the price rule before 0619 sees the term missing.
+select is(
+  ('(EXISTS ( SELECT 1 FROM price_lists pl WHERE ((pl.id = price_list_items.price_list_id) AND (( SELECT has_org_role(pl.organization_id, ''manager''::text) AS has_org_role)))))'
+     like '%item_in_org(price_list_items.item_id, pl.organization_id)%')::text,
+  'false',
+  'INV-61b control: a price rule without the item term is seen as missing it'
+);
+
+-- INV-62. A price list stays in its organization (0622): for the API roles
+-- an update that changes organization_id is refused by tg_organization_id_fixed,
+-- bound BEFORE UPDATE FOR EACH ROW on public.price_lists, only when
+-- organization_id changes.
+select is(
+  (select pg_get_triggerdef(t.oid) from pg_trigger t
+    where t.tgrelid = 'public.price_lists'::regclass and t.tgname = 'trg_zz_price_lists_organization_fixed' and t.tgenabled = 'O'),
+  'CREATE TRIGGER trg_zz_price_lists_organization_fixed BEFORE UPDATE ON public.price_lists FOR EACH ROW WHEN ((new.organization_id IS DISTINCT FROM old.organization_id)) EXECUTE FUNCTION tg_organization_id_fixed(''price list'')',
+  'INV-62: public.price_lists carries the organization-fixed trigger, enabled'
+);
+
+-- INV-62b. VACUITY + MUTATION CONTROL for INV-62: the trigger list of the
+-- table before 0622 is seen as missing it.
+select is(
+  ('trg_price_lists_updated_at:O' like '%trg_zz_price_lists_organization_fixed:O%')::text,
+  'false',
+  'INV-62b control: a trigger list without the organization-fixed trigger is seen as missing it'
+);
+
+-- INV-64. A procedure video row holds the paths of its own organization and
+-- procedure (0623): the WITH CHECK of the insert and update rules carries the
+-- path term for the video and for the poster, each built from the row's own
+-- organization_id and procedure_id.
+select is(
+  (select string_agg(pol.polname || '=' || (
+            pg_get_expr(pol.polwithcheck, pol.polrelid) like '%storage_path ~ ((((''^''::text || (organization_id)::text) || ''/''::text) || (procedure_id)::text)%'
+            and pg_get_expr(pol.polwithcheck, pol.polrelid) like '%thumbnail_path ~ ((((''^''::text || (organization_id)::text) || ''/''::text) || (procedure_id)::text)%')::text,
+          ', ' order by pol.polname collate "C")
+     from pg_policy pol
+    where pol.polrelid = 'public.procedure_videos'::regclass
+      and pol.polname in ('procedure_videos_insert', 'procedure_videos_update')),
+  'procedure_videos_insert=true, procedure_videos_update=true',
+  'INV-64: the two procedure video row rules ask that the video path and the poster path are the row''s own organization and procedure folder'
+);
+
+-- INV-64b. VACUITY + MUTATION CONTROL for INV-64: the same read on the text of
+-- the insert rule before 0623 sees the terms missing.
+select is(
+  ('((organization_id IN ( SELECT rls_orgs_with_permission(''categories:manage''::text) AS rls_orgs_with_permission)) AND (EXISTS ( SELECT 1 FROM procedures p WHERE ((p.id = procedure_videos.procedure_id) AND (p.organization_id = procedure_videos.organization_id)))))'
+     like '%storage_path ~ ((((''^''::text || (organization_id)::text) || ''/''::text) || (procedure_id)::text)%')::text,
+  'false',
+  'INV-64b control: a video rule without the path terms is seen as missing them'
+);
+
+-- INV-65. A factor becomes verified only with the server's permission (0637,
+-- 0638): the gate function is SECURITY DEFINER with an empty search_path, no
+-- API role, no PUBLIC entry and not the auth server's role can execute it, it
+-- raises 42501 with the hint and catches nothing; one enabled BEFORE UPDATE OF
+-- status row trigger on auth.mfa_factors calls it, with a condition that names
+-- the verified status; the permission table keeps row level security on (not
+-- forced) with no policy, gives anon, authenticated and PUBLIC nothing, and
+-- gives service_role SELECT, INSERT and DELETE only.
+select is(
+  (select count(*)::text from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname = 'tg_factor_confirm_permission'
+      and p.prosecdef and p.proconfig = array['search_path=""']
+      and p.prosrc ~ 'errcode = ''42501''' and p.prosrc ~ 'hint = ''factor_confirm_permission''' and p.prosrc !~ 'exception when'
+      and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('service_role', p.oid, 'execute') and not has_function_privilege('supabase_auth_admin', p.oid, 'execute')
+      and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0))
+  || '|' ||
+  (select count(*)::text from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+    where t.tgrelid = 'auth.mfa_factors'::regclass and not t.tgisinternal and p.proname = 'tg_factor_confirm_permission'
+      and t.tgname = 'trg_aa_factor_confirm_permission' and t.tgenabled = 'O' and t.tgtype = 19
+      and pg_get_triggerdef(t.oid) like '%BEFORE UPDATE OF status ON auth.mfa_factors FOR EACH ROW WHEN %''verified''::text%')
+  || '|' ||
+  (select c.relrowsecurity::text || ':' || c.relforcerowsecurity::text || ':' || (select count(*)::text from pg_policy pol where pol.polrelid = c.oid)
+          || ':' || (select count(*)::text from pg_class c2 cross join lateral aclexplode(coalesce(c2.relacl, acldefault('r', c2.relowner))) a
+                      where c2.oid = c.oid and a.grantee <> c2.relowner
+                        and not (a.grantee = 'service_role'::regrole and a.privilege_type in ('SELECT', 'INSERT', 'DELETE')))
+     from pg_class c where c.oid = 'public.factor_confirm_permissions'::regclass)
+  || '|' || (has_table_privilege('service_role', 'public.factor_confirm_permissions', 'INSERT')
+             and has_table_privilege('service_role', 'public.factor_confirm_permissions', 'DELETE')
+             and has_table_privilege('service_role', 'public.factor_confirm_permissions', 'SELECT'))::text,
+  '1|1|true:false:0:0|true',
+  'INV-65: the factor gate is definer with an empty search_path, executable by no one, refuses with 42501 and catches nothing; one enabled BEFORE UPDATE OF status trigger on auth.mfa_factors calls it on a change to verified; the permission table has row security on, no policy, and only service_role SELECT, INSERT and DELETE'
+);
+
+-- INV-65b. VACUITY + MUTATION CONTROL for INV-65: a planted SELECT grant to
+-- authenticated on the permission table, a gate body without its refusal and
+-- a trigger made inert (WHEN false) are each seen by the same reads. Each is
+-- undone at once.
+grant select on table public.factor_confirm_permissions to authenticated;
+create or replace trigger trg_aa_factor_confirm_permission before update of status on auth.mfa_factors for each row when (false) execute function public.tg_factor_confirm_permission();
+select is(
+  has_table_privilege('authenticated', 'public.factor_confirm_permissions', 'SELECT')::text
+  || '|' || (replace(pg_get_functiondef('public.tg_factor_confirm_permission()'::regprocedure), 'if v_n = 0 then', 'if false then') !~ 'if v_n = 0 then')::text
+  || '|' || (select (pg_get_triggerdef(t.oid) like '%''verified''::text%')::text from pg_trigger t where t.tgname = 'trg_aa_factor_confirm_permission' and not t.tgisinternal),
+  'true|true|false',
+  'INV-65b control: a planted SELECT grant to authenticated, a gate without its refusal and a trigger made inert are each seen'
+);
+revoke select on table public.factor_confirm_permissions from authenticated;
+create or replace trigger trg_aa_factor_confirm_permission before update of status on auth.mfa_factors for each row when (old.status::text is distinct from new.status::text and new.status::text = 'verified') execute function public.tg_factor_confirm_permission();
 
 select * from finish();
 rollback;

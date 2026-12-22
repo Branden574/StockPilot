@@ -57,6 +57,7 @@
 
 begin;
 select plan(87);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: cases 62, 71 and 80 used a deleted item with no warehouse that row security hid from every caller; no such record can exist now, so 62 and 80 pin that the insert is refused (23502) and 71 pins the service role's named refusal on the deleted item iDel; the refusal of a deleted item hidden from the caller has no reachable fixture left. The plan is unchanged.
 
 \set orgA    '\'03660000-0000-0000-0000-00000000000a\''
 \set orgB    '\'03660000-0000-0000-0000-00000000000b\''
@@ -99,7 +100,6 @@ select plan(87);
 \set iDelKit '\'03660000-0000-0000-0000-0000000000d3\''
 \set iArc    '\'03660000-0000-0000-0000-0000000000d4\''
 \set iRent   '\'03660000-0000-0000-0000-0000000000d5\''
-\set iHid    '\'03660000-0000-0000-0000-0000000000d6\''
 \set iDelD   '\'03660000-0000-0000-0000-0000000000d7\''
 \set poStale '\'03660000-0000-0000-0000-0000000000e8\''
 \set poDirect '\'03660000-0000-0000-0000-0000000000e9\''
@@ -167,7 +167,6 @@ insert into public.inventory_items
   (:iDelKit, :orgA, :whA, '__BUNDLE__03660002', 'Deleted kit 0366',   'active',   'product', true,  false, now()),
   (:iArc,    :orgA, :whA, 'S0366-ARC',          'Archived item 0366', 'archived', 'product', false, false, null),
   (:iRent,   :orgA, :whA, 'S0366-RENT',         'Rental item 0366',   'active',   'product', false, true,  null),
-  (:iHid,    :orgA, null, 'S0366-HID',          'Hidden deleted 0366','active',   'product', false, false, now()),
   (:iDelD,   :orgA, :whA, 'S0366-DELD',         'Deleted since 0366', 'active',   'product', false, false, now());
 
 -- PO-born custom items, as InventoryService creates them: hidden until the
@@ -709,12 +708,10 @@ select is(
                            jsonb_build_object('item_id', :iDel, 'quantity_ordered', 1, 'unit_cost', 1)))),
   '22023|po_line_bundle|"Reading Kit 0366" is a pre-assembled kit, and kits can''t be ordered on a purchase order: they are built from their components. Order the components instead.',
   '61: with several such lines, the first in line order is the one named');
-select is(
-  pg_temp.refusal(format($$select public.save_purchase_order_draft(%L, null, 'S0366-HID', %L, null, null, null, null, %L::jsonb)$$,
-         :orgA, :supA,
-         jsonb_build_array(jsonb_build_object('item_id', :iHid, 'quantity_ordered', 1, 'unit_cost', 1)))),
-  '22023|po_line_deleted|An item on this purchase order was deleted, so it can''t be ordered. Remove it from the purchase order and save again.',
-  '62: a deleted item RLS hides from the caller (no warehouse) is refused too, unnamed (the check reads past RLS, the name does not)');
+select throws_ok(
+  format($$insert into public.inventory_items (organization_id, sku, name, status, item_type, deleted_at) values (%L, 'S0366-HID', 'Hidden deleted 0366', 'active', 'product', now())$$, :orgA),
+  '23502', null,
+  '62: a deleted item with no warehouse (the one row security hid from every caller) cannot exist: the insert is refused, every record keeps a warehouse');
 select is(
   pg_temp.refusal(format($$select public.save_purchase_order_draft(%L, %L, 'S0366-STALE', %L, null, null, null, 'stale edit', %L::jsonb)$$,
          :orgA, :poStale, :supA,
@@ -772,8 +769,8 @@ select is(
 select is(
   pg_temp.refusal(format($$select public.save_purchase_order_draft(%L, null, 'S0366-CRON-DEL', %L, null, null, null, null, %L::jsonb, '{}'::uuid[], %L)$$,
          :orgA, :supA,
-         jsonb_build_array(jsonb_build_object('item_id', :iHid, 'quantity_ordered', 1, 'unit_cost', 1)), :u_mgr)),
-  '22023|po_line_deleted|"Hidden deleted 0366" was deleted, so it can''t be ordered. Remove it from the purchase order and save again.',
+         jsonb_build_array(jsonb_build_object('item_id', :iDel, 'quantity_ordered', 1, 'unit_cost', 1)), :u_mgr)),
+  '22023|po_line_deleted|"Deleted item 0366" was deleted, so it can''t be ordered. Remove it from the purchase order and save again.',
   '71: ... nor a deleted item (named: the service role reads every row)');
 select is(
   (select string_agg(r.item_id::text || ':' || r.refusal, ',' order by r.refusal)
@@ -842,11 +839,10 @@ select is(
                            values (%L, %L, %L, 1, 1)$$, :orgA, :poDirect, :iDel)),
   '22023|po_line_deleted|"Deleted item 0366" was deleted, so it can''t be ordered. Remove it from the purchase order and save again.',
   '79: ... so is a deleted item''s line');
-select is(
-  pg_temp.refusal(format($$insert into public.purchase_order_items (organization_id, purchase_order_id, item_id, quantity_ordered, unit_cost)
-                           values (%L, %L, %L, 1, 1)$$, :orgA, :poDirect, :iHid)),
-  '22023|po_line_deleted|An item on this purchase order was deleted, so it can''t be ordered. Remove it from the purchase order and save again.',
-  '80: ... and a deleted item RLS hides from the caller (the check reads past RLS, the name does not)');
+select throws_ok(
+  format($$insert into public.inventory_items (organization_id, sku, name, status, item_type, deleted_at) values (%L, 'S0366-HID2', 'Hidden deleted 0366', 'active', 'product', now())$$, :orgA),
+  '23502', null,
+  '80: ... nor can a deleted item with no warehouse be made for a direct line to name: every record keeps a warehouse');
 select lives_ok(
   format($$insert into public.purchase_order_items (organization_id, purchase_order_id, item_id, quantity_ordered, unit_cost)
            values (%L, %L, %L, 2, 1), (%L, %L, %L, 3, 1)$$,

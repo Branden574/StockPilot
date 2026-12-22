@@ -102,6 +102,8 @@ vi.mock('@/lib/account-eviction', () => ({
   signedOutRoute: () => '/',
 }));
 vi.mock('@/lib/alert-holds', () => ({ installAlertHolds: () => undefined }));
+// Re-pinned by S156 release 1: the root layout now starts the installation marker write.
+vi.mock('@/lib/install-marker', () => ({ recordInstallation: () => Promise.resolve() }));
 vi.mock('@/lib/auth-context', () => ({ AuthProvider: 'AuthProvider', useAuth: () => ({}) }));
 vi.mock('@/lib/cold-launch-gate', () => ({ ColdLaunchGateProvider: 'ColdLaunchGateProvider' }));
 vi.mock('@/lib/cycle-count-sync', () => ({

@@ -34,6 +34,10 @@ function toActionError<T>(e: unknown): ActionResult<T> {
     if (e.code === 'internal_error') {
       console.error('[rentals] action failed', e.internalDetail ?? e.message);
     }
+    // The step-up refusal keeps its reason, so the caller can tell it from other refusals.
+    if (e.details?.reason === 'aal2_required') {
+      return err(e.code, e.message, { reason: 'aal2_required' });
+    }
     return err(e.code, e.message);
   }
   console.error('[rentals] action failed', e);

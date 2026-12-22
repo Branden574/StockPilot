@@ -1,3 +1,4 @@
+// Re-pinned by 0552 (S24): the new-link route and service are listed.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -98,6 +99,12 @@ const BEFORE_REFUSAL = {
     orgMayUseModule: 'lib/modules/org-may-use-module',
     reportError: 'lib/error-reporter',
     redirectWithError: 'local',
+    // Re-pinned by S35: the connect state's reads (a pure shape and age check, a digest, the session's own id, the pending row read as the member) and its warning.
+    oauthStateAge: 'server/connectors/oauth-state',
+    oauthStateDigest: 'server/connectors/oauth-state',
+    currentSessionBinding: 'server/connectors/oauth-state',
+    findStartedConnection: 'server/connectors/oauth-state',
+    noteStateRefused: 'server/connectors/oauth-state',
   } as Readonly<Record<string, string>>,
   /**
    * Methods by name, with the receiver each may be called on: any (the table
@@ -116,7 +123,7 @@ const BEFORE_REFUSAL = {
     redirect: 'NextResponse',
   } as Readonly<Record<string, 'any' | 'auth' | 'searchParams' | 'NextResponse'>>,
   /** Constructors by name. */
-  constructors: new Set(['URL']) as ReadonlySet<string>,
+  constructors: new Set(['URL', 'Date']) as ReadonlySet<string>,
 };
 
 /** The context fields that carry the policy answer. */
@@ -197,12 +204,6 @@ const NON_SESSION: Record<string, NonSession> = {
     auth: 'none',
     reason:
       "Liquid Glass (REVISION-DEFAULT R6): sets only the caller's own sp_style cookie to a validated Design, for 400 days. Same-origin browser headers and x-sp-appearance required. No session, no database.",
-  },
-  'api/books/lookup/route.ts': {
-    methods: ['GET'],
-    auth: 'none',
-    reason:
-      'The public ISBN lookup: book metadata from public catalogues, limited per IP (fail closed). Nothing of any organization is read.',
   },
   'api/csp-report/route.ts': {
     methods: ['POST'],
@@ -287,6 +288,12 @@ const NON_SESSION: Record<string, NonSession> = {
     auth: 'public token',
     reason:
       "The return link's exchange sizes: the order's return token opens that one order, nothing is written.",
+  },
+  'api/v1/public/returns/new-link/route.ts': {
+    methods: ['POST'],
+    auth: 'public token',
+    reason:
+      "The expired-link page's \"Email me a new link\": the return code in the body, one answer for every code; it renews that one order's link and emails the address the order holds.",
   },
   'api/v1/public/returns/route.ts': {
     methods: ['POST'],
@@ -408,7 +415,7 @@ const AAL1_ROUTES: Record<string, { reason: string }> = {
   },
   'api/v1/auth/signed-out/route.ts': {
     reason:
-      "The phone's sign-out note, sent while the session still exists, which can be aal1 for an account with an authenticator: it revokes the account's other sessions, which the Auth server's own logout and revoke_my_other_sessions already allow before the code, names them on the sessions channel, and writes one row per session. Bearer only, of the account itself.",
+      "The phone's sign-out note, sent while the session still exists, which can be aal1 for an account with an authenticator: it asks the database to end the account's other sessions (refused, and recorded as revoke_error, while the session owes the code), names the ones ended on the sessions channel, and writes one row per session. Bearer only, of the account itself.",
   },
 };
 

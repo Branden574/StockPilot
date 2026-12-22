@@ -34,6 +34,11 @@ vi.mock('next/cache', () => ({
   unstable_cache: vi.fn((fn: unknown) => fn),
 }));
 vi.mock('./audit', () => ({ audit: vi.fn(async () => {}) }));
+// Re-pinned by 0576: an attachment is added or removed by a member who may write in the order's warehouse, so the check is stubbed.
+vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/warehouse')>()),
+  assertWarehouseAccess: vi.fn(async () => undefined),
+}));
 
 import { ServiceError } from './context';
 import { ExceptionEvidenceService } from './exception-evidence';
@@ -43,6 +48,7 @@ import { PoAttachmentsService } from './po-attachments';
 import { PoImportsService } from './po-imports';
 import { ProcedureVideosService } from './procedure-videos';
 
+// Re-pinned by fix/attachment-rows-are-written-by-the-server: the row is written with the service-role client after the caller is asked again, so the stub answers both.
 beforeEach(() => vi.clearAllMocks());
 
 /**
@@ -260,7 +266,10 @@ describe('OrderAttachmentsService.add — HI-8', () => {
       // An order in an attachable status, so the path check is what decides.
       'order_requests.select': { data: [{ id: ENTITY, status: 'completed' }], error: null },
       'order_request_attachments.insert': insertResult as never,
+      'rpc:has_permission': { data: true, error: null },
+      'rpc:user_can_access_warehouse': { data: true, error: null },
     });
+    createAdminClientMock.mockReturnValue({ ...(createAdminClientMock() as object), from: stub.client.from } as never);
     return {
       stub,
       svc: new OrderAttachmentsService(
@@ -451,7 +460,10 @@ describe('PoAttachmentsService.add — HI-8', () => {
     const stub = makeSupabaseStub({
       'purchase_orders.select': { data: [{ id: ENTITY }], error: null },
       'po_attachments.insert': { data: [{ id: 'poa-1' }], error: null },
+      'rpc:has_permission': { data: true, error: null },
+      'rpc:user_can_access_warehouse': { data: true, error: null },
     });
+    createAdminClientMock.mockReturnValue({ ...(createAdminClientMock() as object), from: stub.client.from } as never);
     return {
       stub,
       svc: new PoAttachmentsService(

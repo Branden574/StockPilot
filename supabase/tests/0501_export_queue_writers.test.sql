@@ -86,9 +86,22 @@
 --
 -- Catalog only: no fixtures, no roles switched. begin/rollback.
 
+-- Re-pinned by 0545: the allowlist names the four member write rules 0545 creates; the mapping and shipment tables have none.
 begin;
 
 select plan(19);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.carrier_shipments',
+  'public.connection_mappings',
+  'public.connection_sync_log',
+  'public.integration_deliveries',
+  'public.integration_endpoints',
+  'public.org_connections',
+  'public.outbox_events'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 -- == The tables, the allowlist, the detectors ===============================
 create temporary table s67_q (tbl text) on commit drop;
@@ -99,16 +112,14 @@ insert into s67_q values ('outbox_events'), ('connection_sync_log'), ('connectio
 -- the reason: an entry without one is a finding in itself.
 create temporary table s67_rule_allow (tbl text, polname text, why text not null) on commit drop;
 insert into s67_rule_allow values
-  ('connection_mappings', 'connection_mappings_write',
-   'A manager writes the provider id map (0146); a separate change replaces this rule.'),
-  ('connection_sync_log', 'connection_sync_log_admin_replay',
-   'An admin sets a sync row back to pending to have it sent again (0152); a separate change replaces this rule.'),
-  ('org_connections', 'org_connections_write',
-   'An admin writes the organization''s connection rows (0146); a separate change replaces this rule.'),
-  ('integration_endpoints', 'integration_endpoints_admin_all',
-   'An admin writes the organization''s webhook endpoints (0169); a separate change replaces this rule.'),
-  ('carrier_shipments', 'carrier_shipments_write',
-   'A manager writes shipment rows of the carrier connection (0149); a separate change replaces this rule.');
+  ('connection_sync_log', 'connection_sync_log_replay',
+   'A member holding Manage integrations or Manage shipping sets a failed sync row back to pending to have it sent again (0545).'),
+  ('org_connections', 'org_connections_insert',
+   'A member holding the provider''s key adds the organization''s connection row (0545).'),
+  ('org_connections', 'org_connections_update',
+   'A member holding the provider''s key changes the organization''s connection row (0545).'),
+  ('integration_endpoints', 'integration_endpoints_manage',
+   'A member holding Manage integrations writes the organization''s webhook endpoints (0545).');
 
 -- Each detector returns one line per finding; list() joins them ('none' for
 -- no line), optionally only the lines that contain p_like.

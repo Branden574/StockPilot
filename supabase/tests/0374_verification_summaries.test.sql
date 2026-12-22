@@ -285,17 +285,16 @@ insert into public.stock_movements
   (:orgA, :iW2,    'adjust',     1, 1, 2,   null, null, null, null,            null,     now() - interval '2 hours'),
   (:orgB, :itemB,  'adjust',     1, 0, 1,   null, null, null, null,            null,     now() - interval '2 hours');
 
--- Two rows inserted DIRECTLY by a signed-in staff member (via_ledger false):
--- one after iMatch's baseline, one before it.
-set local "request.jwt.claim.sub" to :stf;
-set local "request.jwt.claim.role" to 'authenticated';
-set local role to 'authenticated';
+-- Two rows written outside the ledger by a signed-in staff member (via_ledger
+-- false): one after iMatch's baseline, one before it. 0538 refuses that write
+-- to an API role, so the two rows are planted as the owner (which stamps them
+-- via_ledger true) and then marked as written outside the ledger, as the
+-- legacy rows the summary reports them are.
 insert into public.stock_movements
   (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity, user_id, created_at) values
   (:orgA, :iMatch, 'adjust', 5, 13, 18, :stf, now() - interval '1 hour'),
   (:orgA, :iMatch, 'adjust', 5, 13, 18, :stf, now() - interval '4 days');
-reset role;
-set local "request.jwt.claim.sub" to '';
+update public.stock_movements set via_ledger = false where item_id = :iMatch and user_id = :stf;
 
 -- ── Helpers ──────────────────────────────────────────────────────────────
 create function pg_temp.err(p_sql text) returns text language plpgsql as $$

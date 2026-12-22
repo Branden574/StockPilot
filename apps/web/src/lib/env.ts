@@ -220,6 +220,16 @@ const serverSchema = z.object({
   // off (no list is loaded, nothing is recorded). Unset or any other value,
   // it is on. Read as plain text so a bad value can never stop the app.
   SECURITY_SIGN_IN_NETWORK_FLAG: optionalSecret.transform((s) => s.trim()),
+  // The daily retention of retry key rows (server/services/retry-key-retention.ts,
+  // run by the purge-ai-chat-history cron): only "on" turns it on. Unset or any
+  // other value, it is off and never calls the database. Read as plain text so
+  // a bad value can never stop the app.
+  RETRY_KEY_RETENTION_FLAG: optionalSecret.transform((s) => s.trim()),
+  // The daily retention of stock operation records (server/services/stock-operation-retention.ts,
+  // run by the same cron after the retry key retention): only "on" turns it on.
+  // Unset or any other value, it is off and never calls the database. Do not set
+  // it before the release kit has read the counts (migration 0630).
+  STOCK_OPERATION_RETENTION_FLAG: optionalSecret.transform((s) => s.trim()),
 });
 
 const clientSchema = z.object({

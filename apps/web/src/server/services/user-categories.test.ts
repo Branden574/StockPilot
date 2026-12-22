@@ -91,6 +91,26 @@ function makeCtx(opts: {
 describe('UserCategoriesService.setUserCategoryAccess', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it.each(['staff', 'viewer'] as const)(
+    'refuses a %s who holds the permission, with the manager sentence, before any read or write',
+    async (role) => {
+      const { ctx, rpcCalls } = makeCtx({ targetUserOrgId: 'org-1', existingAssignments: [] });
+      const svc = new UserCategoriesService({ ...ctx, role } as typeof ctx);
+      await expect(svc.setUserCategoryAccess('user-2', ['cat-a'])).rejects.toMatchObject({
+        code: 'forbidden',
+        message: 'Manager role required to assign categories.',
+      });
+      expect(rpcCalls).toEqual([]);
+    },
+  );
+
+  it('lets a manager who holds the permission save', async () => {
+    const { ctx, rpcCalls } = makeCtx({ targetUserOrgId: 'org-1', existingAssignments: [] });
+    const svc = new UserCategoriesService({ ...ctx, role: 'manager' } as typeof ctx);
+    await svc.setUserCategoryAccess('user-2', ['cat-a']);
+    expect(rpcCalls).toHaveLength(1);
+  });
+
   it('calls set_user_category_access RPC with granted categories', async () => {
     const { ctx, rpcCalls } = makeCtx({
       targetUserOrgId: 'org-1',
@@ -204,5 +224,39 @@ describe('UserCategoriesService.getAccessibleCategoryIds', () => {
     const result = await svc.getAccessibleCategoryIds('user-2');
     expect(result).toBeInstanceOf(Set);
     expect([...(result as Set<string>)].sort()).toEqual(['cat-a', 'cat-b']);
+  });
+});
+
+describe('UserCategoriesService.setUserCategoryAccess: the authenticator-code refusal', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const STEP_UP_WORDS = 'Re-authenticate with MFA before performing this action.';
+
+  it('maps a 42501 with the hint aal2_required to the step-up refusal', async () => {
+    const { ctx } = makeCtx({
+      targetUserOrgId: 'org-1',
+      rpcError: {
+        code: '42501',
+        hint: 'aal2_required',
+        message: 'Enter your authenticator code to continue.',
+      } as { code: string; message: string },
+    });
+    const svc = new UserCategoriesService(ctx);
+    await expect(svc.setUserCategoryAccess('user-2', ['cat-a'])).rejects.toMatchObject({
+      code: 'forbidden',
+      message: STEP_UP_WORDS,
+    });
+  });
+
+  it('keeps the manager-role sentence for a 42501 without the hint', async () => {
+    const { ctx } = makeCtx({
+      targetUserOrgId: 'org-1',
+      rpcError: { code: '42501', message: 'forbidden' },
+    });
+    const svc = new UserCategoriesService(ctx);
+    await expect(svc.setUserCategoryAccess('user-2', ['cat-a'])).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'Manager role required to assign categories.',
+    });
   });
 });

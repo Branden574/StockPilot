@@ -486,6 +486,7 @@ const DOORS: Record<string, string[]> = {
     'app/api/v1/account/delete/route.ts',
     'server/actions/auth.ts',
     'server/actions/profile.ts',
+    'server/services/platform/account-recovery.ts',
     'server/services/platform/account-status.ts',
     'server/services/platform/session-tools.ts',
     'server/services/platform/sessions.ts',
@@ -519,8 +520,9 @@ const DOORS: Record<string, string[]> = {
     'server/actions/profile.ts',
     'server/lib/account-deletion.ts',
   ],
+  // Re-pinned by web/platform-account-recovery
   deleteFactor: [
-    'server/actions/mfa-recovery.ts',
+    'server/security/account-factors.ts',
     'server/security/passkey-maintenance.ts',
     'server/security/passkeys.ts',
     'test/passkey-world.ts',
@@ -609,6 +611,8 @@ const SUPABASE_BASE_URL_FILES = [
   'server/lib/org-logo-object.ts',
   'server/lib/sign-page-session.ts',
   'server/security/auth-logs.ts',
+  // Re-pinned by the gate canary: sends the signed-out request /api/health sends and reads the X-SP-Gate header of its answer.
+  'server/security/gate-canary.ts',
   'server/security/passkey-auth.ts',
   'server/security/passkey-maintenance.ts',
   // The known-malware scan (stage 6e-2): compares a signed link storage-js
@@ -1781,6 +1785,14 @@ const TRIPWIRE_ALLOWED: TripwireAllowed[] = [
     reason:
       'One-time correction of deleted items: switches trg_inventory_items_low_stock off and on again inside its own transaction so no out-of-stock notice is sent, and a post-check refuses to commit unless it reads O again. Names nothing of automatic response.',
     review: 'REVIEW-0490',
+  },
+  {
+    // Re-pinned by 0571: the sha256 changes with the file's bytes (a renumber changes the name too).
+    file: 'supabase/migrations/0571_gate_schema_and_helper.sql',
+    sha256: 'fe6991a86bca140d6ca0a94394925d52c99a17cad6f91c60a83e6789d2caa415',
+    reason:
+      'Reads rolbypassrls and rolsuper of the migration role in its preflight and in one function (a read of pg_roles that decides an answer, nothing is altered). Names nothing of automatic response.',
+    review: 'REVIEW-0571',
   },
 ];
 const REVIEW = /^REVIEW-[0-9]{4}(-[0-9]{1,3})?$/;

@@ -323,11 +323,17 @@ const REVIEWED: Record<string, Reviewed> = {
       'Checks the authenticator code: the step that satisfies the policy. It writes its audit row.',
     writes: ['audit_logs.insert', 'audit_logs.upsert'],
   },
+  // Re-pinned by web/factor-confirm-permission: the three set-up rows that confirm a factor also write the app's permission table (insert, delete).
   'server/actions/mfa.ts#verifyEnrollmentAction': {
     kind: 'set-up',
     reason:
       'Confirms a first authenticator: exactly what the policy asks of a person who has none.',
-    writes: ['audit_logs.insert', 'audit_logs.upsert'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'factor_confirm_permissions.delete',
+      'factor_confirm_permissions.insert',
+    ],
   },
   'server/actions/mfa-recovery.ts#consumeMfaRecoveryCodeAction': {
     kind: 'set-up',
@@ -415,6 +421,8 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'auth.admin.mfa.deleteFactor',
+      'factor_confirm_permissions.delete',
+      'factor_confirm_permissions.insert',
       'rpc:passkey_mark_removed',
       'rpc:passkey_register',
       'rpc:take_passkey_challenge',
@@ -434,6 +442,8 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'auth.admin.mfa.deleteFactor',
+      'factor_confirm_permissions.delete',
+      'factor_confirm_permissions.insert',
       'member_passkeys.update',
       'rpc:passkey_replace_bridge',
       'rpc:take_passkey_challenge',
@@ -970,6 +980,20 @@ const REVIEWED: Record<string, Reviewed> = {
   // hands its input to its service, which asks checkPlatformAdmin({
   // requireStepUp: true }) first, then the membership in the organization and
   // the allowlist on Auth's own address, before its first write.
+  // Re-pinned by web/platform-account-recovery
+  'server/actions/platform/account-recovery.ts#recoverAccountAccessAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.mfa.deleteFactor',
+      'mfa_recovery_codes.delete',
+      'platform_admin_audit.insert',
+      'rpc:admin_revoke_user_sessions',
+      'rpc:passkey_remove_all',
+    ],
+  },
   'server/actions/platform/session-tools.ts#endMemberSessionAction': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
@@ -1249,6 +1273,19 @@ const REVIEWED: Record<string, Reviewed> = {
   },
   // The session tools' services (S5-R2b): each asks checkPlatformAdmin({
   // requireStepUp: true }) itself, first, so a caller cannot skip it.
+  'server/services/platform/account-recovery.ts#recoverAccountAccess': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.mfa.deleteFactor',
+      'mfa_recovery_codes.delete',
+      'platform_admin_audit.insert',
+      'rpc:admin_revoke_user_sessions',
+      'rpc:passkey_remove_all',
+    ],
+  },
   'server/services/platform/session-tools.ts#endOneMemberSession': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
@@ -1343,6 +1380,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
   },
@@ -1383,6 +1421,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
   },
@@ -1405,6 +1444,7 @@ const REVIEWED: Record<string, Reviewed> = {
     writes: [
       'rpc:cleanup_expired_unconfirmed_order_requests',
       'rpc:insert_order_request_with_lines',
+      'rpc:order_return_token_fresh',
     ],
   },
   'app/api/v1/public/returns/route.ts#POST': {
@@ -1418,8 +1458,22 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
+  },
+  // Re-pinned by 0552 (S24): the new-link request, public, the return code decides.
+  'app/api/v1/public/returns/new-link/route.ts#POST': {
+    kind: 'public',
+    reason:
+      'The page that says a return link is not active: no member session; the return code decides, and the new link goes only to the address the order holds.',
+    writes: ['audit_logs.insert', 'audit_logs.upsert', 'rpc:order_return_link_renew'],
+  },
+  'server/services/return-link-renewal.ts#processNewLinkRequest': {
+    kind: 'public',
+    reason:
+      'The new-link request after its answer: no member session; the return code decides, and the new link goes only to the address the order holds.',
+    writes: ['audit_logs.insert', 'audit_logs.upsert', 'rpc:order_return_link_renew'],
   },
   'server/services/returns.ts#createRequesterReturn': {
     kind: 'public',
@@ -1432,6 +1486,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
   },
@@ -1467,6 +1522,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'order_requests.update',
       'rpc:confirm_order_signature',
       'rpc:order_return_token_ensure',
+      'rpc:order_return_token_fresh',
       'schedule_events.update',
     ],
   },
@@ -1483,6 +1539,18 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       "The held files' retention step of the security events retention job, behind the cron secret: claims the held files due, confirms those whose copies storage confirmed gone (part 6, stage 6b).",
     writes: ['rpc:held_upload_purge_claim', 'rpc:held_upload_purge_confirm'],
+  },
+  'server/services/retry-key-retention.ts#runRetryKeyRetention': {
+    kind: 'system',
+    reason:
+      "The retry key retention step of the daily purge-ai-chat-history job, behind the cron secret and off unless its flag is on: removes the retry key rows older than their scope's floor, in batches, through a service-role-only database function (0553).",
+    writes: ['rpc:purge_retry_keys'],
+  },
+  'server/services/stock-operation-retention.ts#runStockOperationRetention': {
+    kind: 'system',
+    reason:
+      "The stock operation retention step of the daily purge-ai-chat-history job, behind the cron secret and off unless its flag is on: removes the quick adjust records older than their floor, in batches, through a service-role-only database function (0630).",
+    writes: ['rpc:purge_stock_operations'],
   },
   'server/services/auto-archive.ts#archiveExpiredZeroStockItems': {
     kind: 'system',
@@ -1600,7 +1668,7 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/services/returns-notify.ts#notifyRequesterReturnEvent': {
     kind: 'internal',
     reason: NOTIFY_HELPER,
-    writes: ['notifications.insert'],
+    writes: ['notifications.insert', 'rpc:order_return_token_fresh'],
   },
   'server/services/returns-notify.ts#notifyStaffNewReturnRequest': {
     kind: 'internal',
@@ -1653,6 +1721,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
   },
@@ -1847,10 +1916,11 @@ const MUTATIONS: Mutation[] = [
       'app/api/v1/maintenance-requests/[id]/draft-opened/route.ts#POST',
     ],
   },
+  // Re-pinned by 0576
   {
     file: 'server/services/order-attachments.ts',
     anchor: 'async add(input: {',
-    remove: SERVICE_GATE,
+    remove: "assertPermission(this.ctx, 'orders:approve');",
     expect: [
       'server/services/order-attachments.ts#OrderAttachmentsService.add',
       'server/actions/order-attachments.ts#addOrderAttachmentAction',
@@ -1860,7 +1930,7 @@ const MUTATIONS: Mutation[] = [
   {
     file: 'server/services/order-attachments.ts',
     anchor: 'async remove(attachmentId: string)',
-    remove: SERVICE_GATE,
+    remove: "assertPermission(this.ctx, 'orders:approve');",
     expect: [
       'server/services/order-attachments.ts#OrderAttachmentsService.remove',
       'server/actions/order-attachments.ts#deleteOrderAttachmentAction',

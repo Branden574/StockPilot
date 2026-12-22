@@ -4,7 +4,6 @@ import { getAccountDisabled } from './account-disabled-state';
 import { accountEpoch } from './account-epoch';
 import {
   ADJUST_STOCK_KIND,
-  adjustDrainVerdict,
   adjustRateLimitedNoted,
   adjustRetriesExhausted,
   adjustSendGate,
@@ -20,7 +19,28 @@ import {
   unconfirmedQueuedAdjustMessage,
   wasAnswered,
 } from './adjust-outbox';
+import {
+  adjustLostAnswersExhausted,
+  changedQueuedAdjustMessage,
+  conflictQueuedAdjustMessage,
+  forgetLostAnswers,
+  adjustVerdictFor,
+  lostAnswerCount,
+  lostAnswerDue,
+  lostAnswersQueuedAdjustMessage,
+  noteLostAnswer,
+  noteServerIgnoredAdjustId,
+  noteSnapshotForAdjustIds,
+  planAdjustSend,
+  readPostAnswer,
+  readStatusAnswer,
+  readStatusFailure,
+  serverAcceptsAdjustIds,
+  tooOldQueuedAdjustMessage,
+  type AdjustSendPlan,
+} from './adjust-operation';
 import { api } from './api';
+import { COUNT_LINES_TOTAL_SET_SQL, PO_LINE_UPSERT_SQL, readLinesCut } from './lines-cut';
 import {
   CYCLE_COUNT_HEADER_UPSERT_SQL,
   CYCLE_COUNT_LINE_UPSERT_SQL,
@@ -73,6 +93,18 @@ import { removedWorkspaceParkedMessage } from './removed-workspace-parking';
 import { liveOutboxScope } from './session-scope';
 import { setUpHoldIn } from './set-up-hold';
 import {
+  FULL_PULL_OWED_META_KEY,
+  pageOneCursor,
+  parseProgress,
+  progressUsable,
+  PULL_PROGRESS_META_KEY,
+  readLaterPage,
+  sameAccountAndWorkspace,
+  serializeProgress,
+  snapshotPath,
+  type PullProgress,
+} from './snapshot-paging';
+import {
   forgetRowRefusal,
   keptRefusalNoted,
   noteKeptRefusal,
@@ -103,6 +135,13 @@ import { WAREHOUSE_SCOPE_META_KEY, refreshWarehouseScope } from './warehouse-sco
 
 interface SnapshotResponse {
   serverTime: string;
+  /**
+   * This server applies a quick stock adjustment that carries an operation id
+   * once, and answers a repeat of it without moving the stock again (F11-4).
+   * Absent from servers before it; read only through noteSnapshotForAdjustIds
+   * (adjust-operation.ts), where absent means false.
+   */
+  acceptsAdjustOperationIds?: boolean;
   /**
    * The org's enabled module ids. Drives the drawer (derived from the
    * shared @stockpilot/core registry) + gates the optional bottom tabs.
@@ -137,6 +176,9 @@ interface SnapshotResponse {
   }[];
   openPOs: {
     id: string;
+    /** Set only when the order's lines were not read in full (lines-cut.ts). */
+    linesCut?: boolean;
+    lineCount?: number;
     poNumber: string | null;
     status: string;
     expectedAt: string | null;
@@ -151,6 +193,9 @@ interface SnapshotResponse {
   }[];
   openCycleCounts: {
     id: string;
+    /** As an order's: set only when the count's lines were not read in full. */
+    linesCut?: boolean;
+    lineCount?: number;
     /** Permanent reference number (server 0358). Absent from older servers. */
     countNumber?: number | null;
     status: string;
@@ -191,6 +236,17 @@ interface SnapshotResponse {
    * from it was deactivated/archived and is deleted, even on a delta pull.
    */
   activeBundleIds?: string[];
+  /**
+   * Only on a request that asked for pages (itemsLimit): the last item id of
+   * this page, present only when more items remain. No cursor means the items
+   * are complete (snapshot-paging.ts).
+   */
+  itemsNextCursor?: string;
+  /**
+   * Only on a request that asked for pages: `removedItemIds` is not the
+   * complete list of removals. The next pull is a full one.
+   */
+  removedCut?: boolean;
 }
 
 /**
@@ -503,36 +559,19 @@ export async function pullSnapshot(
     force = true;
   }
 
+  // The server said its list of removed items was not complete (removedCut):
+  // this pull is a full one, and the flag stays until a full pull completes.
+  if (!force && ((await getMeta(FULL_PULL_OWED_META_KEY)) ?? '') !== '') {
+    force = true;
+  }
+
   // Noted before the cursor is read and before api() reads the workspace
   // header: any cache wipe asked for after this point (a workspace switch or
   // repair, a sign-out) makes this answer stale. See db.ts cacheGeneration.
   const generationAtRequest = currentCacheGeneration();
-  const since = force ? null : await getMeta('last_synced_at');
-  const path = since
-    ? `/api/v1/mobile/snapshot?since=${encodeURIComponent(since)}`
-    : '/api/v1/mobile/snapshot';
-
-  let snap: SnapshotResponse;
-  try {
-    // Answered for the account recorded as the cache's owner below, or not at
-    // all: a session that changed since the check refuses before sending.
-    snap = await api<SnapshotResponse>(path, liveUserId ? { asUserId: liveUserId } : {});
-    // This pull is the drain's probe of the link (adjust-outbox.ts
-    // adjustSendGate): queued stock adjustments, which cannot be retried, are
-    // handed off only after the server has just answered this phone.
-    adjustSendGate.serverAnswered();
-  } catch (e) {
-    // Any HTTP status is an answer: the round trip worked. No status is a
-    // network error or a timeout, and the drain that follows sends no queued
-    // adjustment into it.
-    if (wasAnswered(e)) adjustSendGate.serverAnswered();
-    else adjustSendGate.noAnswer();
-    console.warn('[sync] snapshot pull failed', e);
-    return null;
-  }
-
-  const db = await getDb();
-  const now = Date.now();
+  // The workspace this pull is for, read beside the generation: the record of
+  // a pull of several pages names it, and its later pages are asked for under it.
+  const liveOrgId = (await liveOutboxScope()).orgId;
   // Once the generation moves (a wipe was asked for), the pull stops writing
   // and lets its transaction COMMIT what already ran: the wipe is queued right
   // behind this transaction and clears those rows. A ROLLBACK would also undo
@@ -547,6 +586,72 @@ export async function pullSnapshot(
   let stale = false;
   const moved = () =>
     (stale ||= currentCacheGeneration() !== generationAtRequest || accountEpoch() !== epochAtStart);
+
+  // A pull of several pages that stopped part way (snapshot-paging.ts): this
+  // device's own, for this account and workspace, and young enough, it is
+  // CONTINUED from the page after the last one written, with its stamp and its
+  // cursor, whatever a delta would have asked. This takes precedence over
+  // starting a delta. Any other record is dropped here and the pull is decided
+  // as it always was.
+  const savedProgressRaw = await getMeta(PULL_PROGRESS_META_KEY);
+  if (savedProgressRaw) {
+    const saved = parseProgress(savedProgressRaw);
+    const usable =
+      saved !== null &&
+      progressUsable(saved, {
+        userId: liveUserId,
+        orgId: liveOrgId,
+        generation: generationAtRequest,
+        epoch: epochAtStart,
+        now: Date.now(),
+      });
+    if (usable) {
+      return continuePagedPull(await getDb(), saved, savedProgressRaw, moved);
+    }
+    await dropPullProgress(await getDb(), moved);
+  }
+
+  const since = force ? null : await getMeta('last_synced_at');
+  const path = snapshotPath(since, null);
+
+  let snap: SnapshotResponse;
+  try {
+    // Answered for the account recorded as the cache's owner below, or not at
+    // all: a session that changed since the check refuses before sending.
+    snap = await api<SnapshotResponse>(path, liveUserId ? { asUserId: liveUserId } : {});
+    // What this server does with an operation id on a queued adjustment,
+    // learned from its own answer and never guessed (adjust-operation.ts).
+    noteSnapshotForAdjustIds(snap);
+    // This pull is the drain's probe of the link (adjust-outbox.ts
+    // adjustSendGate): queued stock adjustments, which cannot be retried, are
+    // handed off only after the server has just answered this phone.
+    adjustSendGate.serverAnswered();
+  } catch (e) {
+    // Any HTTP status is an answer: the round trip worked. No status is a
+    // network error or a timeout, and the drain that follows sends no queued
+    // adjustment into it.
+    if (wasAnswered(e)) adjustSendGate.serverAnswered();
+    else adjustSendGate.noAnswer();
+    console.warn('[sync] snapshot pull failed', e);
+    return null;
+  }
+
+  // More pages follow only when the answer says so. An answer with no cursor
+  // is complete, and is applied as it always was. A cursor that is not an id
+  // is an answer this phone cannot trust to be complete: none of it is
+  // applied (a sweep on a partial page would delete what is still there).
+  const pageOne = pageOneCursor(snap);
+  if (pageOne.kind === 'invalid') {
+    console.warn('[sync] snapshot answer named a next page this phone cannot read; it was discarded');
+    return null;
+  }
+  const pagedFrom = pageOne.kind === 'more' ? pageOne.cursor : null;
+  // The pull's progress record, when it has more pages: written with page
+  // one's rows, in the same transaction.
+  let progress: PullProgress | null = null;
+
+  const db = await getDb();
+  const now = Date.now();
   let modulesChanged = false;
   let permissionsChanged = false;
   let scopeChanged = false;
@@ -599,26 +704,7 @@ export async function pullSnapshot(
     }
 
     // Items (upsert on id)
-    for (const i of snap.items) {
-      if (moved()) return;
-      await db.runAsync(
-        `insert or replace into items
-         (id, sku, name, barcode, quantity_on_hand, unit_cost,
-          warehouse_id, item_type, last_synced_at)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          i.id,
-          i.sku,
-          i.name,
-          i.barcode ?? null,
-          i.quantityOnHand,
-          i.unitCost,
-          i.warehouseId,
-          i.itemType,
-          now,
-        ],
-      );
-    }
+    if (!(await writeItems(db, snap.items, now, moved))) return;
 
     // POs + lines (replace on PO id)
     for (const p of snap.openPOs) {
@@ -629,11 +715,17 @@ export async function pullSnapshot(
          values (?, ?, ?, ?, ?, ?)`,
         [p.id, p.poNumber, p.status, p.warehouseId, p.expectedAt, now],
       );
-      await db.runAsync('delete from po_lines where po_id = ?', [p.id]);
+      // An order whose lines were cut keeps the lines already stored: the
+      // snapshot carries the first 1,000 only, and replacing them would drop
+      // the rest (lines-cut.ts). A whole order replaces its lines as before.
+      const poCut = readLinesCut(p).cut;
+      if (!poCut) await db.runAsync('delete from po_lines where po_id = ?', [p.id]);
       for (const l of p.lines) {
         if (moved()) return;
         await db.runAsync(
-          `insert into po_lines
+          poCut
+            ? PO_LINE_UPSERT_SQL
+            : `insert into po_lines
            (id, po_id, item_id, qty_ordered, qty_received, unit_cost)
            values (?, ?, ?, ?, ?, ?)`,
           [l.id, p.id, l.itemId, l.qtyOrdered, l.qtyReceived, l.unitCost],
@@ -669,10 +761,24 @@ export async function pullSnapshot(
           l.counted,
         ]);
       }
-      await db.runAsync(CYCLE_COUNT_STALE_LINES_DELETE_SQL, [
-        c.id,
-        JSON.stringify(c.lines.map((l) => l.id)),
-      ]);
+      // A count whose lines were cut keeps the lines already stored (the
+      // count screen's own read of the rest), and says how many it has: the
+      // snapshot carried the first 1,000 only (lines-cut.ts). A whole count is
+      // trimmed to what the snapshot lists, as before.
+      const cut = readLinesCut(c);
+      if (!cut.cut) {
+        await db.runAsync(CYCLE_COUNT_STALE_LINES_DELETE_SQL, [
+          c.id,
+          JSON.stringify(c.lines.map((l) => l.id)),
+        ]);
+      }
+      try {
+        await db.runAsync(COUNT_LINES_TOTAL_SET_SQL, [cut.total, c.id]);
+      } catch (e) {
+        // A display column that could not be added (db.ts addDisplayColumn):
+        // the lines are kept all the same, and the pull goes on.
+        console.warn('[sync] could not store a count line total', e);
+      }
     }
 
     // Bundles + components (replace on bundle id)
@@ -783,35 +889,53 @@ export async function pullSnapshot(
     }
 
     // Full pull: everything the server returned was just stamped with `now`,
-    // so an older stamp means "the server no longer lists this row".
-    if (since === null) {
-      // items are fetched with fetchAllRows server-side (paged past the
-      // PostgREST 1000-row cap), so an items payload is never truncated.
-      await db.runAsync(STALE_ITEMS_SWEEP_SQL, [now]);
+    // so an older stamp means "the server no longer lists this row". A pull of
+    // more pages does this once, after its last page (continuePagedPull): the
+    // later pages' rows are not here yet.
+    if (since === null && pagedFrom === null) {
       // bundles are ONE query with no explicit limit: at exactly max_rows we
       // cannot tell a complete set from a truncated page, and sweeping a
       // truncated page would delete live bundles on every full pull.
-      if (snap.bundles.length < POSTGREST_MAX_ROWS && !Array.isArray(snap.activeBundleIds)) {
-        await db.runAsync(STALE_BUNDLE_COMPONENTS_SWEEP_SQL, [now]);
-        await db.runAsync(STALE_BUNDLES_SWEEP_SQL, [now]);
-      }
-      // A cache adopted with no owner recorded: of the rows it found, only
-      // what this pull returned (stamped again above) and the counts this
-      // account still has an unsent entry for stay, whatever the guards above
-      // kept (see "Unconfirmed rows"). No-ops on a cache no adopt marked.
-      if (moved()) return;
-      await db.runAsync(UNCONFIRMED_PO_LINES_DELETE_SQL);
-      await db.runAsync(UNCONFIRMED_POS_DELETE_SQL);
-      await db.runAsync(UNCONFIRMED_COUNT_LINES_DELETE_SQL, [liveUserId]);
-      await db.runAsync(UNCONFIRMED_COUNTS_DELETE_SQL, [liveUserId]);
-      await db.runAsync(UNCONFIRMED_BUNDLE_COMPONENTS_DELETE_SQL);
-      await db.runAsync(UNCONFIRMED_BUNDLES_DELETE_SQL);
+      const sweepBundles =
+        snap.bundles.length < POSTGREST_MAX_ROWS && !Array.isArray(snap.activeBundleIds);
+      if (!(await fullPullEndSteps(db, now, sweepBundles, liveUserId, moved))) return;
     }
 
     if (moved()) return;
-    // The cursor, modules, permissions and warehouse scope are part of the
-    // same answer, so they are written only when the rows were.
-    await setMeta('last_synced_at', snap.serverTime);
+    // The server said its removal list was cut: the next pull is a full one.
+    // Set with this answer's own writes. A full pull needs no such flag (it
+    // reads everything), and clears one that is set once it has completed.
+    if (snap.removedCut === true && since !== null) {
+      await setMeta(FULL_PULL_OWED_META_KEY, '1');
+    }
+    if (pagedFrom !== null) {
+      // More pages follow: the cursor is written with the last of them, from
+      // this answer's serverTime, and this record says where to go on.
+      progress = {
+        v: 1,
+        t0: snap.serverTime,
+        stamp: now,
+        afterId: pagedFrom,
+        userId: liveUserId,
+        orgId: liveOrgId,
+        generation: generationAtRequest,
+        epoch: epochAtStart,
+        startedAt: now,
+        mode: since === null ? 'full' : 'delta',
+        since,
+        sweepBundles:
+          since === null &&
+          snap.bundles.length < POSTGREST_MAX_ROWS &&
+          !Array.isArray(snap.activeBundleIds),
+        stored: snap.items.length,
+      };
+      await setMeta(PULL_PROGRESS_META_KEY, serializeProgress(progress));
+    } else {
+      // The cursor, modules, permissions and warehouse scope are part of the
+      // same answer, so they are written only when the rows were.
+      await setMeta('last_synced_at', snap.serverTime);
+      if (since === null) await clearFullPullOwed();
+    }
     // ...and so is whose answer it was (cache-owner.ts). The reset and the
     // adopt above already recorded it before the request was sent, with any
     // photo clear still owed beside it, which this leaves as it is.
@@ -889,12 +1013,215 @@ export async function pullSnapshot(
   void rereadFailedEffectivePermissions();
   if (scopeChanged) refreshWarehouseScope();
 
-  return {
+  const summary = {
     items: snap.items.length,
     pos: snap.openPOs.length,
     counts: snap.openCycleCounts.length,
     bundles: snap.bundles.length,
   };
+  // The answer carried a next page: page one is in (above), and the rest
+  // follow, one transaction each, behind this same pull (syncNow's drain waits).
+  const firstPage = progress as PullProgress | null;
+  if (firstPage === null) return summary;
+  return continuePagedPull(db, firstPage, serializeProgress(firstPage), moved, summary);
+}
+
+type Db = Awaited<ReturnType<typeof getDb>>;
+type PullSummary = { items: number; pos: number; counts: number; bundles: number };
+
+/** An empty record reads as none (db.ts has no delete helper the pull can use). */
+async function dropPullProgress(db: Db, moved: () => boolean): Promise<void> {
+  await withDbTransaction(db, async () => {
+    if (moved()) return;
+    await setMeta(PULL_PROGRESS_META_KEY, '');
+  });
+}
+
+async function clearFullPullOwed(): Promise<void> {
+  if (((await getMeta(FULL_PULL_OWED_META_KEY)) ?? '') !== '') {
+    await setMeta(FULL_PULL_OWED_META_KEY, '');
+  }
+}
+
+/** Upsert a page's items under the pull's stamp; false when the pull has moved (stop). */
+async function writeItems(
+  db: Db,
+  items: SnapshotResponse['items'],
+  stamp: number,
+  moved: () => boolean,
+): Promise<boolean> {
+  for (const i of items) {
+    if (moved()) return false;
+    await db.runAsync(
+      `insert or replace into items
+       (id, sku, name, barcode, quantity_on_hand, unit_cost,
+        warehouse_id, item_type, last_synced_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        i.id,
+        i.sku,
+        i.name,
+        i.barcode ?? null,
+        i.quantityOnHand,
+        i.unitCost,
+        i.warehouseId,
+        i.itemType,
+        stamp,
+      ],
+    );
+  }
+  return true;
+}
+
+/**
+ * What a FULL pull deletes once every row it returned is in: the items, and
+ * the kits when the answer allowed it, that carry an older stamp, and the rows
+ * an adopted cache marked that the pull did not return. False when the pull
+ * has moved (stop). Run by the one-answer pull, and by the last page of a
+ * pull of several: never before.
+ */
+async function fullPullEndSteps(
+  db: Db,
+  stamp: number,
+  sweepBundles: boolean,
+  userId: string | null,
+  moved: () => boolean,
+): Promise<boolean> {
+  // items are fetched with fetchAllRows server-side (paged past the
+  // PostgREST 1000-row cap), so an items payload is never truncated.
+  await db.runAsync(STALE_ITEMS_SWEEP_SQL, [stamp]);
+  if (sweepBundles) {
+    await db.runAsync(STALE_BUNDLE_COMPONENTS_SWEEP_SQL, [stamp]);
+    await db.runAsync(STALE_BUNDLES_SWEEP_SQL, [stamp]);
+  }
+  // A cache adopted with no owner recorded: of the rows it found, only
+  // what this pull returned (stamped again above) and the counts this
+  // account still has an unsent entry for stay, whatever the guards above
+  // kept (see "Unconfirmed rows"). No-ops on a cache no adopt marked.
+  if (moved()) return false;
+  await db.runAsync(UNCONFIRMED_PO_LINES_DELETE_SQL);
+  await db.runAsync(UNCONFIRMED_POS_DELETE_SQL);
+  await db.runAsync(UNCONFIRMED_COUNT_LINES_DELETE_SQL, [userId]);
+  await db.runAsync(UNCONFIRMED_COUNTS_DELETE_SQL, [userId]);
+  await db.runAsync(UNCONFIRMED_BUNDLE_COMPONENTS_DELETE_SQL);
+  await db.runAsync(UNCONFIRMED_BUNDLES_DELETE_SQL);
+  return true;
+}
+
+/**
+ * Pages two and after of a paged pull, from the record: each its own
+ * transaction, its items written with the pull's stamp and the record moved on.
+ * The last page's transaction runs the end steps of its kind (a full pull's
+ * sweep and unconfirmed-row deletes), writes the cursor (page one's
+ * serverTime) and empties the record. Nothing destructive and no cursor write
+ * happens before it, so a pull that stops leaves the old cache plus fresher
+ * rows, and the record for the next pull to continue (snapshot-paging.ts).
+ *
+ * Stops, leaving the record: a page that fails or times out (a 429 included),
+ * a workspace or account that is not the record's, the cursor or the record
+ * changed under it. Stops and drops it: an answer that is not a later page.
+ * A wipe or an account change (moved) stops it as it stops any pull; the wipe
+ * clears the record (db.ts).
+ *
+ * Returns the pull's summary, or null as pullSnapshot does when it did not finish.
+ */
+async function continuePagedPull(
+  db: Db,
+  start: PullProgress,
+  startRaw: string,
+  moved: () => boolean,
+  base?: PullSummary,
+): Promise<PullSummary | null> {
+  let rec = start;
+  let raw = startRaw;
+  const full = rec.mode === 'full';
+  for (;;) {
+    if (moved()) return discardedByWipe();
+    // The same account and workspace as page one, or this is not its pull.
+    const live = await liveOutboxScope();
+    // The holds of the top of pullSnapshot, again: a pull of many pages
+    // runs for a long time. No request, no write, the record stays; the
+    // next pull's holds decide.
+    if (live.stepUpOwed) return null;
+    if (setUpHoldIn(live.userId)) return null;
+    if (!sameAccountAndWorkspace(rec, live)) {
+      console.warn('[sync] the account or workspace changed between snapshot pages; the pull was left for the next one');
+      return null;
+    }
+    let page: SnapshotResponse;
+    try {
+      page = await api<SnapshotResponse>(snapshotPath(rec.since, rec.afterId), {
+        ...(rec.userId ? { asUserId: rec.userId } : {}),
+        ...(rec.orgId ? { orgId: rec.orgId } : {}),
+      });
+      noteSnapshotForAdjustIds(page);
+      adjustSendGate.serverAnswered();
+    } catch (e) {
+      if (wasAnswered(e)) adjustSendGate.serverAnswered();
+      else adjustSendGate.noAnswer();
+      console.warn('[sync] snapshot page failed', e);
+      return null;
+    }
+    const verdict = readLaterPage(page, rec.afterId);
+    if (verdict.kind === 'not-a-page') {
+      // An older server answering the whole snapshot again, or an answer
+      // out of order: nothing of it is applied, the record goes, and the
+      // next tick starts clean.
+      console.warn('[sync] a snapshot page was not the next page; the pull was dropped');
+      await dropPullProgress(db, moved);
+      return null;
+    }
+    const last = verdict.next === null;
+    const next: PullProgress = last
+      ? rec
+      : { ...rec, afterId: verdict.next as string, stored: rec.stored + page.items.length };
+    let applied = false;
+    await withDbTransaction(db, async () => {
+      if (moved()) return;
+      // The record this pull is continuing is still there, and for a delta
+      // the cursor it asked from has not moved: a wipe clears both.
+      if ((await getMeta(PULL_PROGRESS_META_KEY)) !== raw) return;
+      if (rec.mode === 'delta' && (await getMeta('last_synced_at')) !== rec.since) return;
+      if (!(await writeItems(db, page.items, rec.stamp, moved))) return;
+      if (page.removedCut === true && rec.mode === 'delta') {
+        await setMeta(FULL_PULL_OWED_META_KEY, '1');
+      }
+      if (!last) {
+        if (moved()) return;
+        await setMeta(PULL_PROGRESS_META_KEY, serializeProgress(next));
+        applied = true;
+        return;
+      }
+      if (full && !(await fullPullEndSteps(db, rec.stamp, rec.sweepBundles, rec.userId, moved))) {
+        return;
+      }
+      if (moved()) return;
+      await setMeta('last_synced_at', rec.t0);
+      if (full) await clearFullPullOwed();
+      await setMeta(PULL_PROGRESS_META_KEY, '');
+      applied = true;
+    });
+    if (!applied) return moved() ? discardedByWipe() : null;
+    if (last) {
+      return {
+        items: rec.stored + page.items.length,
+        pos: base?.pos ?? 0,
+        counts: base?.counts ?? 0,
+        bundles: base?.bundles ?? 0,
+      };
+    }
+    rec = next;
+    raw = serializeProgress(next);
+  }
+}
+
+function discardedByWipe(): null {
+  // The switch, repair or sign-out that wiped the cache, or the account
+  // that signed in, gets a fresh pull: syncNow chains one after this sync.
+  console.warn(
+    '[sync] the cache was wiped, or the account changed, while the snapshot was loading; it was discarded',
+  );
+  return null;
 }
 
 export async function drainQueue(): Promise<{
@@ -992,19 +1319,136 @@ export async function drainQueue(): Promise<{
       }
     }
 
+    // F11-5 (adjust-operation.ts): how THIS adjustment is sent. A row never
+    // handed off goes with its own key as an operation id when the server said
+    // it accepts ids; a row whose outcome is unknown asks the server first.
+    // Everything else is today's request under today's rules.
+    let plan: AdjustSendPlan | null = null;
+    if (action.kind === ADJUST_STOCK_KIND) {
+      plan = planAdjustSend(
+        {
+          status: action.status,
+          createdAt: action.createdAt,
+          idempotencyKey: action.idempotencyKey,
+          sendsOpen: action.sendsOpen,
+          payload: action.payload,
+        },
+        { accepts: serverAcceptsAdjustIds(), now: Date.now() },
+      );
+      if (plan.kind === 'park') {
+        // Never sent (again): it may have been applied, so it is listed as
+        // not confirmed, with the reason it was not sent.
+        await markRejected(
+          action.id,
+          plan.why === 'too-old'
+            ? tooOldQueuedAdjustMessage(action.payload)
+            : plan.why === 'changed'
+              ? changedQueuedAdjustMessage(action.payload)
+              : unconfirmedQueuedAdjustMessage(action.payload),
+        );
+        forgetRowRefusal(action.idempotencyKey);
+        forgetAdjustRetryMarks(action.idempotencyKey);
+        forgetLostAnswers(action.idempotencyKey);
+        rejected += 1;
+        continue;
+      }
+      if (plan.kind === 'wait') {
+        // No snapshot answer of this run has said whether the server honours
+        // ids (the pull got an error, not its answer): the row is left as it
+        // is, and its scope's later adjustments wait behind it.
+        heldScopes.add(scopeOf(decision));
+        continue;
+      }
+      if (plan.kind === 'status-first') {
+        // The outcome of an earlier send is unknown. Wait out the backoff of
+        // the last lost answer, then ask the server whether the id was applied.
+        if (!lostAnswerDue(action.idempotencyKey, Date.now())) {
+          heldScopes.add(scopeOf(decision));
+          continue;
+        }
+        if (restartPaused) break;
+        let answer: ReturnType<typeof readStatusAnswer>;
+        try {
+          const res = await api(`/api/v1/stock-operations/quick-adjust/${plan.operationId}`, {
+            orgId: decision.orgId,
+            asUserId: decision.userId,
+          });
+          answer = readStatusAnswer(res, decision.orgId);
+        } catch (e) {
+          // The account changed at that moment: nothing was asked, nothing counted.
+          if (e instanceof OutboxSessionChangedError) continue;
+          answer = readStatusFailure(e);
+        }
+        if (answer === 'applied') {
+          // It was applied: the row is done. The next pull brings the item's
+          // new total (the answer carries none).
+          await markOk(action.id);
+          forgetRowRefusal(action.idempotencyKey);
+          forgetAdjustRetryMarks(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
+          ok += 1;
+          continue;
+        }
+        if (answer !== 'none') {
+          // No answer to the question: the row stays as it is, and is asked
+          // about again after a backoff. A 429 is not a lost answer.
+          if (answer === 'unavailable') {
+            const n = noteLostAnswer(action.idempotencyKey, Date.now());
+            if (adjustLostAnswersExhausted(n)) {
+              await markRejected(action.id, lostAnswersQueuedAdjustMessage(action.payload));
+              forgetRowRefusal(action.idempotencyKey);
+              forgetAdjustRetryMarks(action.idempotencyKey);
+              forgetLostAnswers(action.idempotencyKey);
+              rejected += 1;
+              continue;
+            }
+          }
+          heldScopes.add(scopeOf(decision));
+          failed += 1;
+          continue;
+        }
+        // Not recorded. At the cap of lost answers the question has now been
+        // asked once more and the row is parked rather than sent again.
+        if (adjustLostAnswersExhausted(lostAnswerCount(action.idempotencyKey))) {
+          await markRejected(action.id, lostAnswersQueuedAdjustMessage(action.payload));
+          forgetRowRefusal(action.idempotencyKey);
+          forgetAdjustRetryMarks(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
+          rejected += 1;
+          continue;
+        }
+        // Otherwise: send it again with the SAME id. The server answers
+        // replayed if it committed in the meantime, and holds a second send of
+        // the same id while the first is still being written.
+        plan = { kind: 'keyed', operationId: plan.operationId, first: false, request: '' };
+      }
+    }
+    const keyedPlan = plan?.kind === 'keyed' ? plan : null;
+    // A row that already left once with this id: its outcome is unknown until
+    // an answer says otherwise, so it stays 'sending' (never 'failed') through
+    // every answer that proves nothing.
+    const outcomeUnknown = keyedPlan !== null && action.status === 'sending';
+    // What markSending writes into the row with the hand-off (queue.ts).
+    const sendMark: { mark?: { keyed: { operationId: string; request: string } } | { strip: true } } =
+      keyedPlan?.first
+        ? { mark: { keyed: { operationId: keyedPlan.operationId, request: keyedPlan.request } } }
+        : plan?.kind === 'unkeyed' && plan.strip
+          ? { mark: { strip: true } }
+          : {};
+
     // Restart now is waiting to restart the app into an update
     // (pauseSyncForRestart): this row and the rest stay queued, untouched,
     // for the next drain. A restart cuts a send in flight.
     if (restartPaused) break;
     // Stamps a legacy row with this account, so it is never sent as another.
-    await markSending(action.id, { orgId: decision.orgId, userId: decision.userId });
+    await markSending(action.id, { orgId: decision.orgId, userId: decision.userId, ...sendMark });
     // When api() handed this row's request to fetch (null: not yet). Before
     // that moment nothing can have reached the server; an adjust_stock row's
     // failure is judged on it (adjust-outbox.ts), since its route cannot dedupe
     // a replay, and its "may still land" window starts there.
     let handedOffAt: number | null = null;
     try {
-      await sendOne(
+      const answer = await sendOne(
         action.kind,
         action.idempotencyKey,
         action.payload,
@@ -1012,17 +1456,26 @@ export async function drainQueue(): Promise<{
         () => {
           handedOffAt = Date.now();
         },
+        keyedPlan?.operationId ?? null,
       );
+      // Written once, either way. An answer that does not echo the id is a
+      // server that does not honour ids: none is sent again this run.
+      if (keyedPlan && readPostAnswer(answer, keyedPlan.operationId) === 'not-honoured') {
+        noteServerIgnoredAdjustId();
+      }
       await markOk(action.id);
       // Out of the queue: its kept-refusal mark goes with it.
       forgetRowRefusal(action.idempotencyKey);
       forgetAdjustRetryMarks(action.idempotencyKey);
+      forgetLostAnswers(action.idempotencyKey);
       ok += 1;
     } catch (e) {
       // The account changed between the decision above and the moment api()
       // read the bearer: nothing left the device. Back in the queue, untouched.
       if (e instanceof OutboxSessionChangedError) {
-        await markHeld(action.id, true);
+        // A row whose outcome is unknown stays 'sending': markHeld would put it
+        // back as an ordinary pending row.
+        if (!outcomeUnknown) await markHeld(action.id, true);
         continue;
       }
       const msg = e instanceof Error ? e.message : String(e);
@@ -1035,11 +1488,16 @@ export async function drainQueue(): Promise<{
       // have been; each parked row names the item and the change, so the
       // operator knows what to check.
       if (action.kind === ADJUST_STOCK_KIND) {
-        const verdict = adjustDrainVerdict(e, {
+        const verdict = adjustVerdictFor(keyedPlan !== null, e, {
           accountDisabled: getAccountDisabled(),
           handedOff: handedOffAt !== null,
           setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
         });
+        // A keyed row's answer that proves nothing about an earlier send leaves
+        // the row 'sending' (outcomeUnknown above): no markFailed.
+        const keepSending = async () => {
+          if (!outcomeUnknown) await markFailed(action.id, msg, refused);
+        };
         // The retry cap (adjust-outbox.ts, N28, N56): refusals before any
         // write, counted IN A ROW for this row only. A 429 is never counted: it
         // waits out a backoff above, and holds its scope's later adjustments in
@@ -1058,22 +1516,49 @@ export async function drainQueue(): Promise<{
         }
         if (gaveUp) {
           // Settle this send's record first, as a retried one is, then park.
-          await markFailed(action.id, msg, refused);
-          await markRejected(action.id, gaveUpQueuedAdjustMessage(action.payload));
+          await keepSending();
+          // "Nothing was changed" is true only of a row never sent before.
+          await markRejected(
+            action.id,
+            outcomeUnknown
+              ? lostAnswersQueuedAdjustMessage(action.payload)
+              : gaveUpQueuedAdjustMessage(action.payload),
+          );
           forgetRowRefusal(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
           rejected += 1;
+        } else if (verdict === 'conflict') {
+          // The id belongs to another change on the server: nothing was
+          // written by this send, and it is never sent again.
+          await markRejected(action.id, conflictQueuedAdjustMessage(action.payload));
+          forgetRowRefusal(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
+          rejected += 1;
+        } else if (verdict === 'unknown') {
+          // Keyed, handed off, and no answer that proves either way. NOT
+          // parked: the row stays 'sending' with its id, the link is probed
+          // by the next pull, and then the status route is asked.
+          adjustSendGate.noAnswer();
+          const itemId = typeof action.payload.itemId === 'string' ? action.payload.itemId : '';
+          if (itemId) unconfirmedStock.recordUnconfirmed(itemId, handedOffAt ?? Date.now());
+          noteLostAnswer(action.idempotencyKey, Date.now());
+          heldScopes.add(scopeOf(decision));
+          failed += 1;
         } else if (verdict === 'failed') {
           // Provably not written (a 401 on a live account, a framework 404, a
           // send that never left the phone, a 429): this scope's later
           // adjustments wait for the next pass, where this one goes first
           // again, so they keep the order they were made in (N61).
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg, refused);
+          await keepSending();
           failed += 1;
         } else if (verdict === 'held-for-set-up') {
           // Refused at the permission check, before any write: kept for the
           // authenticator check (drain-failure.ts), and this scope's later
           // adjustments wait behind it, as below.
+          // A keyed row too, even one left 'sending': the route looks the id up
+          // BEFORE its permission check, so this refusal proves the id is not
+          // recorded, and the row is provably not written.
           noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
           heldScopes.add(scopeOf(decision));
           await markFailed(action.id, msg, refused);
@@ -1084,7 +1569,7 @@ export async function drainQueue(): Promise<{
           // send gate stays open. The row stays queued, and this scope's later
           // adjustments wait for the next pass.
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg, refused);
+          await keepSending();
           failed += 1;
         } else if (verdict === 'unconfirmed') {
           // The link just lost an answer: no further adjustment is handed off
@@ -1106,6 +1591,7 @@ export async function drainQueue(): Promise<{
             refusedQueuedAdjustMessage(action.payload, queuedAdjustRefusalReason(e, msg)),
           );
           forgetRowRefusal(action.idempotencyKey);
+          forgetLostAnswers(action.idempotencyKey);
           rejected += 1;
         }
         continue;
@@ -1153,7 +1639,9 @@ async function sendOne(
   scope: OutboxSendScope,
   /** Called by api() as the request is handed to fetch (adjust_stock only). */
   onSend: () => void,
-): Promise<void> {
+  /** adjust_stock only: the operation id to send with the request (adjust-operation.ts). */
+  operationId: string | null = null,
+): Promise<unknown> {
   switch (kind) {
     case 'receive_po_line': {
       const poId = String(payload.poId ?? '');
@@ -1199,13 +1687,14 @@ async function sendOne(
       const { itemId, body } = parseQueuedAdjust(payload);
       // Encoded: the id comes from the device's own SQLite, and a path segment
       // is all it may ever be.
-      await api(`/api/v1/items/${encodeURIComponent(itemId)}/adjust`, {
+      return api(`/api/v1/items/${encodeURIComponent(itemId)}/adjust`, {
         method: 'POST',
-        body,
+        // The id is added only when the plan keyed this send; without one the
+        // body is today's, byte for byte.
+        body: operationId === null ? body : { ...body, operationId },
         ...scope,
         onSend,
       });
-      return;
     }
     case 'size_count_event': {
       // RETIRED 2026-08-24 with the mobile size-count screens. Kept as a

@@ -57,7 +57,8 @@ vi.mock('@/server/services/returns-requester', () => ({
 function table(name: string, single: Answer, list: Answer = { data: [], error: null }) {
   const q: Record<string, unknown> = {};
   const self = () => q;
-  for (const m of ['select', 'eq', 'is']) q[m] = self;
+  // Re-pinned by fix/portal-opens-the-first-accepted-customer: the reads are ordered, bounded and batched, so the stub answers order, limit and in with lists.
+  for (const m of ['select', 'eq', 'is', 'in', 'order', 'limit']) q[m] = self;
   q.update = () => {
     state.updates.push(name);
     return q;
@@ -96,12 +97,22 @@ vi.mock('@/lib/supabase/admin', () => ({
           },
         );
       }
-      if (name === 'organization_modules') return table(name, state.modules);
-      if (name === 'organizations') {
-        return table(name, {
-          data: { name: 'Example Supplier', logo_url: null, plan: null, access_tier: 'business' },
-          error: null,
+      if (name === 'organization_modules')
+        return table(name, state.modules, {
+          data: state.modules.data ? [{ organization_id: ORG, ...(state.modules.data as object) }] : [],
+          error: state.modules.error,
         });
+      if (name === 'organizations') {
+        return table(
+          name,
+          { data: null, error: null },
+          {
+            data: [
+              { id: ORG, name: 'Example Supplier', logo_url: null, plan: null, access_tier: 'business' },
+            ],
+            error: null,
+          },
+        );
       }
       return table(name, { data: null, error: null });
     },

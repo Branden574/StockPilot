@@ -186,17 +186,19 @@ create temp table fn (name text primary key, sig text, param text, line boolean,
 -- d7dd701430f6e6835d9fbe73cff5df45): its picker check asks the definer-only twin, one line
 -- tagged -- S53, so both its values carry that line; 0508 R3 proves it is the only change.
 insert into fn (name, sig, param, line, call, old_md5, new_md5) values
-  ('approve_order_request',       'public.approve_order_request(uuid)',             'p_id',       false, 'select public.approve_order_request(%L)',                         '0fb614dd15db280a97641ae0ac2673b0', '96e1b3bac997a88e9ac7e230d14f43af'),
-  ('approve_partial',             'public.approve_partial(uuid)',                   'p_id',       false, 'select public.approve_partial(%L)',                               '897c53295f88b0bac7dcc03edd07211f', '155e9e7985033b6030248760261a6a9c'),
+  -- Re-pinned by 0613: approve_order_request, approve_partial, complete_picking and complete_picking_with_racks each gain the session check 0613 adds first, so their new md5 (96e1b3ba->44afdfe7, 155e9e79->e83771e7, 5fa9ac1d->3f70b04d, e0c4f784->e451f778) and the body left once the S88 block is out (0fb614dd->adcd8cfc, 897c5329->eb78ae03, 9d9eb27f->28106e5f, 7ae7dcb1->8408ec8d) moved.
+  ('approve_order_request',       'public.approve_order_request(uuid)',             'p_id',       false, 'select public.approve_order_request(%L)',                         'adcd8cfc9796e049a7462788cbff2440', '44afdfe7c3952a7eea4a9bf39a90a203'),
+  ('approve_partial',             'public.approve_partial(uuid)',                   'p_id',       false, 'select public.approve_partial(%L)',                               'eb78ae033ad1829fffd86386ac4dcb83', 'e83771e70fc3a8448f3f7a541c60eb83'),
   ('assign_picking',              'public.assign_picking(uuid, uuid)',              'p_order_id', false, 'select public.assign_picking(%L, ''58800000-0000-0000-0000-0000000000a2'')', '707b990038d585a9830c84215ac997b7', '5ed9b12743ea8c600d57d7dec692766d'),
   ('cancel_order_request',        'public.cancel_order_request(uuid, text)',        'p_id',       false, 'select public.cancel_order_request(%L, ''Plans changed'')',       'dfbd31ed1083df82ae6de3cbb13b6c27', 'bf4aefeecb77b031edfda0414a507be8'),
-  ('claim_picking',               'public.claim_picking(uuid)',                     'p_order_id', false, 'select public.claim_picking(%L)',                                 '8a7b50496e509034589757d1836a5276', 'e1329412b97a4f9607a1fb74e05fe175'),
+  -- Re-pinned by 0617: claim_picking, release_picking, partial_pick_line, complete_picking and complete_picking_with_racks each gain the items:update check 0617 adds after the warehouse check, so their new md5 moved (claim e1329412->441d3174, release aff6a6db->2212fb51, partial_pick_line 9e5f2eb1->dcf9652b, complete_picking 3f70b04d->f00b10fe, complete_picking_with_racks e451f778->bbaaee51) and R1 takes that check out before the S88 block (its test H2 proves it is the only change).
+  ('claim_picking',               'public.claim_picking(uuid)',                     'p_order_id', false, 'select public.claim_picking(%L)',                                 '8a7b50496e509034589757d1836a5276', '441d317457b5c0b191dfa241df9fd904'),
   ('close_partial',               'public.close_partial(uuid)',                     'p_id',       false, 'select public.close_partial(%L)',                                 '44852737eedc1959e887b8621925d157', 'f0097da454213eaad6e384b3b0e59e4a'),
-  ('complete_picking',            'public.complete_picking(uuid)',                  'p_order_id', false, 'select public.complete_picking(%L)',                              '9d9eb27f250340a129eb121ae13b1c2a', '5fa9ac1daa95f6d803287baf478c3f79'),
-  ('complete_picking_with_racks', 'public.complete_picking_with_racks(uuid, jsonb)', 'p_order_id', false, 'select public.complete_picking_with_racks(%L, null)',           '7ae7dcb184f062e4cc5606ab09fcaf4b', 'e0c4f78444e5e07789b529574216826f'),
+  ('complete_picking',            'public.complete_picking(uuid)',                  'p_order_id', false, 'select public.complete_picking(%L)',                              '28106e5facf734c85e448e4bb0f0cab1', 'f00b10fee7f753db314532f880175ff7'),
+  ('complete_picking_with_racks', 'public.complete_picking_with_racks(uuid, jsonb)', 'p_order_id', false, 'select public.complete_picking_with_racks(%L, null)',           '8408ec8da49137574f82db0c539fc598', 'bbaaee512e470117a6cc3a5509bc7bc8'),
   ('confirm_physical_signature',  'public.confirm_physical_signature(uuid, text)',  'p_id',       false, 'select public.confirm_physical_signature(%L, ''Pat Example'')',  'c0d1c11d31dd86e072f05b72f299535c', '2954db8b4084e9700afa224bfda85612'),
-  ('partial_pick_line',           'public.partial_pick_line(uuid, numeric)',        'p_line_id',  true,  'select public.partial_pick_line(%L, 1)',                          'b52a9877d54f13fb17ba44dafe5645c9', '9e5f2eb13fb654a7629b2abdbe51d131'),
-  ('release_picking',             'public.release_picking(uuid)',                   'p_order_id', false, 'select public.release_picking(%L)',                               '3bc3fd32fc55140863258c74d00b5546', 'aff6a6db7c9639469b91695e03e71001'),
+  ('partial_pick_line',           'public.partial_pick_line(uuid, numeric)',        'p_line_id',  true,  'select public.partial_pick_line(%L, 1)',                          'b52a9877d54f13fb17ba44dafe5645c9', 'dcf9652b8a1032b6e2e6954fe2ec5e9d'),
+  ('release_picking',             'public.release_picking(uuid)',                   'p_order_id', false, 'select public.release_picking(%L)',                               '3bc3fd32fc55140863258c74d00b5546', '2212fb51d8a653424be0ecb327f526f4'),
   ('reopen_picking',              'public.reopen_picking(uuid, text)',              'p_id',       false, 'select public.reopen_picking(%L, ''Recount'')',                   '038f268fda24b0c1615f6d02fda73cf5', 'a5db242dbec47f6e74404fbc9bae3fb6'),
   ('resume_fulfillment',          'public.resume_fulfillment(uuid)',                'p_id',       false, 'select public.resume_fulfillment(%L)',                            'ce593a9203c41c1a7311b1af27d4cbd3', '2358dd33a5230f3719bb9d72c52f01fb');
 
@@ -425,7 +427,7 @@ select is(
 
 -- ══ R. One change per function ═══════════════════════════════════════════
 select is(
-  (select string_agg(f.name || '=' || md5(p.prosrc) || '|' || md5(replace(p.prosrc, pg_temp.block(f.name), ''))
+  (select string_agg(f.name || '=' || md5(p.prosrc) || '|' || md5(replace(replace(p.prosrc, E'  -- The permission the web asks for this action: items:update, through\n  -- has_permission (a per-person or per-role setting applies), as well as\n  -- the warehouse access above.\n  if not public.has_permission(v_req.organization_id, ''items:update'') then\n    raise exception ''forbidden'' using errcode = ''42501'';\n  end if;\n', ''), pg_temp.block(f.name), ''))
                      || '|' || ((length(p.prosrc) - length(replace(p.prosrc, pg_temp.block(f.name), ''))) / length(pg_temp.block(f.name)))::text,
                      E'\n' order by f.name)
      from fn f join pg_proc p on p.oid = to_regprocedure(f.sig)),

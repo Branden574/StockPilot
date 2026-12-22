@@ -68,8 +68,14 @@ const ROW_ACTIONS =
 export function TagsManager({
   initial,
   title = 'Tags',
+  canManage = true,
 }: {
   initial: TagManagerRow[];
+  /** Whether the caller holds categories:manage, which every tag write asks
+   *  (TagsService create, update and delete). Without it the page lists tags
+   *  and offers no New tag, Edit or Delete. The page passes it; the default
+   *  keeps a caller that omits it showing the controls. */
+  canManage?: boolean;
   /** The page's h1: "Tags", or the org's Settings > Navigation rename of the
    *  sidebar entry, resolved by the page (PLAN rule 10). */
   title?: string;
@@ -125,9 +131,11 @@ export function TagsManager({
           </span>
         }
         primaryAction={
-          <Button variant="gradient" onClick={openNew}>
-            <Plus className="h-4 w-4" /> New tag
-          </Button>
+          canManage ? (
+            <Button variant="gradient" onClick={openNew}>
+              <Plus className="h-4 w-4" /> New tag
+            </Button>
+          ) : undefined
         }
       />
 
@@ -135,7 +143,11 @@ export function TagsManager({
         <EmptyState
           icon={TagsIcon}
           title="No tags yet"
-          description="Tags add a flexible label layer on top of categories. Apply many tags per item and pull them into bulk actions. Use the New tag button above to add one."
+          description={
+            canManage
+              ? 'Tags add a flexible label layer on top of categories. Apply many tags per item and pull them into bulk actions. Use the New tag button above to add one.'
+              : 'Tags add a flexible label layer on top of categories. Apply many tags per item and pull them into bulk actions.'
+          }
         />
       ) : (
         <div className="border-border bg-card min-w-0 overflow-hidden rounded-lg border">
@@ -151,32 +163,40 @@ export function TagsManager({
                   className="h-2.5 w-2.5 shrink-0 rounded-full"
                   style={{ backgroundColor: tagColor(tag.color) }}
                 />
-                <button
-                  type="button"
-                  onClick={() => openEdit(tag)}
-                  className="text-foreground hover:text-accent min-w-0 flex-1 rounded-sm text-left text-[13.5px] font-medium transition-colors [overflow-wrap:anywhere]"
-                >
-                  {tag.name}
-                </button>
+                {canManage ? (
+                  <button
+                    type="button"
+                    onClick={() => openEdit(tag)}
+                    className="text-foreground hover:text-accent min-w-0 flex-1 rounded-sm text-left text-[13.5px] font-medium transition-colors [overflow-wrap:anywhere]"
+                  >
+                    {tag.name}
+                  </button>
+                ) : (
+                  <span className="text-foreground min-w-0 flex-1 text-left text-[13.5px] font-medium [overflow-wrap:anywhere]">
+                    {tag.name}
+                  </span>
+                )}
                 <span className="text-muted-foreground shrink-0 font-mono text-[12px] tabular-nums">
                   {tag.usage_count} item{tag.usage_count === 1 ? '' : 's'}
                 </span>
                 {/* Edit and Delete show on hover with a mouse, and always on
                     touch and for the keyboard (CONFLICTS D18): with a fine
                     pointer they hide until the row is hovered or holds focus. */}
-                <div className={ROW_ACTIONS}>
-                  <Button variant="ghost" size="sm" onClick={() => openEdit(tag)}>
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setDeleteTarget(tag)}
-                    aria-label={`Delete ${tag.name}`}
-                  >
-                    <Trash2 className="text-muted-foreground h-4 w-4" />
-                  </Button>
-                </div>
+                {canManage ? (
+                  <div className={ROW_ACTIONS}>
+                    <Button variant="ghost" size="sm" onClick={() => openEdit(tag)}>
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setDeleteTarget(tag)}
+                      aria-label={`Delete ${tag.name}`}
+                    >
+                      <Trash2 className="text-muted-foreground h-4 w-4" />
+                    </Button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

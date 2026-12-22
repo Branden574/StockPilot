@@ -27,6 +27,7 @@
 --    where schemaname = 'public' and tablename = '<table>' and policyname = '<policy>';
 --   select md5(pg_get_functiondef('public.<function>(<argument types>)'::regprocedure));
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 select plan(23);
 
 -- ── SELECT policies ──────────────────────────────────────────────────
@@ -45,7 +46,7 @@ select is(
 select is(
   (select md5(qual) from pg_policies
     where schemaname = 'public' and tablename = 'warehouses' and policyname = 'warehouses_select'),
-  '1532d88af95f886876a0469232ffa5ba',
+  '035001f3d978860dea387447b28c98e4',
   'warehouses_select is the policy canReadWarehouse restates'
 );
 select is(

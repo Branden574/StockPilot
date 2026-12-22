@@ -32,6 +32,7 @@ import { describe, expect, it } from 'vitest';
  *      the lock and hands the data hooks nobody while it holds; push is
  *      unbound once per hold; its reads never wait for the sync.
  */
+// Re-pinned by phone/sitting-1215-c: the snapshot request has a second site (later pages), held by both checks first.
 
 const MOBILE_ROOT = path.resolve(__dirname, '../..');
 const read = (rel: string) => readFileSync(path.join(MOBILE_ROOT, rel), 'utf8');
@@ -362,7 +363,18 @@ describe('3. the sync and both outbox drains hold on the same answer', () => {
       /api<SnapshotResponse>\(/.test(codeOnly(read(rel))),
     );
     expect(pulls).toEqual(['src/lib/sync.ts']);
-    expect(code('src/lib/sync.ts').match(/api<SnapshotResponse>\(/g)).toHaveLength(1);
+    expect(code('src/lib/sync.ts').match(/api<SnapshotResponse>\(/g)).toHaveLength(2);
+    expect(pull.match(/api<SnapshotResponse>\(/g)).toHaveLength(1);
+    expect(functionText('src/lib/sync.ts', 'continuePagedPull')).toContain(
+      'api<SnapshotResponse>(',
+    );
+    expect(pull.indexOf('continuePagedPull(')).toBeGreaterThan(setUp);
+    const later = functionText('src/lib/sync.ts', 'continuePagedPull');
+    const heldOne = later.indexOf('if (live.stepUpOwed) return null;');
+    const heldTwo = later.indexOf('if (setUpHoldIn(live.userId)) return null;');
+    expect(heldOne).toBeGreaterThan(later.indexOf('await liveOutboxScope()'));
+    expect(heldTwo).toBeGreaterThan(heldOne);
+    expect(later.indexOf('api<SnapshotResponse>(')).toBeGreaterThan(heldTwo);
   });
 
   it('the count drain settles nothing and sends nothing through the same module', () => {
@@ -467,6 +479,8 @@ describe('5. the whole set: every place the phone reads the level, the factors o
     'src/lib/auth-context.tsx':
       'the gate, the code check, the reconcile wiring and the set-up hold (sections 1, 4 and 7)',
     'src/lib/auth-storage.ts': 'the stored session says whether the code is owed (section 3)',
+    'src/lib/membership-read-after-live-401.ts':
+      'asks for one membership read after a live account probe, and not while the could-not-check hold is up (reads setUpHoldIn)',
     'src/lib/mfa-level.ts': 'the rule, read from a session (mfa-level.test.ts)',
     'src/lib/mfa-reconcile.ts': "the gate against the server's list (mfa-reconcile.test.ts)",
     'src/lib/onboarding.ts':

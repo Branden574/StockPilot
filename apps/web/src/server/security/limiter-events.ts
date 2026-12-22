@@ -46,18 +46,26 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'public-order-read:ip:': { family: 'public_order', source: 'web' },
   'public-order-read:token:': { family: 'public_order', source: 'web' },
   'public-order-location:ip:': { family: 'public_order', source: 'web' },
+  // The confirm press of an order request, by address.
+  'public-order-confirm:ip:': { family: 'public_order', source: 'web' },
   // The public return request form and its page.
   'public-return-request:': { family: 'public_return', source: 'web' },
   'public-return-request:token:': { family: 'public_return', source: 'web' },
   'public-return-page:': { family: 'public_return', source: 'web' },
   'public-return-options:ip:': { family: 'public_return', source: 'web' },
   'public-return-options:token:': { family: 'public_return', source: 'web' },
+  // The new-link request on the page that says a return link is not active.
+  'public-return-link:ip:': { family: 'public_return', source: 'web' },
+  'public-return-link:token:': { family: 'public_return', source: 'web' },
+  'public-return-link:order:': { family: 'public_return', source: 'web' },
   // The public catalog's photos.
   'public-catalog-thumbnails:ip:': { family: 'public_catalog', source: 'web' },
   // Links that open one record with no account: maintenance share, order signature.
   'maintenance:share:token:': { family: 'share_link', source: 'web' },
   'maintenance:share:ip:': { family: 'share_link', source: 'web' },
   'order-sign:': { family: 'share_link', source: 'web' },
+  // The item page a printed label's code opens, by address.
+  'public-item:ip:': { family: 'share_link', source: 'web' },
   // Unsubscribe links from email.
   'unsubscribe:link:': { family: 'unsubscribe', source: 'web' },
   'unsubscribe:ip:': { family: 'unsubscribe', source: 'web' },
@@ -87,8 +95,6 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'public-api-ip:': { family: 'public_api', source: 'api' },
   // A shipping provider's webhook, by address, before its signature is checked.
   'easypost-webhook:': { family: 'webhook', source: 'api' },
-  // The public ISBN lookup, by address.
-  'books-lookup:': { family: 'isbn_lookup', source: 'web' },
 };
 
 const RECORDED_AT_CALL_SITE =
@@ -98,6 +104,8 @@ const RECOVERY_RECORDED_AT_CALL_SITE =
 const SIGNED_IN = "A signed-in member's own limit: a fast worker is not an attack.";
 const ORGANIZATION_CAP = "An organization's own daily cap, reached by its signed-in members.";
 const ALERT_PACING = 'Paces an alert this server sends, not a request anyone made.';
+const INVITE_TOKEN_HOLDER =
+  "A holder of a live invite's own limit (per invite and per invited address): not an anonymous public endpoint, so its refusals are not counted as automated traffic.";
 const PLATFORM_ADMIN = "A platform admin's own limit.";
 const API_KEY = "A working API key's own per-key limit: the organization's own integration.";
 
@@ -137,6 +145,10 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   // member in the organization, and per acting admin.
   'pwreset-admin:': SIGNED_IN,
   'pwreset-admin-by:': SIGNED_IN,
+  // An admin's invitation emails (team invite, resend, portal customer
+  // invite): the acting admin's own count, and the organization's.
+  'invite-mail-admin-by:': SIGNED_IN,
+  'invite-mail-org:': ORGANIZATION_CAP,
   'emailchange:': SIGNED_IN,
   'emailchange-target:': SIGNED_IN,
   'emailchange-resend:': SIGNED_IN,
@@ -150,6 +162,12 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'account-delete-password:': SIGNED_IN,
   'account-delete-code-send:': SIGNED_IN,
   'account-delete-code-check:': SIGNED_IN,
+  // The invite sign-up's emailed code (server/lib/invite-signup-credential.ts):
+  // sends and checks, per invite and per invited address. Signed out, but it
+  // needs a live invite token, and a refusal only means the person asked for
+  // or tried too many codes.
+  'invite-signup-send:': INVITE_TOKEN_HOLDER,
+  'invite-signup-check:': INVITE_TOKEN_HOLDER,
   'auth-note:in:': SIGNED_IN,
   'auth-note:out:': SIGNED_IN,
   'auth-note:user:': SIGNED_IN,
@@ -171,6 +189,12 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'upload-scan:all:': 'A ceiling on files this server sends to its own scanner, for everyone; past it a file is recorded as not scanned.',
   // The hourly passkey check's email of a sign-in it ended (one a day per
   // account; server/security/passkey-detector.ts).
+  // The authenticator change mails (server/security/authenticator-change-mails.ts):
+  // a lease and a try count on one part of one recorded row. Not a request
+  // anyone made; a refusal only means the part is being handled or was tried
+  // enough.
+  'auth-change-lease:': ALERT_PACING,
+  'auth-change-tries:': ALERT_PACING,
   'passkey-detector-email:': ALERT_PACING,
   // The same check's word that the platform settings row is missing (read as
   // off): once a day for everyone (`...:all`).
@@ -189,6 +213,11 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   // A refused attestation format of a new passkey (server/security/passkeys.ts):
   // once an hour per format, the format a word from a fixed list.
   'passkey-format-report:': ALERT_PACING,
+  // Reports that the app's permission for a confirmation was not written, or
+  // that the confirmation failed on the service's side after it was
+  // (server/security/factor-confirm-permission.ts): once an hour per account.
+  'factor-confirm-report:': ALERT_PACING,
+  'factor-confirm-refused-report:': ALERT_PACING,
   'passkeys-records-missing-report:': ALERT_PACING,
   'passkeys-records-missing-report:function:': ALERT_PACING,
   // The report-only Content Security Policy's report endpoint
@@ -200,11 +229,14 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
     "Paces the posts from one address that may write report lines to the log (30 per 10 minutes, at most 2 lines each); a refusal drops sample lines, not a request anyone needs answered.",
   // The platform console.
   'org-delete:': PLATFORM_ADMIN,
+  'platform-account-recovery:': PLATFORM_ADMIN,
   'org-passphrase-rotate:': PLATFORM_ADMIN,
   // A working API key.
   'api-key:': API_KEY,
   // Organization-wide caps.
   'ai-chat-org:': ORGANIZATION_CAP,
+  'ai-vision-org:': ORGANIZATION_CAP,
+  'books-lookup-model-org:': ORGANIZATION_CAP,
   'ai-shelf-scan-org:': ORGANIZATION_CAP,
   'size-count-scan-org:': ORGANIZATION_CAP,
   'exceptions-check-now:org:': ORGANIZATION_CAP,
@@ -217,6 +249,8 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'ai-shelf-scan:': SIGNED_IN,
   'ai-vision:': SIGNED_IN,
   'avatar:set:': SIGNED_IN,
+  'books-lookup-model:user:': SIGNED_IN,
+  'books-lookup:user:': SIGNED_IN,
   'catalog-thumbnails:user:': SIGNED_IN,
   'client-error:': SIGNED_IN,
   'customer-status:': SIGNED_IN,
@@ -256,8 +290,10 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'maintenance:finalize:': SIGNED_IN,
   'maintenance:upload:': SIGNED_IN,
   'maintenance:share-link:': SIGNED_IN,
+  'list-page:': SIGNED_IN,
   'member-category-access:': SIGNED_IN,
   'member-role:': SIGNED_IN,
+  'mobile-snapshot-pages:user:': SIGNED_IN,
   'mobile-snapshot:user:': SIGNED_IN,
   'movement-note:': SIGNED_IN,
   'order-add-lines:': SIGNED_IN,
@@ -293,6 +329,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'size-count-scan:': SIGNED_IN,
   'size-count-training:': SIGNED_IN,
   'stock-adjust:': SIGNED_IN,
+  'stock-operation-status:': SIGNED_IN,
   'stock-remove:': SIGNED_IN,
   'stock-transfer:': SIGNED_IN,
   'support:user:': SIGNED_IN,

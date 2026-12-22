@@ -393,7 +393,7 @@ describe('order screen: words, roles and states survive the restyle', () => {
     'PROOF OF DELIVERY',
     'Add proof',
     'Available once the order is out for delivery or completed.',
-    'Managers can add proof of delivery here.',
+    'Proof of delivery is added by people who can approve orders in this warehouse.',
     'No attachments yet.',
     'Open',
     'Delete attachment',
@@ -448,7 +448,8 @@ describe('order screen: words, roles and states survive the restyle', () => {
     );
   });
 
-  it('a proof tile opens as a named button; delete is a named 44pt button, managers only, off offline', () => {
+  // Re-pinned by 0576
+  it('a proof tile opens as a named button; delete is a named 44pt button, for approvers of the warehouse only, off offline', () => {
     const { sf, all } = treeOf(FILES.order);
     // openAttachment signs an expiring link again before it opens it
     // (lib/stored-file-link.ts), so the tile starts it with `void`.
@@ -473,7 +474,7 @@ describe('order screen: words, roles and states survive the restyle', () => {
       /\n {2}tileDelete: \{\s*minWidth: MIN_TAP,\s*minHeight: MIN_TAP,/,
     );
     expect(flat(codeOnly(sourceOf(FILES.order)))).toContain(
-      '{isManager ? ( <Pressable onPress={() => void deleteAttachment(a)}',
+      '{canChangeAttachments ? ( <Pressable onPress={() => void deleteAttachment(a)}',
     );
   });
 

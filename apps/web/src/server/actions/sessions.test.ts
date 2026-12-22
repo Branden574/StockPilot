@@ -1,3 +1,4 @@
+// Re-pinned by feat/private-realtime-channels-web: the sessions message goes through broadcastSessionsRevoked(userId, payload).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -43,11 +44,11 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 /** The database calls and the broadcast, in the order they happen. */
 const calls: string[] = [];
-const broadcastToChannel = vi.fn(async () => {
+const broadcastSessionsRevoked = vi.fn(async () => {
   calls.push('broadcast');
 });
 vi.mock('@/lib/realtime/broadcast', () => ({
-  broadcastToChannel: (...args: unknown[]) => broadcastToChannel(...(args as [])),
+  broadcastSessionsRevoked: (...args: unknown[]) => broadcastSessionsRevoked(...(args as [])),
 }));
 const OTHER_A = '55555555-5555-4555-8555-555555555555';
 const OTHER_B = '66666666-6666-4666-8666-666666666666';
@@ -107,7 +108,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   rpc.mockClear();
-  broadcastToChannel.mockClear();
+  broadcastSessionsRevoked.mockClear();
   calls.length = 0;
   listed = [];
   listError = null;
@@ -142,14 +143,11 @@ describe('revokeOtherSessionsAction — which session it keeps', () => {
     expect(rpc).toHaveBeenCalledWith('revoke_my_other_sessions', {
       p_keep_session_id: FIXTURE_SESSION_ID,
     });
-    expect(broadcastToChannel).toHaveBeenCalledTimes(1);
-    expect(broadcastToChannel).toHaveBeenCalledWith(
-      'user:11111111-1111-4111-8111-111111111111:sessions',
-      'revoked',
-      { sessionIds: [OTHER_A, OTHER_B] },
+    expect(broadcastSessionsRevoked).toHaveBeenCalledTimes(1);
+    expect(broadcastSessionsRevoked).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { sessionIds: [OTHER_A, OTHER_B] },
     );
     // The kept session is live: it never goes out on the public channel.
-    expect(JSON.stringify(broadcastToChannel.mock.calls)).not.toContain(FIXTURE_SESSION_ID);
+    expect(JSON.stringify(broadcastSessionsRevoked.mock.calls)).not.toContain(FIXTURE_SESSION_ID);
     expect(warn.mock.calls.some((c: unknown[]) => INSECURE_USER_WARNING.test(String(c[0])))).toBe(
       false,
     );
@@ -169,7 +167,7 @@ describe('revokeOtherSessionsAction — which session it keeps', () => {
     const res = await revokeOtherSessionsAction();
     expect(res.ok).toBe(false);
     expect(calls).toEqual(['list_my_sessions', 'revoke_my_other_sessions']);
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('no other device: nothing to name, nothing broadcast', async () => {
@@ -179,7 +177,7 @@ describe('revokeOtherSessionsAction — which session it keeps', () => {
     expect(rpc).toHaveBeenCalledWith('revoke_my_other_sessions', {
       p_keep_session_id: FIXTURE_SESSION_ID,
     });
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('a list that cannot be read still signs the other devices out; they are just not told at once', async () => {
@@ -189,7 +187,7 @@ describe('revokeOtherSessionsAction — which session it keeps', () => {
     expect(rpc).toHaveBeenCalledWith('revoke_my_other_sessions', {
       p_keep_session_id: FIXTURE_SESSION_ID,
     });
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('a token edited to name another session is refused: nothing is revoked or broadcast', async () => {
@@ -200,7 +198,7 @@ describe('revokeOtherSessionsAction — which session it keeps', () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.message).toBe(REFUSAL);
     expect(rpc).not.toHaveBeenCalled();
-    expect(broadcastToChannel).not.toHaveBeenCalled();
+    expect(broadcastSessionsRevoked).not.toHaveBeenCalled();
   });
 
   it('an expired token that cannot be refreshed is refused the same way', async () => {

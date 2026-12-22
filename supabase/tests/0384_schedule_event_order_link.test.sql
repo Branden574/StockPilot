@@ -70,8 +70,15 @@
 -- 03840000.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
 select plan(57);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.schedule_events'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA   '\'03840000-0000-0000-0000-00000000000a\''
 \set orgB   '\'03840000-0000-0000-0000-00000000000b\''
@@ -132,8 +139,10 @@ insert into public.user_warehouse_assignments (organization_id, user_id, warehou
   (:orgA, :stf,   :whA, true),
   (:orgA, :stfAp, :whA, true),
   (:orgA, :vwr,   :whA, true);
+-- Re-pinned by 0547 (docket S3): an event write asks schedule:manage and the Schedule module (stfAp holds it for K4; K1, K3, K8 and G8 follow).
 insert into public.user_permission_overrides (organization_id, user_id, permission, granted) values
-  (:orgA, :stfAp, 'orders:approve', true);
+  (:orgA, :stfAp, 'orders:approve', true),
+  (:orgA, :stfAp, 'schedule:manage', true);
 insert into public.order_requests
   (id, organization_id, warehouse_id, status, source, requester_user_id, fulfillment_type, needed_by, delivery_charter_id) values
   (:ordEv,   :orgA, :whA, 'approved', 'internal', :stf,  'pickup',   date_trunc('minute', now()) + interval '3 days', null),
@@ -337,7 +346,7 @@ set local role to 'authenticated';
 set local "request.jwt.claim.sub" to :stf;
 select is(pg_temp.err(format($q$insert into public.schedule_events (organization_id, title, starts_at, ends_at, all_day, location_text, warehouse_id, requester_name)
                                values (%L, 'Phone event', now() + interval '1 day', now() + interval '1 day 1 hour', false, 'Dock 2', %L, 'School')$q$, :orgA, :whA)),
-  'no error', 'K1: staff inserting a manual event the phone''s way still works');
+  '42501:new row violates row-level security policy for table "schedule_events"', 'K1: staff without schedule:manage inserting a manual event the phone''s way is refused');
 -- The Schedule page (ScheduleService.create), with its RETURNING read.
 set local "request.jwt.claim.sub" to :mgr;
 select is(pg_temp.val(format($q$with ins as (
@@ -351,7 +360,7 @@ select is(pg_temp.val(format($q$with ins as (
 set local "request.jwt.claim.sub" to :vwr;
 select is(pg_temp.err(format($q$insert into public.schedule_events (organization_id, title, starts_at, created_by)
                                values (%L, 'Viewer manual', now() + interval '1 day', %L)$q$, :orgA, :vwr)),
-  'no error', 'K3: a viewer''s manual event is unchanged by 0384 (the any-member insert rule stays as it was)');
+  '42501:new row violates row-level security policy for table "schedule_events"', 'K3: a viewer''s manual event is refused (the insert rule asks schedule:manage)');
 -- The Schedule page's edit of the order's event by its creator (staff).
 set local "request.jwt.claim.sub" to :stfAp;
 select is(pg_temp.val(format($q$with up as (
@@ -381,7 +390,7 @@ select is(pg_temp.val(format($q$with up as (update public.schedule_events set ti
                                 select count(*)::text from up$q$, :evOrd)),
   '0', 'K7: a viewer who neither created the order event nor manages still changes nothing (schedule_events_update, unchanged)');
 select is(pg_temp.val(format($q$with d as (delete from public.schedule_events where id = %L returning 1) select count(*)::text from d$q$, :evVwr)),
-  '1', 'K8: the creator deletes their own manual event (DELETE unchanged)');
+  '0', 'K8: a viewer who created a manual event removes nothing (deleting an event asks schedule:manage)');
 reset role;
 -- The order flows' admin client (service_role).
 set local "request.jwt.claim.sub" to '';
@@ -538,20 +547,21 @@ select is(
                      || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-'), E'\n' order by pol.polname)
      from pg_policy pol where pol.polrelid = 'public.schedule_events'::regclass),
   E'schedule_events_delete d {authenticated}\n'
-  '  USING (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND ((created_by = auth.uid()) OR ( SELECT has_org_role(schedule_events.organization_id, ''manager''::text) AS has_org_role)))\n'
+  '  USING (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND ( SELECT has_permission(schedule_events.organization_id, ''schedule:manage''::text) AS has_permission) AND ( SELECT module_enabled(schedule_events.organization_id, ''schedule''::text) AS module_enabled) AND ((warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)))\n'
   '  CHECK -\n'
   'schedule_events_insert a {authenticated}\n'
   '  USING -\n'
-  '  CHECK (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND (created_by = auth.uid()) AND ((warehouse_id IS NULL) OR user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)) AND ( SELECT warehouse_in_org(schedule_events.bundle_warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT order_request_in_org(schedule_events.order_request_id, schedule_events.organization_id) AS order_request_in_org) AND ( SELECT warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id) AS warehouse_in_org))\n'
+  '  CHECK (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND (created_by = ( SELECT auth.uid() AS uid)) AND ((warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)) AND ( SELECT warehouse_in_org(schedule_events.bundle_warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT order_request_in_org(schedule_events.order_request_id, schedule_events.organization_id) AS order_request_in_org) AND ( SELECT warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT bundle_in_org(schedule_events.bundle_id, schedule_events.organization_id) AS bundle_in_org) AND ( SELECT has_permission(schedule_events.organization_id, ''schedule:manage''::text) AS has_permission) AND ( SELECT module_enabled(schedule_events.organization_id, ''schedule''::text) AS module_enabled))\n'
   'schedule_events_select r {authenticated}\n'
-  '  USING (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND ((warehouse_id IS NULL) OR user_can_access_warehouse(auth.uid(), warehouse_id, ''read''::text)))\n'
+  '  USING (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND ((warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''read''::text)))\n'
   '  CHECK -\n'
   'schedule_events_update w {authenticated}\n'
-  '  USING (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND ((created_by = auth.uid()) OR ( SELECT has_org_role(schedule_events.organization_id, ''manager''::text) AS has_org_role)))\n'
-  '  CHECK (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND ((created_by = auth.uid()) OR ( SELECT has_org_role(schedule_events.organization_id, ''manager''::text) AS has_org_role)) AND ( SELECT warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT warehouse_in_org(schedule_events.bundle_warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT order_request_in_org(schedule_events.order_request_id, schedule_events.organization_id) AS order_request_in_org))',
+  '  USING (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND ( SELECT has_permission(schedule_events.organization_id, ''schedule:manage''::text) AS has_permission) AND ( SELECT module_enabled(schedule_events.organization_id, ''schedule''::text) AS module_enabled) AND ((warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)))\n'
+  '  CHECK (( SELECT is_org_member(schedule_events.organization_id) AS is_org_member) AND ( SELECT warehouse_in_org(schedule_events.warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT warehouse_in_org(schedule_events.bundle_warehouse_id, schedule_events.organization_id) AS warehouse_in_org) AND ( SELECT order_request_in_org(schedule_events.order_request_id, schedule_events.organization_id) AS order_request_in_org) AND ( SELECT bundle_in_org(schedule_events.bundle_id, schedule_events.organization_id) AS bundle_in_org) AND ( SELECT has_permission(schedule_events.organization_id, ''schedule:manage''::text) AS has_permission) AND ( SELECT module_enabled(schedule_events.organization_id, ''schedule''::text) AS module_enabled) AND ((warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)))',
   -- Re-pinned by 0423: the insert WITH CHECK also asks warehouse_in_org of the event's
   -- warehouse (0423 E-section); every other term and policy is as 0384 left it.
-  'G8: the four schedule_events policies are 0384''s, the insert WITH CHECK with 0423''s warehouse term: insert and update WITH CHECK gain order_request_in_org and keep every earlier term; USING, select and delete unchanged');
+  -- Re-pinned by 0576: the update and delete rules ask the warehouse write term in place of the creator-or-manager term.
+  'G8: the four schedule_events policies are 0384''s with 0423''s warehouse term and 0547''s schedule:manage, Schedule module and kit terms, every earlier term kept');
 select is(
   (select string_agg(c || ':' || coalesce(col_description('public.schedule_events'::regclass, a.attnum) ~ 'server', false)::text, ',' order by c)
      from unnest(array['assigned_user_id', 'order_request_id']) c

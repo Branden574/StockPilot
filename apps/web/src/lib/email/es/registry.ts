@@ -322,6 +322,29 @@ export const ES_EMAILS: readonly EsEmailDefinition[] = [
     motionAsset: null,
     footer: 'ess',
   }),
+  // Outside the design package (2026-12-14): the code that confirms an invite
+  // sign-up, sent to the invited address. The code is in the body only, never
+  // in the subject or the preheader (a dry-run send logs the subject).
+  d({
+    id: 'invite-signup-code',
+    family: 'security',
+    name: 'Invite Sign-up Code',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'A person with an invite asks for the code that confirms creating their account',
+    to: 'The invited address',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'Your StockPilot sign-up code',
+    preheader: (p: { codeExpiry: string }) =>
+      `Enter this code to create your account. It works for ${p.codeExpiry}. If you did not ask to join, ignore this email.`,
+    badge: { variant: 'sec', label: () => 'Sign-up code' },
+    cta: 'Contact support',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
   // Outside the design package (2026-11-21, passkeys, plan 2.8): a passkey
   // added to or removed from the account. Never the member's name for the
   // passkey (review 1 F5): "a passkey" and the kind of device our server read.
@@ -392,6 +415,60 @@ export const ES_EMAILS: readonly EsEmailDefinition[] = [
     motionAsset: null,
     footer: 'ess',
   }),
+  // The database recorded an authenticator added to or removed from an
+  // account (migration 0572); sent by the notifier
+  // (server/security/authenticator-change-mails.ts), once per recorded row.
+  // No link that signs anyone in, no secret, no detail beyond the type.
+  d({
+    id: 'authenticator-changed',
+    family: 'security',
+    name: 'Authenticator Added or Removed',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'The database recorded an authenticator added to or removed from the account',
+    to: 'Account holder (current address)',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: (p: { change: 'added' | 'removed' }) =>
+      p.change === 'added'
+        ? 'An authenticator was added to your StockPilot account'
+        : 'An authenticator was removed from your StockPilot account',
+    preheader: (p: { change: 'added' | 'removed' }) =>
+      `An authenticator was ${p.change} ${p.change === 'added' ? 'to' : 'from'} your account. If this was not you, contact your administrator or StockPilot support right away.`,
+    badge: {
+      variant: 'sec',
+      label: (p: { change: 'added' | 'removed' }) =>
+        p.change === 'added' ? 'Authenticator added' : 'Authenticator removed',
+    },
+    cta: 'Contact support',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+  // To the owners and admins of the account's organization when the database
+  // recorded an added authenticator and the app has no record of its own set-up.
+  d({
+    id: 'authenticator-added-unrecorded',
+    family: 'security',
+    name: 'Authenticator Added, No Set-up Record',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger:
+      'The database recorded an authenticator added to a member\'s account and the app has no record of its own set-up for it (sent to the owners and admins)',
+    to: 'Organization owners and admins',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'An authenticator was added to a member\'s account',
+    preheader: () =>
+      'StockPilot has no record of its own set-up for it. If the member did not do this, contact StockPilot support.',
+    badge: { variant: 'sec', label: () => 'No set-up record' },
+    cta: 'Contact support',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
   // A recovery code was used (2026-11-21, answers Q6 and Q7 of the passkey
   // plan): every authenticator app (and passkey) of the account was removed
   // and its other sessions ended. Sent to every account that spends a code.
@@ -422,6 +499,31 @@ export const ES_EMAILS: readonly EsEmailDefinition[] = [
         p.methodsLeft || p.nothingRemoved ? 'Recovery code used' : 'Methods removed',
     },
     cta: 'Reset your password',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+
+  // A platform administrator cleared the authenticators of an account whose
+  // person could no longer pass the code step. Sent to that person, after
+  // the recovery; the sentences about devices are only the true ones.
+  d({
+    id: 'platform-access-recovered',
+    family: 'security',
+    name: 'Authenticators Cleared By An Administrator',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger:
+      "A platform administrator cleared the account's authenticators from the platform console",
+    to: 'Account holder (current address)',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'A StockPilot administrator cleared the authenticators on your account',
+    preheader: () =>
+      'Sign in with your password and set up your authenticator again. If you did not ask for this, contact support.',
+    badge: { variant: 'sec', label: () => 'Authenticators cleared' },
+    cta: 'Sign in',
     motionNote: 'None',
     motionAsset: null,
     footer: 'ess',

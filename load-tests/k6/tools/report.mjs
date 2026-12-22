@@ -16,7 +16,11 @@ import { join } from 'node:path';
 import { parseArgs } from './local.mjs';
 
 // The timed kinds, then the ones reported apart (lib/workload.js).
-const KINDS = ['ssr', 'api_read', 'write', 'write_refused', 'write_replay', 'probe'];
+const KINDS = ['ssr', 'api_read', 'write', 'write_refused', 'write_replay', 'probe', 'sync', 'poll'];
+// The brief's goals, judged in the cadence mode (marked: this machine).
+const GOALS = { api_read: 500, write: 1000, ssr: 2000, failedPct: 0.1 };
+// The actions that write stock (lib/workload.js STOCK_WRITE_ACTIONS).
+const STOCK_ACTIONS = ['adjust_one', 'receive_line', 'pick_line'];
 const COUNTED_WRITES = ['place_order', 'adjust_up', 'adjust_down', 'receive_line'];
 
 function readMaybe(path) {
@@ -27,6 +31,23 @@ function ms(v) {
 }
 function kb(v) {
   return v === undefined || v === null ? '-' : (v / 1024).toFixed(1);
+}
+
+/** The per-account action lines (`lt: 'act'`) of a step's k6 console log. */
+function actRecords(file) {
+  const out = [];
+  if (!existsSync(file)) return out;
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const m = /msg="((?:[^"\\]|\\.)*)"/.exec(line);
+    if (!m || !m[1].includes('act')) continue;
+    try {
+      const rec = JSON.parse(JSON.parse(`"${m[1]}"`));
+      if (rec && rec.lt === 'act') out.push(rec);
+    } catch (_e) {
+      /* not ours */
+    }
+  }
+  return out;
 }
 
 function trend(summary, name) {
@@ -201,8 +222,58 @@ function stepReport(dir, name) {
       summary.loadtest && summary.loadtest.scenarios ? summary.loadtest.scenarios : {},
     ).map(([r, s]) => [r, s.ratePerMinute]),
   );
+  let cadence = null;
+  if (lt.cadence) {
+    const acts = actRecords(join(dir, 'k6-console.log'));
+    const perAccount = new Map();
+    for (const r of acts) perAccount.set(r.a, (perAccount.get(r.a) || 0) + 1);
+    const accounts = lt.cadence.accounts;
+    const counts = Array.from({ length: accounts }, (_, i) => perAccount.get(i) || 0);
+    const sorted = [...counts].sort((a, b) => a - b);
+    const actionCount = (a) => count(`actions{action:${a}}`);
+    const byA = {};
+    for (const [key, m] of Object.entries(summary.metrics)) {
+      const mm = /^actions\{action:([a-z_]+)\}$/.exec(key);
+      if (mm && m.values.count > 0) byA[mm[1]] = m.values.count;
+    }
+    const total = Object.values(byA).reduce((a, b) => a + b, 0);
+    const stockWrites = STOCK_ACTIONS.reduce((a, k) => a + actionCount(k), 0);
+    const hist = {};
+    for (const c of counts) hist[c] = (hist[c] || 0) + 1;
+    cadence = {
+      cadenceS: lt.cadence.cadenceS,
+      accounts,
+      actions: byA,
+      actionsTotal: total,
+      stockWrites,
+      stockWriteShare: total ? stockWrites / total : null,
+      stockWriteShareTarget: lt.cadence.stockWriteShareTarget,
+      perAccountMin: sorted[0],
+      perAccountMedian: sorted[Math.floor(sorted.length / 2)],
+      perAccountMax: sorted[sorted.length - 1],
+      accountsBelow8: counts.filter((c) => c < 8).length,
+      histogram: hist,
+      perAccount: counts,
+      loggedActions: acts.length,
+      poolExhausted: count('pool_exhausted'),
+      byPersona: Object.fromEntries(
+        Object.entries(summary.metrics)
+          .map(([k, m]) => [/^actions\{role:([a-z_]+)\}$/.exec(k), m])
+          .filter(([mm, m]) => mm && m.values.count > 0)
+          .map(([mm, m]) => [mm[1], m.values.count]),
+      ),
+      offeredPerMinute: lt.cadence.perMinute,
+      goals: {
+        readP95: byKind.api_read ? byKind.api_read.p95 : null,
+        writeP95: byKind.write ? byKind.write.p95 : null,
+        ssrP95: byKind.ssr ? byKind.ssr.p95 : null,
+        failedPct: rate('http_req_failed') === null ? null : rate('http_req_failed') * 100,
+      },
+    };
+  }
   return {
     name,
+    cadence,
     exitCode,
     durationS,
     plannedIterations: lt.plannedIterations ?? null,
@@ -237,8 +308,9 @@ function markdown(run, steps, outbound) {
   const L = [];
   L.push(`# Load test report: ${run.label || run.startedAt}`, '');
   L.push(
-    `Local only. App ${run.baseUrl}, database on this machine. Seeded ${run.items} items, ${run.usersPerRole} accounts per role` +
-      ` (organization ${run.organizationId}). Each step ran ${run.duration}` +
+    `Local only. App ${run.baseUrl}, database on this machine. Seeded ${run.items} items, ` +
+      `${run.cadence ? `${run.cadence.accounts} accounts over ${run.cadence.warehouses ?? '?'} warehouses (head-count ${JSON.stringify(run.cadence.headcount)})` : `${run.usersPerRole} accounts per role`}` +
+      ` (organization ${run.organizationId}). ${run.cadence ? `Steps: ${run.cadence.steps.map((x) => `${x.name} (every ${x.cadenceS} s for ${x.duration})`).join(', ')}` : `Each step ran ${run.duration}`}` +
       `${run.warmup && !/^0s?$/.test(run.warmup) ? `, after one ${run.warmup} warm-up run that is not reported` : ''}.` +
       ` The app was ${run.server || 'started by hand'}; NEXT_PUBLIC_LIQUID_GLASS ${liquidGlassText(run.liquidGlass)}.`,
     '',
@@ -296,7 +368,7 @@ function markdown(run, steps, outbound) {
   );
   for (const s of steps) {
     if (s.missing) continue;
-    L.push(`## ${s.name} actors`, '');
+    L.push(s.cadence ? `## ${s.name}` : `## ${s.name} actors`, '');
     L.push(
       `Offered arrivals per minute by role: ${Object.entries(s.offeredPerMinute)
         .map(([r, v]) => `${r} ${v}`)
@@ -315,6 +387,51 @@ function markdown(run, steps, outbound) {
         ` adjust +1 ${s.counts.adjust_up_ok} / -1 ${s.counts.adjust_down_ok}.`,
       '',
     );
+    if (s.cadence) {
+      const c = s.cadence;
+      const g = c.goals;
+      const pass = (v, lim) => (v === null || v === undefined ? 'not measured' : v < lim ? 'met' : 'NOT met');
+      L.push(
+        `Cadence mode: every account one action every ${c.cadenceS} s. Offered ${c.offeredPerMinute} actions a minute; ` +
+          `${c.actionsTotal} actions started plus ${s.counts.dropped_iterations} dropped = ${c.actionsTotal + s.counts.dropped_iterations} offered, of ${s.plannedIterations ?? '-'} planned ` +
+          `(started alone is ${s.plannedIterations ? (((c.actionsTotal - s.plannedIterations) / s.plannedIterations) * 100).toFixed(2) : '-'}% from the plan, ` +
+          `offered ${s.plannedIterations ? (((c.actionsTotal + s.counts.dropped_iterations - s.plannedIterations) / s.plannedIterations) * 100).toFixed(2) : '-'}%). ` +
+          `The iterations k6 counts (${s.counts.iterations}) also hold the phone sync and tab poll scenarios.`,
+        '',
+        `Stock-write share of actions: ${c.stockWriteShare === null ? '-' : (c.stockWriteShare * 100).toFixed(1)}% ` +
+          `(target ${(c.stockWriteShareTarget * 100).toFixed(0)}%; ${c.stockWrites} of ${c.actionsTotal}: adjust, receive and pick completion; orders and counts are counted apart).`,
+        '',
+        `Actions started: ${Object.entries(c.actions)
+          .sort()
+          .map(([a, n]) => `${a} ${n}`)
+          .join(', ')}. By persona: ${Object.entries(c.byPersona)
+          .sort()
+          .map(([a, n]) => `${a} ${n}`)
+          .join(', ')}.`,
+        '',
+        `Per-account activity (${c.loggedActions} logged actions over ${c.accounts} accounts): min ${c.perAccountMin}, median ${c.perAccountMedian}, max ${c.perAccountMax}; ` +
+          `accounts with fewer than 8 actions: ${c.accountsBelow8}. Pool exhausted events: ${c.poolExhausted}.`,
+        '',
+        '| actions by one account | accounts |',
+        '|---|---|',
+      );
+      for (const [k, v] of Object.entries(c.histogram).sort((a, b) => Number(a[0]) - Number(b[0])))
+        L.push(`| ${k} | ${v} |`);
+      L.push(
+        '',
+        'Against the brief goals (this machine, not the production host):',
+        '',
+        '| goal | limit | measured | result |',
+        '|---|---|---|---|',
+        `| reads p95 | ${GOALS.api_read} ms | ${ms(g.readP95)} ms | ${pass(g.readP95, GOALS.api_read)} |`,
+        `| stock commands p95 | ${GOALS.write} ms | ${ms(g.writeP95)} ms | ${pass(g.writeP95, GOALS.write)} |`,
+        `| screens p95 | ${GOALS.ssr} ms | ${ms(g.ssrP95)} ms | ${pass(g.ssrP95, GOALS.ssr)} |`,
+        `| failed requests | ${GOALS.failedPct}% | ${g.failedPct === null ? '-' : g.failedPct.toFixed(3)}% | ${pass(g.failedPct, GOALS.failedPct)} |`,
+        '',
+        'The server-action wrapper of the web screens is not driven by k6: it is unmeasured here.',
+        '',
+      );
+    }
     if (s.failedThresholds.length)
       L.push(`**Thresholds failed:** ${s.failedThresholds.join('; ')}`, '');
     L.push(
@@ -379,8 +496,13 @@ function main() {
   const stepDir = join(dir, 'steps');
   const names = existsSync(stepDir)
     ? readdirSync(stepDir)
-        .filter((n) => /^\d+$/.test(n))
-        .sort((a, b) => Number(a) - Number(b))
+        .filter((n) => /^[A-Za-z0-9_-]+$/.test(n))
+        .sort((a, b) => {
+          // The cadence steps keep their run order; November's step names are numbers.
+          const order = run.cadence ? run.cadence.steps.map((x) => x.name) : null;
+          if (order) return order.indexOf(a) - order.indexOf(b);
+          return Number(a) - Number(b);
+        })
     : [];
   const steps = names.map((n) => stepReport(join(stepDir, n), n));
   const outbound = existsSync(join(dir, 'outbound-refusals.json'))

@@ -80,8 +80,40 @@
 -- Namespace 511a0000. Made-up data only.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules; the replay of an earlier file's own checks (undone blocks only) runs on the rules as that file left them.
+create function pg_temp.at0639(p_tbl text, p_pol text, p_md5 text) returns boolean language plpgsql as $$
+declare v_sp text := current_setting('search_path'); v boolean;
+begin
+  perform set_config('search_path', '', true);
+  select md5(coalesce(pg_get_expr(polqual, polrelid), '-') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), '-')) = p_md5 into v
+    from pg_policy where polrelid = ('public.' || quote_ident(p_tbl))::regclass and polname = p_pol;
+  perform set_config('search_path', v_sp, true);
+  return coalesce(v, false);
+end $$;
+create function pg_temp.back0639() returns void language plpgsql as $$
+begin
+  if pg_temp.at0639('delivery_locations', 'delivery_locations_select', '385b015105cf5ae55b679438564a8332') then alter policy delivery_locations_select on public.delivery_locations using ((EXISTS ( SELECT 1 FROM public.organization_members m WHERE ((m.user_id = auth.uid()) AND (m.organization_id = delivery_locations.organization_id) AND (m.accepted_at IS NOT NULL))))); end if;
+  if pg_temp.at0639('inventory_items', 'inventory_items_insert', '66c938d8b1327fd690c8ef1e9743c3da') then alter policy inventory_items_insert on public.inventory_items with check (((( SELECT public.has_org_role(inventory_items.organization_id, 'staff'::text) AS has_org_role) OR ( SELECT public.has_permission(inventory_items.organization_id, 'items:create'::text) AS has_permission)) AND (( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR (warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND ( SELECT public.location_in_org(inventory_items.primary_location_id, inventory_items.organization_id) AS location_in_org) AND ( SELECT public.charter_in_org(inventory_items.charter_id, inventory_items.organization_id) AS charter_in_org) AND ( SELECT public.supplier_in_org(inventory_items.supplier_id, inventory_items.organization_id) AS supplier_in_org) AND ( SELECT public.product_group_in_org(inventory_items.group_id, inventory_items.organization_id) AS product_group_in_org) AND ( SELECT public.warehouse_in_org(inventory_items.warehouse_id, inventory_items.organization_id) AS warehouse_in_org) AND ( SELECT public.category_in_org(inventory_items.category_id, inventory_items.organization_id) AS category_in_org) AND ((charter_id IS NULL) OR ( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_inventory(auth.uid(), warehouse_id, charter_id, 'write'::text)))); end if;
+  if pg_temp.at0639('inventory_items', 'inventory_items_update', '0b3072fcf81e4f2f08914e471669b959') then alter policy inventory_items_update on public.inventory_items using (((( SELECT public.has_org_role(inventory_items.organization_id, 'staff'::text) AS has_org_role) OR ( SELECT public.has_permission(inventory_items.organization_id, 'items:update'::text) AS has_permission)) AND (( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR (warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)))) with check (((( SELECT public.has_org_role(inventory_items.organization_id, 'staff'::text) AS has_org_role) OR ( SELECT public.has_permission(inventory_items.organization_id, 'items:update'::text) AS has_permission)) AND (( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR (warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND ( SELECT public.location_in_org(inventory_items.primary_location_id, inventory_items.organization_id) AS location_in_org) AND ( SELECT public.charter_in_org(inventory_items.charter_id, inventory_items.organization_id) AS charter_in_org) AND ( SELECT public.supplier_in_org(inventory_items.supplier_id, inventory_items.organization_id) AS supplier_in_org) AND ( SELECT public.product_group_in_org(inventory_items.group_id, inventory_items.organization_id) AS product_group_in_org) AND ( SELECT public.warehouse_in_org(inventory_items.warehouse_id, inventory_items.organization_id) AS warehouse_in_org) AND ( SELECT public.category_in_org(inventory_items.category_id, inventory_items.organization_id) AS category_in_org) AND ((charter_id IS NULL) OR ( SELECT public.has_org_role(inventory_items.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_inventory(auth.uid(), warehouse_id, charter_id, 'write'::text)))); end if;
+  if pg_temp.at0639('organization_members', 'organization_members_delete', 'cf184702c2bb3899bd2f1654aee9b710') then alter policy organization_members_delete on public.organization_members using (((user_id = auth.uid()) OR (( SELECT public.has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT public.has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))); end if;
+  if pg_temp.at0639('serial_registry', 'serial_registry_delete', 'c713db25a4f240db851b69e3b17bbc11') then alter policy serial_registry_delete on public.serial_registry using ((( SELECT public.has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1 FROM public.inventory_items i WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT public.has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))); end if;
+  if pg_temp.at0639('serial_registry', 'serial_registry_insert', '1c4a1119f7d4fd7f4654977867cde59c') then alter policy serial_registry_insert on public.serial_registry with check ((( SELECT public.has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND ( SELECT public.warehouse_in_org(serial_registry.warehouse_id, serial_registry.organization_id) AS warehouse_in_org) AND (( SELECT public.has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1 FROM public.inventory_items i WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT public.has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))); end if;
+  if pg_temp.at0639('serial_registry', 'serial_registry_update', '8abbd36877e1fe464f2440568f974f9c') then alter policy serial_registry_update on public.serial_registry using ((( SELECT public.has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT public.has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1 FROM public.inventory_items i WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT public.has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))) with check ((( SELECT public.has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND ( SELECT public.warehouse_in_org(serial_registry.warehouse_id, serial_registry.organization_id) AS warehouse_in_org) AND (( SELECT public.has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1 FROM public.inventory_items i WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT public.has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR public.user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_orgmates', '730f6d189e4eef7fde84f84e7af684a7') then alter policy user_profiles_select_orgmates on public.user_profiles using ((EXISTS ( SELECT 1 FROM (public.organization_members me JOIN public.organization_members them ON ((them.organization_id = me.organization_id))) WHERE ((me.user_id = auth.uid()) AND (me.accepted_at IS NOT NULL) AND (them.user_id = user_profiles.id))))); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_select_self', 'fced6467551fd197302c0fbf7098b298') then alter policy user_profiles_select_self on public.user_profiles using ((id = auth.uid())); end if;
+  if pg_temp.at0639('user_profiles', 'user_profiles_update_self', '7e8f0ccaf39b6f8f4b693541ab982da6') then alter policy user_profiles_update_self on public.user_profiles using ((id = auth.uid())) with check ((id = auth.uid())); end if;
+  if pg_temp.at0639('user_warehouse_assignments', 'uwa_select_own', '77c2a4ef442e93891b23291189f8450e') then alter policy uwa_select_own on public.user_warehouse_assignments using (((user_id = auth.uid()) OR ( SELECT public.has_org_role(user_warehouse_assignments.organization_id, 'admin'::text) AS has_org_role))); end if;
+  if pg_temp.at0639('warehouses', 'warehouses_select', '20d05de01b363d6099bab963f4c0ba02') then alter policy warehouses_select on public.warehouses using ((( SELECT public.is_org_member(warehouses.organization_id) AS is_org_member) AND (( SELECT public.has_org_role(warehouses.organization_id, 'manager'::text) AS has_org_role) OR public.user_can_access_warehouse(auth.uid(), id, 'read'::text)))); end if;
+end $$;
 
 select plan(80);
+-- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.delivery_locations',
+  'public.organization_invites'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA '\'511a0000-0000-0000-0000-00000000000a\''
 \set orgC '\'511a0000-0000-0000-0000-00000000000c\''
@@ -338,7 +370,7 @@ $$;
 -- The rules of a table: name:command, sorted.
 create function pg_temp.rules(p_table regclass) returns text language sql stable as $$
   select string_agg(pol.polname || ':' || pol.polcmd::text, ', ' order by pol.polname)
-    from pg_policy pol where pol.polrelid = p_table
+    from pg_policy pol where pol.polrelid = p_table and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')
 $$;
 
 -- The live point rules' shared WITH CHECK, as deparsed (S6).
@@ -366,18 +398,23 @@ select is(
   || '  WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))',
   'S2: the invite UPDATE rule: an admin holding members:invite, an open invite; WITH CHECK adds the INSERT rule''s three guards');
 
+-- Re-pinned by 0541: the INSERT and DELETE rules ask members:invite as well (S3), and the state before 0514 restores their earlier text (A3, A4).
+-- Re-pinned by 0624: the invite SELECT rule asks members:invite as well (S3), and the state before 0514 restores its earlier text (A3, A4).
 select is(
   pg_temp.policy_text('public.organization_invites', 'organization_invites_select') || E'\n'
   || pg_temp.policy_text('public.organization_invites', 'organization_invites_insert') || E'\n'
   || pg_temp.policy_text('public.organization_invites', 'organization_invites_delete'),
-  'r|true|authenticated|( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)|-' || E'\n'
+  'r|true|authenticated|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
+  || ' AND ( SELECT has_permission(organization_invites.organization_id, ''members:invite''::text) AS has_permission))|-' || E'\n'
   || 'a|true|authenticated|-|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
+  || ' AND ( SELECT has_permission(organization_invites.organization_id, ''members:invite''::text) AS has_permission)'
   || ' AND ( SELECT warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) AS warehouse_in_org)'
   || ' AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org)'
   || ' AND (NOT (EXISTS ( SELECT 1' || E'\n' || '   FROM unnest(organization_invites.charter_ids) c(id)' || E'\n'
   || '  WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))' || E'\n'
-  || 'd|true|authenticated|( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)|-',
-  'S3: the invite SELECT, INSERT (0500''s charter list term included) and DELETE rules are unchanged');
+  || 'd|true|authenticated|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
+  || ' AND ( SELECT has_permission(organization_invites.organization_id, ''members:invite''::text) AS has_permission))|-',
+  'S3: the invite SELECT rule is unchanged; the INSERT (0500''s charter list term included) and DELETE rules also ask members:invite');
 
 select is(
   (select string_agg(t.tgname || '|' || pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text, E'\n' order by t.tgname)
@@ -409,7 +446,7 @@ select is(
   || pg_temp.policy_text('public.delivery_locations', 'delivery_locations_select'),
   'delivery_locations_delete:d, delivery_locations_insert:a, delivery_locations_select:r, delivery_locations_update:w' || E'\n'
   || 'r|true|public|(EXISTS ( SELECT 1' || E'\n' || '   FROM organization_members m' || E'\n'
-  || '  WHERE ((m.user_id = auth.uid()) AND (m.organization_id = delivery_locations.organization_id) AND (m.accepted_at IS NOT NULL))))|-',
+  || '  WHERE ((m.user_id = ( SELECT auth.uid() AS uid)) AND (m.organization_id = delivery_locations.organization_id) AND (m.accepted_at IS NOT NULL))))|-',
   'S5: delivery_locations has one rule per command and no FOR ALL rule; its SELECT rule is 0164''s, unchanged');
 
 select is(
@@ -975,6 +1012,7 @@ create function pg_temp.mig_count(p_tag text) returns bigint language sql stable
     from supabase_migrations.schema_migrations m, unnest(m.statements) st
    where m.name = 'invite_resend_and_live_location_rules' and position(p_tag in st) > 0
 $$;
+-- Re-pinned by 0542: the helper drop cascades, rules of later files call it.
 -- The state before this file: no helper, no pin, no invite UPDATE rule, and
 -- 0164's FOR ALL rule.
 create function pg_temp.pre_0514() returns text language sql immutable as $$
@@ -987,7 +1025,21 @@ drop policy delivery_locations_update on public.delivery_locations;
 drop policy delivery_locations_delete on public.delivery_locations;
 create policy delivery_locations_write on public.delivery_locations
   for all using (public.has_org_role(organization_id, 'staff'));
-drop function public.rls_orgs_with_module(text)$p$
+drop function public.rls_orgs_with_module(text) cascade;
+drop policy organization_invites_insert on public.organization_invites;
+create policy organization_invites_insert on public.organization_invites for insert to authenticated
+  with check (
+    ( select public.has_org_role(organization_invites.organization_id, 'admin') )
+    and ( select public.warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) )
+    and ( select public.charter_in_org(organization_invites.charter_id, organization_invites.organization_id) )
+    and not exists (select 1 from unnest(organization_invites.charter_ids) as c(id)
+                     where not public.charter_in_org(c.id, organization_invites.organization_id)));
+drop policy organization_invites_delete on public.organization_invites;
+create policy organization_invites_delete on public.organization_invites for delete to authenticated
+  using (( select public.has_org_role(organization_invites.organization_id, 'admin') ));
+drop policy organization_invites_select on public.organization_invites;
+create policy organization_invites_select on public.organization_invites for select to authenticated
+  using (( select public.has_org_role(organization_invites.organization_id, 'admin') ))$p$
 $$;
 -- The preflight run again after p_prep, ALWAYS undone: 'ok', or
 -- '<sqlstate>:<hint>:' and the checks its message reports, sorted; 'missing'
@@ -999,6 +1051,8 @@ begin
     return 'missing';
   end if;
   begin
+    perform pg_temp.back0639();
+    perform pg_temp.s6p_gate_off();
     if p_prep is not null then
       execute p_prep;
     end if;

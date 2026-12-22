@@ -9,6 +9,7 @@ import {
   canDistributeBundles,
   canManageBundles,
   canPostReceipt,
+  canEditAdminOnlySetting,
   canEditOrganizationSetup,
   effectivePermissions,
   FULLY_GRANTABLE_PERMISSIONS,
@@ -560,6 +561,42 @@ describe('platform-managed permissions: parity with the database', () => {
         ROLE_PERMISSIONS[r].includes(key),
       );
       expect([...seeded].sort(), key).toEqual([...expected].sort());
+    }
+  });
+});
+
+describe('canEditAdminOnlySetting', () => {
+  // The automatic archive, delete and reorder settings save to a module row
+  // only an owner or admin writes, so a manager holding the permission is not
+  // offered them.
+  const cases = ['items:update', 'items:delete', 'purchase_orders:manage'] as const;
+
+  it('offers the setting to an owner or admin who holds the permission', () => {
+    for (const permission of cases) {
+      for (const role of ['owner', 'admin'] as const) {
+        expect(
+          canEditAdminOnlySetting({ role, permissions: effectivePermissions(role) }, permission),
+          `${role} ${permission}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('never to a manager, staff member or viewer who holds it', () => {
+    for (const permission of cases) {
+      for (const role of ['manager', 'staff', 'viewer'] as const) {
+        const granted = effectivePermissions(role, [{ permission, granted: true }]);
+        expect(canEditAdminOnlySetting({ role, permissions: granted }, permission)).toBe(false);
+      }
+    }
+  });
+
+  it('never to an admin whose permission was revoked', () => {
+    for (const permission of cases) {
+      const revoked = effectivePermissions('admin', [{ permission, granted: false }]);
+      expect(canEditAdminOnlySetting({ role: 'admin', permissions: revoked }, permission)).toBe(
+        false,
+      );
     }
   });
 });

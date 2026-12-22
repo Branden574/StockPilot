@@ -14,6 +14,7 @@ import { InventoryService } from '@/server/services/inventory';
 import { LocationsService } from '@/server/services/locations';
 import { PoImportsService } from '@/server/services/po-imports';
 import { SuppliersService } from '@/server/services/suppliers';
+import { WarehouseChartersService } from '@/server/services/warehouse-charters';
 import { WarehousesService } from '@/server/services/warehouses';
 import { requireOrgContext } from '@/lib/auth/session';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
@@ -84,6 +85,7 @@ export default async function PoImportDetailPage({ params }: { params: Promise<{
     warehouses,
     items,
     charters,
+    charterChooser,
     locations,
     categories,
     resolutions,
@@ -96,6 +98,9 @@ export default async function PoImportDetailPage({ params }: { params: Promise<{
     // match dropdown for >500-item orgs.
     (await InventoryService.forCurrentUser()).listForMatching(),
     (await ChartersService.forCurrentUser()).list(),
+    // Who is choosing: a member who works in only some charters is offered
+    // only those for the items (null for a manager or when unreadable).
+    (await WarehouseChartersService.forCurrentUser()).charterChooser(),
     (await LocationsService.forCurrentUser()).list({ sitesOnly: true }),
     (await CategoriesService.forCurrentUser()).list(),
     // Task 14: the group/variant verdict per line. Read-only — it resolves
@@ -189,6 +194,7 @@ export default async function PoImportDetailPage({ params }: { params: Promise<{
         }))}
         warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}
         charters={charters.map((c) => ({ id: c.id, name: c.name }))}
+        charterChooser={charterChooser}
         locations={(locations as Array<{ id: string; name: string; warehouse_id: string | null }>)
           .filter((l) => l.warehouse_id)
           .map((l) => ({ id: l.id, name: l.name, warehouseId: l.warehouse_id as string }))}

@@ -25,6 +25,7 @@
 -- request.jwt.claim.sub. begin/rollback: nothing leaks. Namespace c548e000.
 begin;
 select plan(70);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: iNull was a record with no warehouse, which no record may be now; it is a North record and the cases about a count LINE with no warehouse (E2, E5, E6, E11) keep that line's empty warehouse, so they still pin that only a manager reads such a line. Every assertion is unchanged.
 
 \set org    c548e000-0000-4000-8000-00000000000a
 \set org2   c548e000-0000-4000-8000-00000000000b
@@ -179,7 +180,7 @@ delete from public.user_warehouse_assignments where user_id = :'flag0';
 insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type) values
   (:'iN1',  :'org', :'whN', 'S48E-N1', 'North one', 5, 'active', 'none'),
   (:'iS1',  :'org', :'whS', 'S48E-S1', 'South one', 5, 'active', 'none'),
-  (:'iNull',:'org', null,   'S48E-NU', 'No warehouse', 5, 'active', 'none'),
+  (:'iNull',:'org', :'whN', 'S48E-NU', 'Counted on a line with no warehouse', 5, 'active', 'none'),
   (:'iMove',:'org', :'whS', 'S48E-MV', 'Counted in South', 5, 'active', 'none'),
   (:'iMoveOpen', :'org', :'whN', 'S48E-MO', 'Open in North', 5, 'active', 'none'),
   (:'iCnt', :'org', :'whN', 'S48E-CN', 'Counted in North', 5, 'active', 'none'),
@@ -261,6 +262,11 @@ begin
             from public.inventory_items i
            where i.id in (select id from s48e_items));
 end $$;
+-- Re-pinned by 0574: the rules ask the AI shelf scan module for the writes below.
+insert into public.organization_modules (organization_id, module_id, tier, enabled)
+select o, 'ai_shelf_scan', 'premium', true from unnest(array[:'org'::uuid, :'org2'::uuid]) o
+on conflict (organization_id, module_id) do update set enabled = true;
+
 
 set local "request.jwt.claim.sub" to :'stNoAdj';
 select is(public.has_permission(:'org', 'stock:adjust'), false,

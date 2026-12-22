@@ -52,9 +52,11 @@ import { sendReturnUpdateEmail } from './return-update';
  * fails, the marker deliberately stays set — we prefer a missed email over a
  * duplicate (the same link is reachable from the public tracking page and the
  * requester's order detail, so a lost email is recoverable; a double prompt
- * is just spam). The return-token mint never rotates an issued token either:
+ * is just spam). The return-token mint never rotates a live token either:
  * since migration 0389 it is one call, `order_return_token_ensure` (service
- * role only), which keeps a token already in `order_request_secrets`, else
+ * role only), which keeps a live token already in `order_request_secrets` (0552: a
+ * token that is no longer live, 90 days after its issue with no return open,
+ * is replaced by a new one), else
  * moves the token already in `order_requests.return_token` (it may be in an
  * inbox) unchanged, else mints one, atomically. The raw token is no longer
  * written to the order row every member reads.
@@ -154,7 +156,8 @@ export async function maybeSendReturnPrompt(
     // EVERY structurally-qualifying completion — BEFORE any email-specific
     // guard — because the token also drives the requester's dashboard
     // "Request a return" link (orders with no requester_email still get one).
-    // order_return_token_ensure (0389) is atomic and never rotates: two
+    // order_return_token_ensure (0389) is atomic and never rotates a live
+    // token (0552: it replaces one that is no longer live): two
     // concurrent completions get the same token, and a token minted before
     // 0389 (in the order column, perhaps already emailed) is kept as it is.
     const { data: ensured, error: ensureErr } = await admin.rpc('order_return_token_ensure', {

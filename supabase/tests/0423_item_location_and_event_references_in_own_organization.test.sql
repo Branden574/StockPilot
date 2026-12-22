@@ -99,8 +99,18 @@
 -- Namespace 04230000; undo code XX423.
 
 begin;
+-- Re-pinned by stack/0639: the pins follow the wrapped text of the rules (a sub-select around auth.uid() and current_setting()).
 
 select plan(49);
+-- Re-pinned by fix/every-record-keeps-a-warehouse: S3 pinned that an insert with no warehouse is accepted for every rank but the viewer, and L6 that such an insert seeds the organization's Unplaced bucket; a record keeps its warehouse now, so S3 pins the refusal (23502; the viewer is still refused by row security first) and L6 pins that the insert is refused and makes no bucket.
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.inventory_items',
+  'public.locations',
+  'public.schedule_events'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set orgA    '\'04230000-0000-0000-0000-00000000000a\''
 \set orgB    '\'04230000-0000-0000-0000-00000000000b\''
@@ -174,6 +184,10 @@ insert into public.user_warehouse_assignments (organization_id, user_id, warehou
   (:orgA, :vwr,    :whA, true),
   (:orgA, :twoStf, :whA, true),
   (:orgB, :two,    :whB, true);
+-- Re-pinned by 0547 (docket S3): an event write asks schedule:manage, so staff and the viewer hold it and the warehouse term is proven for every rank.
+insert into public.user_permission_overrides (organization_id, user_id, permission, granted) values
+  (:orgA, :stf, 'schedule:manage', true),
+  (:orgA, :vwr, 'schedule:manage', true);
 insert into public.categories (id, organization_id, name) values
   (:catA, :orgA, 'I423 Furniture'),
   (:catB, :orgB, 'I423 Lighting');
@@ -216,6 +230,13 @@ begin
     perform set_config('request.jwt.claim.sub', coalesce(p_sub::text, ''), true);
     perform set_config('request.jwt.claim.role', p_as, true);
     perform set_config('role', p_as, true);
+    -- 0538: an item insert that carries stock is refused to an API role
+    -- outside a ledger function. This file tests the warehouse rules, so
+    -- its stocked item inserts run inside a simulated ledger transaction
+    -- (the flag holds this transaction's id: the recipe at 0364's test).
+    if p_sql ~* 'insert\s+into\s+public\.inventory_items' then
+      perform set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
+    end if;
     execute p_sql;
     get diagnostics v_n = row_count;
     perform set_config('role', 'none', true);
@@ -273,9 +294,15 @@ begin
     perform set_config('request.jwt.claim.sub', (select p.id::text from persona p where p.who = p_who), true);
     perform set_config('request.jwt.claim.role', 'authenticated', true);
     perform set_config('role', 'authenticated', true);
+    -- 0538: an item insert that carries stock is refused to an API role
+    -- outside a ledger function. This file tests the warehouse rules, so
+    -- its stocked item inserts run inside a simulated ledger transaction
+    -- (the flag holds this transaction's id: the recipe at 0364's test).
+    perform set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
     execute format($q$insert into public.inventory_items (organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type)
                       values (%L, %L, %L, 'Banquet table', 5, 'active', 'asset')$q$,
                    '04230000-0000-0000-0000-00000000000a', p_wh, p_sku);
+    perform set_config('stockpilot.ledger', '', true);
     perform set_config('role', 'none', true);
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_hint = pg_exception_hint;
@@ -294,7 +321,15 @@ begin
     perform set_config('request.jwt.claim.sub', coalesce((select p.id::text from persona p where p.who = p_who), ''), true);
     perform set_config('request.jwt.claim.role', case when p_who is null then 'anon' else 'authenticated' end, true);
     perform set_config('role', case when p_who is null then 'anon' else 'authenticated' end, true);
+    -- 0538: an item insert that carries stock is refused to an API role
+    -- outside a ledger function. This file tests the warehouse rules, so
+    -- its stocked item inserts run inside a simulated ledger transaction
+    -- (the flag holds this transaction's id: the recipe at 0364's test).
+    if p_sql ~* 'insert\s+into\s+public\.inventory_items' then
+      perform set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
+    end if;
     execute p_sql;
+    perform set_config('stockpilot.ledger', '', true);
     perform set_config('role', 'none', true);
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_hint = pg_exception_hint;
@@ -327,6 +362,22 @@ create function pg_temp.guard_block() returns text language sql immutable as $$
       raise exception 'That warehouse is not part of this organization.'
         using errcode = '42501';
     end if;$b$
+$$;
+
+-- The guard's opening-stock rule (0538), as the migration writes it.
+create function pg_temp.opening_block() returns text language sql immutable as $$
+  select $b$    -- 0538: a new item starts with nothing on hand. Its stock is recorded
+    -- by the stock ledger's opening function (open_item_stock, 0518), which
+    -- writes the quantity, the holding and the opening movement together;
+    -- an insert that already carries a quantity has no movement behind it.
+    -- Inside a ledger function (a kit's own item, the opening function) the
+    -- flag is up and the rule does not apply; service_role and the owner
+    -- never get this far (the return above).
+    if not ledger.active() and coalesce(new.quantity_on_hand, 0) <> 0 then
+      raise exception 'A new item starts with no stock: record its opening stock through the stock ledger.'
+        using errcode = '42501', hint = 'opening_stock';
+    end if;
+$b$
 $$;
 
 -- The table's INSERT, UPDATE and ALL rules, deparsed with search_path
@@ -480,9 +531,9 @@ select is(
   pg_temp.each(array['own', 'adm', 'mgr', 'allwh', 'stf', 'vwr', 'two', 'twoStf'],
     $q$insert into public.inventory_items (organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type)
        values ('04230000-0000-0000-0000-00000000000a', null, 'I423-S3-%1$s', 'Banquet table', 0, 'active', 'asset')$q$),
-  'own=ok:1, adm=ok:1, mgr=ok:1, allwh=ok:1, stf=ok:1, '
-  || 'vwr=42501:-:new row violates row-level security policy for table "inventory_items", two=ok:1, twoStf=ok:1',
-  'S3: an insert with no warehouse, for every persona: as before');
+  'own=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, adm=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, mgr=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, allwh=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, stf=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, '
+  || 'vwr=42501:-:new row violates row-level security policy for table "inventory_items", two=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint, twoStf=23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint',
+  'S3: an insert with no warehouse, for every persona: refused (every record keeps a warehouse; the viewer is refused by the row security rule read first)');
 select is(
   pg_temp.attempt('authenticated', :mgr,
     $q$insert into public.inventory_items (organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type)
@@ -627,10 +678,10 @@ select is(
 
 -- ══ P. Posture ════════════════════════════════════════════════════════════
 select is(
-  (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, pg_temp.guard_block(), ''))
+  (select md5(p.prosrc) || '|' || md5(replace(replace(p.prosrc, pg_temp.opening_block(), ''), pg_temp.guard_block(), ''))
      from pg_proc p where p.oid = to_regprocedure('public.tg_inventory_items_guard()')),
-  '4737d3598864d9a7' || 'aad542ad19a9632e' || '|' || '0b41f8f3e41197d7' || '9b0af640e4dacf04',
-  'P1: the guard''s body is the new one, and without its new block it is the previous body exactly');
+  '0d9fb0f64e8e1c44' || 'dfd60eefbf8bdae3' || '|' || '0b41f8f3e41197d7' || '9b0af640e4dacf04',
+  'P1: the guard''s body is the one 0538 restated (0423''s text and the opening-stock rule), and without the two blocks (0423''s warehouse check, 0538''s opening-stock rule) it is 0364''s body exactly');
 select is(
   (select p.prosecdef::text || '|' || coalesce(array_to_string(p.proconfig, ','), '-') || '|' || pg_get_userbyid(p.proowner)
           || '|' || has_function_privilege('authenticated', p.oid, 'execute')::text
@@ -638,16 +689,17 @@ select is(
      from pg_proc p where p.oid = to_regprocedure('public.tg_inventory_items_guard()')),
   'false|search_path=public|postgres|false|false',
   'P2: the guard stays SECURITY INVOKER with search_path public, owned by postgres, not executable by the API roles');
+-- Re-pinned by 0559_item_saves_need_the_charter_the_member_works_in (the two rules gain one WITH CHECK term).
 select is(
   md5(pg_temp.rules()),
-  '860b53b2fc60ced5' || '04eb35dc86e70152',
+  '156d4076cb96a9ad' || 'bdee036e43405453',
   'P3: the item table''s INSERT, UPDATE and ALL rules are exactly the two new ones (warehouse and category terms)');
 select is(
   pg_temp.update_using(),
   '((( SELECT has_org_role(inventory_items.organization_id, ''staff''::text) AS has_org_role)'
   || ' OR ( SELECT has_permission(inventory_items.organization_id, ''items:update''::text) AS has_permission))'
   || ' AND (( SELECT has_org_role(inventory_items.organization_id, ''manager''::text) AS has_org_role)'
-  || ' OR (warehouse_id IS NULL) OR user_can_access_warehouse(auth.uid(), warehouse_id, ''write''::text)))',
+  || ' OR (warehouse_id IS NULL) OR user_can_access_warehouse(( SELECT auth.uid() AS uid), warehouse_id, ''write''::text)))',
   'P4: the UPDATE rule''s USING (which rows a member may change) is unchanged');
 select is(
   (select string_agg(t.tgname || ':' || t.tgenabled::text, ',' order by t.tgname)
@@ -713,8 +765,8 @@ select is(
                                                     and warehouse_id is null and kind = 'unplaced' and parent_id is null$q$)
   || ' / ' || pg_temp.attempt('service_role', null,
     $q$insert into public.locations (organization_id, name, type) values ('04230000-0000-0000-0000-00000000000a', 'I423 Main Warehouse', 'warehouse')$q$),
-  'ok:1:staging,unplaced / ok:1:1 / ok:1',
-  'L6: the writers past the rules: a new warehouse''s default locations, the organization''s Unplaced bucket for an item with no warehouse, and a service-role location with no parent');
+  'ok:1:staging,unplaced / 23502:-:null value in column "warehouse_id" of relation "inventory_items" violates not-null constraint / ok:1',
+  'L6: the writers past the rules: a new warehouse''s default locations, an item with no warehouse (refused: no record is made, so no Unplaced bucket without a warehouse is seeded), and a service-role location with no parent');
 select is(
   md5(pg_temp.loc_rules()),
   'df4952ad189fda0e' || 'defaec0f4d25c67c',
@@ -769,8 +821,9 @@ select is(
   'E4: the server''s writers (an order''s event, a reminder stamp, service role) still write');
 select is(
   md5(pg_temp.event_rules()),
-  'f534d605adee75dd' || '47f6bb3ceb779ca3',
-  'E5: the schedule_events INSERT, UPDATE and ALL rules are exactly the new INSERT rule and the unchanged UPDATE rule');
+  -- Re-pinned by 0576: the UPDATE rule asks the warehouse write term in place of the creator-or-manager term.
+  '8d98792578a2f651' || 'fe5675435eeea7e5',
+  'E5: the schedule_events INSERT, UPDATE and ALL rules are exactly the INSERT rule with the warehouse term and the UPDATE rule, each with the schedule:manage, module and kit terms');
 
 -- ══ Z. Nothing left changed ═══════════════════════════════════════════════
 select is(pg_temp.state(), (select v from snap),

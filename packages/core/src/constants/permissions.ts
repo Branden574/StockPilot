@@ -387,6 +387,30 @@ export function canEditOrganizationSetup(ctx: {
   return isAdminRole(ctx.role) && can(ctx, 'organization:update');
 }
 
+/**
+ * Whether to OFFER a setting that is stored on a row only an owner or admin
+ * may write: the automatic archiving, deletion and reordering settings (the
+ * module row's settings; the module rules ask the admin role) and the email
+ * routing and procedure category rules (admin and organization:update). The
+ * permission alone is not enough: items:update, items:delete and
+ * purchase_orders:manage can be held by a manager, but the row rule asks the
+ * admin role, so such a member's save changed no row. The controls and the
+ * actions follow both: owner or admin AND the permission.
+ */
+export function canEditAdminOnlySetting(
+  ctx: {
+    readonly role: Role;
+    readonly permissions?: ReadonlySet<Permission>;
+  },
+  permission: Permission,
+): boolean {
+  return isAdminRole(ctx.role) && can(ctx, permission);
+}
+
+/** Said to a member below admin who holds the permission of an admin-only setting. */
+export const ADMIN_ONLY_SETTING_COPY =
+  'Only owners and admins can change this setting. Nothing was saved.';
+
 export function assertPermission(role: Role, permission: Permission): void {
   if (!hasPermission(role, permission)) {
     throw new Error(`Permission denied: ${role} cannot ${permission}`);
@@ -514,6 +538,15 @@ export function effectivePermissions(
  * has_permission() without a role floor beside it: a has_org_role() OR term
  * admits that role whatever its overrides say. The matrix UI uses this set to
  * warn admins which grants are "rolling out".
+ *
+ * Exceptions inside this set, stated here so a grant is not read as wider than
+ * it is: the settings screens of automatic archiving (items:update), automatic
+ * deletion of archived items (items:delete) and automatic reordering
+ * (purchase_orders:manage) save to the module row's settings, which the
+ * database lets only an owner or admin write, so the screens and their
+ * actions ask the admin role as well (canEditAdminOnlySetting). The same holds
+ * for organization:update, which is not in this set: email routing, procedure
+ * categories and the organization's setup need the admin role beside it.
  */
 export const FULLY_GRANTABLE_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
   // Reads — RLS allows any active org member; app gate is the only restriction.
@@ -573,11 +606,13 @@ export const FULLY_GRANTABLE_PERMISSIONS: ReadonlySet<Permission> = new Set<Perm
   //   partial_pick_line, release_picking; both apps still offer it by role),
   //   recording a paper signature (confirm_physical_signature: a manager or
   //   the assigned driver; neither app offers it to such a manager unless
-  //   they are the driver, follow-up 4), order attachments and the shortfall
-  //   PO drafter. Neither app offers a viewer an approval-class action even
-  //   with the grant: the app refuses every write for a viewer
-  //   (assertWarehouseAccess). Before adding a permission to this set, check
-  //   the RPCs the feature calls, not just its table RLS.
+  //   they are the driver, follow-up 4) and the shortfall PO drafter. Order
+  //   attachments follow orders:approve and write access to the order's
+  //   warehouse in the database (0576) and in both apps. Neither app offers a
+  //   viewer an approval-class action even with the grant: the app refuses
+  //   every write for a viewer (assertWarehouseAccess). Before adding a
+  //   permission to this set, check the RPCs the feature calls, not just its
+  //   table RLS.
   'purchase_orders:manage',
   'items:create',
   'items:update',
@@ -615,6 +650,18 @@ export const FULLY_GRANTABLE_PERMISSIONS: ReadonlySet<Permission> = new Set<Perm
   // has_permission plus the explicit deny, and the item scope is read access.
   // Platform-managed: only StockPilot support grants it, per member.
   'orders:manage_catalog_visibility',
+  // Integrations and shipping (mig 0545): the integration tables' row rules
+  // ask has_permission (rls_orgs_with_permission) with no role floor. EasyPost
+  // connection rows follow shipping:manage and every other provider's follow
+  // integrations:manage, as the services gate them; webhook endpoints and
+  // deliveries follow integrations:manage; a failed export's replay takes
+  // either key. connection_mappings and carrier_shipments are written by the
+  // service role only, and a member's own write can never set a connection's
+  // Vault pointer or change its id or provider. The OAuth callbacks check the
+  // member's effective set before their service-role writes. So a grant is
+  // fully effective end-to-end, and a revoke is effective in the database.
+  'integrations:manage',
+  'shipping:manage',
 ]);
 
 /**

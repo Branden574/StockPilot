@@ -55,6 +55,8 @@ function harness(file: string, name: string, access: ScreenAccess, fetchedHere =
     leave: back,
     router: { back },
     setLines: (v: unknown) => shown.push(v),
+    // C16: the scanner also keeps the count's line total (lines-cut.ts).
+    setLinesTotal: () => undefined,
     setCachedLines: (v: unknown) => shown.push(v),
     setScannedMap: () => undefined,
     // The key the read started under, unchanged while it runs (the change of

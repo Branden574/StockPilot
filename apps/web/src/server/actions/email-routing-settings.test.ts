@@ -10,6 +10,8 @@ const sessionState = {
   mfaRequired: false,
   mfaSatisfied: true,
   mfaEnrolled: false,
+  /** Permissions granted on top of the role's defaults (matrix overrides). */
+  granted: [] as string[],
 };
 
 const dbState: {
@@ -71,7 +73,7 @@ vi.mock('@/server/services/context', async () => {
       organizationId: 'org-1',
       userId: 'user-1',
       role: sessionState.role,
-      permissions: new Set(ROLE_PERMISSIONS[sessionState.role]),
+      permissions: new Set([...ROLE_PERMISSIONS[sessionState.role], ...sessionState.granted]),
       supabase: makeClient(),
       mfaRequired: sessionState.mfaRequired,
       mfaSatisfied: sessionState.mfaSatisfied,
@@ -83,6 +85,8 @@ vi.mock('@/server/services/context', async () => {
 
 import { reportError } from '@/lib/error-reporter';
 
+import { ADMIN_ONLY_SETTING_COPY } from '@stockpilot/core';
+
 import { setOrgEmailRoutingAction } from './email-routing-settings';
 
 beforeEach(() => {
@@ -91,6 +95,7 @@ beforeEach(() => {
   sessionState.mfaRequired = false;
   sessionState.mfaSatisfied = true;
   sessionState.mfaEnrolled = false;
+  sessionState.granted = [];
   dbState.existingRouting = null;
   dbState.updatePayload = undefined;
   dbState.updateRowExists = true;
@@ -241,6 +246,21 @@ describe('setOrgEmailRoutingAction — gates fail closed', () => {
     });
     expect(res).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it('a manager granted organization:update is refused with the admin-only sentence, before any read', async () => {
+    sessionState.role = 'manager';
+    sessionState.granted = ['organization:update'];
+    const res = await setOrgEmailRoutingAction({
+      feature: 'delivery_request',
+      recipients: VALID_RECIPIENTS,
+    });
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden', message: ADMIN_ONLY_SETTING_COPY },
+    });
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(auditSpy).not.toHaveBeenCalled();
   });
 
   it('a 0-row update fails CLOSED (pattern #22: RLS "success" with no row is not a write)', async () => {

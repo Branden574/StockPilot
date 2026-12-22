@@ -300,6 +300,7 @@ select is(
   || 'tg_record_mfa_policy_change definer=true config=search_path="" owner=postgres lang=plpgsql returns=trigger public=false anon=false authenticated=false service_role=false',
   'P1: the two recorders are SECURITY DEFINER and the third function SECURITY INVOKER; each is owned by postgres, pins an empty search_path, and gives no EXECUTE to PUBLIC, anon, authenticated or service_role');
 
+-- Re-pinned by 0562: zz_fold_app_copy now also judges user.driver.marked and user.driver.unmarked (the function is unchanged).
 -- tgtype: 17 = AFTER UPDATE FOR EACH ROW, 7 = BEFORE INSERT FOR EACH ROW.
 -- tgattr empty: no column list.
 select is(
@@ -313,8 +314,8 @@ select is(
       and t.tgname in ('trg_zz_record_mfa_policy_change', 'trg_zz_record_member_role_change', 'zz_fold_app_copy')),
   E'trg_zz_record_member_role_change on public.organization_members type=17 enabled=O columns=- runs=public.tg_record_member_role_change when=(old.role IS DISTINCT FROM new.role)\n'
   || E'trg_zz_record_mfa_policy_change on public.organizations type=17 enabled=O columns=- runs=public.tg_record_mfa_policy_change when=(old.mfa_policy IS DISTINCT FROM new.mfa_policy)\n'
-  || 'zz_fold_app_copy on public.audit_logs type=7 enabled=O columns=- runs=public.tg_audit_logs_fold_app_copy when=(new.event = ANY (ARRAY[''user.role.changed''::text, ''organization.mfa_policy.changed''::text]))',
-  'P2: the recorders run AFTER UPDATE FOR EACH ROW, with no column list, WHEN the value changes; zz_fold_app_copy runs BEFORE INSERT FOR EACH ROW on audit_logs for the two events only; all three enabled');
+  || 'zz_fold_app_copy on public.audit_logs type=7 enabled=O columns=- runs=public.tg_audit_logs_fold_app_copy when=(new.event = ANY (ARRAY[''user.role.changed''::text, ''organization.mfa_policy.changed''::text, ''user.driver.marked''::text, ''user.driver.unmarked''::text]))',
+  'P2: the recorders run AFTER UPDATE FOR EACH ROW, with no column list, WHEN the value changes; zz_fold_app_copy runs BEFORE INSERT FOR EACH ROW on audit_logs for the four events only; all three enabled');
 
 -- Each recorder holds one INSERT, into public.audit_logs, and no other write
 -- statement (the suite's write forms, read on the body less that one
@@ -374,8 +375,16 @@ select is(
                      'source', 'database', 'made_as', 'authenticated', 'aal', 'aal2'),
   'R3: its details: the organization, before and after, source database, made_as authenticated, the token''s aal');
 
+-- Re-pinned by 0540: a signed-in member's own change below the second level is refused, so R4 and R5 make the change through a SECURITY DEFINER function with the same token.
+create function public.zz_rec_suite_set_policy_signed_in(p_org uuid, p_policy text) returns void
+language sql security definer set search_path = '' as $$
+  update public.organizations set mfa_policy = p_policy where id = p_org
+$$;
+revoke all on function public.zz_rec_suite_set_policy_signed_in(uuid, text) from public, anon, service_role;
+grant execute on function public.zz_rec_suite_set_policy_signed_in(uuid, text) to authenticated;
 insert into outcome (step, got) values ('R4',
-  pg_temp.run('authenticated', pg_temp.claims(:adm, 'authenticated', 'aal1'), pg_temp.policy_sql(:orgA, 'admins_required')));
+  pg_temp.run('authenticated', pg_temp.claims(:adm, 'authenticated', 'aal1'),
+              format('select public.zz_rec_suite_set_policy_signed_in(%L, %L)', :orgA, 'admins_required')));
 select is(
   pg_temp.got('R4')
   || ' ' || (select string_agg(a.metadata ->> 'aal', ',') from public.audit_logs a
@@ -384,7 +393,8 @@ select is(
   'ok:1 aal1',
   'R4: the row carries the token''s aal as sent');
 insert into outcome (step, got) values ('R5',
-  pg_temp.run('authenticated', pg_temp.claims(:adm, 'authenticated'), pg_temp.policy_sql(:orgA, 'optional')));
+  pg_temp.run('authenticated', pg_temp.claims(:adm, 'authenticated'),
+              format('select public.zz_rec_suite_set_policy_signed_in(%L, %L)', :orgA, 'optional')));
 select is(
   pg_temp.got('R5')
   || ' ' || (select string_agg(format('%s %s %s', a.user_id, (a.metadata ? 'aal')::text, a.metadata -> 'aal'), ',')

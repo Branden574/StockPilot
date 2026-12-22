@@ -14,6 +14,12 @@
 -- nothing is left behind.
 begin;
 select plan(58);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.organization_modules'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 \set o_free  '''b1260000-0000-0000-0000-0000000000f0'''
 \set o_pro   '''b1260000-0000-0000-0000-0000000000f1'''
@@ -345,6 +351,8 @@ insert into public.organizations
   ('b1260000-0000-0000-0000-0000000000e3', 'B126 Base Business',  'b126-basebiz', 'business', null,   null,                false, null,       null),
   ('b1260000-0000-0000-0000-0000000000e4', 'B126 Set Free',       'b126-setfree', 'business', 'free', 'sub_b126_madeup_4', false, null,       null),
   ('b1260000-0000-0000-0000-0000000000e5', 'B126 Sub Free Trial', 'b126-subfree', 'free',     null,   'sub_b126_madeup_5', false, 'business', now() + interval '7 days');
+-- Re-pinned by fix/module-plan-check-names-every-module: G1 pins the body of that branch; H1-H5 run with no end user.
+set local "request.jwt.claim.sub" to '';
 select is(public.org_can_enable_module('b1260000-0000-0000-0000-0000000000e1'::uuid, 'b2b_portal'), true,
   'H1: plan business with a subscription can turn the portal on');
 select is(public.org_can_enable_module('b1260000-0000-0000-0000-0000000000e2'::uuid, 'b2b_portal'), false,
@@ -389,8 +397,8 @@ select is(
 select is(
   (select md5(p.prosrc) from pg_proc p
     where p.oid = 'public.org_can_enable_module(uuid, text)'::regprocedure),
-  '9894689a4db8b2d29c5465bcf53b8a76',
-  'G1 (new): the body is the one 0529 states');
+  '2f5ff46e9079e8b2e41e05d4d6484b66',
+  'G1: the body is the one the latest restatement of the check states');
 select ok(
   (select p.prosecdef and p.provolatile = 's' and p.proconfig = array['search_path=public']
           and pg_get_userbyid(p.proowner) = 'postgres'

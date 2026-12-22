@@ -129,6 +129,12 @@
 begin;
 
 select plan(126);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.return_decisions'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 -- Returns RX-4 (0398, the contract, 2026-10-11) revoked what A2 and A3 pin
 -- and what the old tabs' raw edges in B and K send: INSERT on returns and
@@ -1252,10 +1258,16 @@ select (pg_temp.rpc('authenticated', :mgr, format('select public.create_return_r
           pg_temp.one(:lX1, 1)::text))->>'returnId') as "rF2" \gset
 select pg_temp.rpc('authenticated', :mgr, format('select public.approve_return(%L, 0, %L::jsonb, true)', :'rF2',
           pg_temp.dec((select id from public.return_lines where return_id = :'rF2'), 'restock', 'staging')::text))::text as "jF2a" \gset
-select pg_temp.write_as('authenticated', :mgr,
-    format($q$insert into public.stock_movements (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity,
-                                                  to_location_id, reason, reference_type, reference_id, user_id)
-              values (%L, %L, 'return', 1, 0, 1, %L, 'Return restock (planted)', 'return', %L, %L)$q$, :orgA, :itX, :r31C, :'rF2', :mgr)) as "wF2" \gset
+-- 0538: a member can no longer write the table directly, so the row is planted
+-- as the owner (which stamps it as a ledger row) and then marked as written
+-- outside the ledger, as a legacy row would be.
+insert into public.stock_movements (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity,
+                                    to_location_id, reason, reference_type, reference_id, user_id)
+values (:orgA, :itX, 'return', 1, 0, 1, :r31C, 'Return restock (planted)', 'return', :'rF2', :mgr);
+update public.stock_movements set via_ledger = false
+ where reference_type = 'return' and reference_id = :'rF2' and reason = 'Return restock (planted)';
+select 'ok:' || (select count(*) from public.stock_movements
+                  where reference_type = 'return' and reference_id = :'rF2' and not via_ledger)::text as "wF2" \gset
 select pg_temp.rpc('authenticated', :mgr, format('select public.close_return(%L)', :'rF2'))::text as "jF2b" \gset
 select is(
   :'wF2' || '|' || ((:'jF2b'::jsonb)->>'status')
@@ -1362,13 +1374,14 @@ select is(
   'single_source,not_recorded/reopened,not_recorded/duplicate_line,not_recorded/drawn_mismatch',
   'H5: a Reopen picking movement, a second line of the item and a drawn total that differs from what was handed over each make the line not recorded');
 select is(
-  pg_temp.attempt('authenticated', :mgr,
+  pg_temp.undone(
     format($q$insert into public.stock_movements (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity, reason, user_id)
-              values (%L, %L, 'transfer', 1, 1, 2, 'Reopen picking (order_request ' || %L || ')', %L)$q$, :orgA, :itV, :oA, :mgr),
-    null,
+              values (%L, %L, 'transfer', 1, 1, 2, 'Reopen picking (order_request ' || %L || ')', %L)$q$, :orgA, :itV, :oA, :mgr)
+    -- 0538: planted as the owner, then marked as written outside the ledger
+    || format($q$;update public.stock_movements set via_ledger = false where item_id = %L and reason like 'Reopen picking%%'$q$, :itV),
     format($q$select (select string_agg(via_ledger::text, ',') from public.stock_movements where item_id = %L and reason like 'Reopen picking%%')
                      || '/' || (ledger.return_line_sources(%L)->>'case')$q$, :itV, :'rVl')),
-  'ok:1:false/single_source',
+  'false/single_source',
   'H7: a Reopen picking row a member wrote directly (via_ledger false) leaves a proven line proven; only a ledger row counts (F9)');
 select (pg_temp.rpc('authenticated', :mgr, format('select public.create_return_request(%L, %L::jsonb, gen_random_uuid())', :oU,
           pg_temp.one(:lU, 3)::text))->>'returnId') as "rU" \gset
@@ -1765,7 +1778,9 @@ select is(
        -- stockpilot.pick_local around each line's draw and cap a one-click batch at what is here (0496 P2); the RMA picks here stay in one warehouse.
        -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a): lines tagged -- same-item lock the
        -- items before the line loop and re-read on hand per one-click line (0497 P1); an RMA pick, one line an item, is unchanged.
-       ('public.complete_picking(uuid)',                              '5fa9ac1daa95f6d803287baf478c3f79'),
+       -- Re-pinned by 0613: the md5(prosrc) pins of approve_partial 155e9e79->e83771e7, complete_picking 5fa9ac1d->3f70b04d moved; 0613 adds the session check first to each body and nothing else (its test H2 proves it).
+       -- Re-pinned by 0617: the md5(prosrc) pins of complete_picking 3f70b04d->f00b10fe moved; 0617 adds the items:update check after the warehouse check to each body and nothing else (its test H2 proves it).
+       ('public.complete_picking(uuid)',                              'f00b10fee7f753db314532f880175ff7'),
        -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver
        -- branch also requires a member with Orders on (0395 R3); the hand-over
        -- accounting is unchanged.
@@ -1788,7 +1803,7 @@ select is(
        -- anything (0416 R2: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. The replacement issuer calls it only after asking write
        -- access to the original order's warehouse itself, where it places the replacement.
-       ('public.approve_partial(uuid)',                               '155e9e7985033b6030248760261a6a9c'),
+       ('public.approve_partial(uuid)',                               'e83771e70fc3a8448f3f7a541c60eb83'),
        -- Re-pinned by 0395 (was 47cabcd1fe4f52fb7b2b6b6b64b68da1): the requester's
        -- window and the restock link (0395 R1); the linked restocks are 'return'
        -- movements, which the pick reads ('transfer', quantity < 0) never match.

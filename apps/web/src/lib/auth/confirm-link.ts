@@ -38,6 +38,12 @@ export type ConfirmLinkRequest = {
       type: 'recovery' | 'invite' | 'magiclink';
       /** One of the type's landings in lib/auth/confirm-landing.ts. */
       next: string;
+      /**
+       * The B2B customer a portal invite is for (docket S84): signed into `r`
+       * as a second version. Only an invite or magiclink link to `/portal`
+       * may carry one; any other request with it writes no link.
+       */
+      portalCustomerId?: string;
     }
   | {
       /** The route fixes where an email change lands, so it carries no next. */
@@ -52,11 +58,14 @@ export type ConfirmLinkRequest = {
  */
 export function confirmLinkUrl(link: ConfirmLinkRequest): string | null {
   const now = link.now ?? new Date();
+  const portalCustomerId = 'portalCustomerId' in link ? link.portalCustomerId : undefined;
+  if (portalCustomerId !== undefined && !('next' in link && link.next === '/portal')) return null;
   const r = signConfirmRecipient(env.SUPABASE_SERVICE_ROLE_KEY, {
     type: link.type,
     tokenHash: link.tokenHash,
     userId: link.userId ?? '',
     issued: Math.floor(now.getTime() / 1000),
+    ...(portalCustomerId !== undefined ? { customerId: portalCustomerId } : {}),
   });
   if (!r) return null;
   const next = link.type === 'email_change' ? '' : `&next=${encodeURIComponent(link.next)}`;

@@ -74,6 +74,10 @@ export const UUID_SEGMENT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
  * `...` are all unrepresentable; `/`, `\`, `%` and control characters
  * (including NUL and newline) are outside every class here, so no
  * encoding of a traversal or a segment break can be expressed.
+ *
+ * The same rule as the "order_request_attachments manager insert" policy's
+ * file-name pattern (docket S3); changing one without the other fails
+ * storage-path.order-attachments-db-rule.guard.test.ts.
  */
 export const OBJECT_FILENAME_SEGMENT = '[A-Za-z0-9_-]{1,120}(?:\\.[A-Za-z0-9]{1,10}){1,3}';
 
@@ -280,10 +284,10 @@ export function exceptionEvidenceUploadNames(masterPath: string): string[] {
  * Pinning the PO id is new: `add()` checked only the org prefix, so a
  * manager could file PO A's attachment row against PO B's uploaded invoice.
  *
- * NOTE the mobile uploader inserts into `po_attachments` DIRECTLY via
- * PostgREST rather than through `PoAttachmentsService.add()`, so this shape
- * does not gate that write — the storage RLS org-prefix policy and the
- * `storage_path` CHECK constraint are what cover it.
+ * NOTE every row of `po_attachments` is written by `PoAttachmentsService.add()`
+ * (the web action, and the phone's finalize route), with the service-role
+ * client after its own checks, so this shape gates every write of the table;
+ * the `storage_path` CHECK constraint still runs beside it.
  */
 export function poAttachmentPathShape(organizationId: string, purchaseOrderId: string): RegExp {
   return anchored(

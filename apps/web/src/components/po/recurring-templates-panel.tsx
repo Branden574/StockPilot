@@ -4,6 +4,7 @@ import { Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { toast } from 'sonner';
 
+import { ServerItemPicker } from '@/components/inventory/server-item-picker';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { StatePanel } from '@/components/patterns/state-panel';
 import { BlankZeroNumberInput } from '@/components/ui/blank-zero-number-input';
@@ -141,6 +142,8 @@ const CADENCE_LABELS: Record<Cadence, string> = {
 interface Props {
   initial: RecurringTemplateRow[];
   items: ItemOption[];
+  /** How many items the picker offers in all; `items` may hold only the first rows. */
+  itemsTotal?: number;
   suppliers: SupplierOption[];
   locations: LocationOption[];
   /** Whether the org is entitled to recurring POs (Pro+). */
@@ -344,6 +347,7 @@ function seededForm(
 export function RecurringTemplatesPanel({
   initial,
   items,
+  itemsTotal,
   suppliers,
   locations,
   entitled,
@@ -360,11 +364,24 @@ export function RecurringTemplatesPanel({
     unofferedSuppliers: unofferedSuppliers ?? {},
   };
   const [templates, setTemplates] = React.useState<RecurringTemplateRow[]>(initial);
-  const listedIds = React.useMemo(() => new Set(items.map((i) => i.id)), [items]);
   const lineLabelById = React.useMemo(
     () => new Map((lineLabels ?? []).map((l) => [l.id, l])),
     [lineLabels],
   );
+  const itemById = React.useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  // What each line's trigger says for an item the person picked this visit:
+  // the picker finds items past the page's loaded rows, which `items` and the
+  // page's by-id labels do not hold.
+  const [pickedLabels, setPickedLabels] = React.useState<Record<string, string>>({});
+  function lineItemLabel(itemId: string): string | null {
+    if (!itemId) return null;
+    const listed = itemById.get(itemId);
+    if (listed) return `${listed.name} — ${listed.sku}`;
+    // A saved line whose item the picker does not list (deleted, a kit,
+    // archived, past the loaded rows) still shows what it is, so it can be
+    // found and removed.
+    return pickedLabels[itemId] ?? unlistedLineLabel(lineLabelById.get(itemId));
+  }
   // null = list view; 'new' = new form; '<id>' = editing that template
   const [formMode, setFormMode] = React.useState<null | 'new' | string>(seed ? 'new' : null);
   const [form, setForm] = React.useState<FormState>(() =>
@@ -1009,39 +1026,26 @@ export function RecurringTemplatesPanel({
                         >
                           Item
                         </Label>
-                        <Select
-                          value={line.itemId || '__pick'}
-                          onValueChange={(v) => {
-                            const picked = items.find((i) => i.id === v);
+                        <ServerItemPicker
+                          set="recurring-templates"
+                          id={`rpt-line-${idx}-item`}
+                          items={items}
+                          itemsTotal={itemsTotal}
+                          value={line.itemId || null}
+                          valueLabel={lineItemLabel(line.itemId)}
+                          onPick={(picked) => {
+                            setPickedLabels((prev) => ({
+                              ...prev,
+                              [picked.id]: `${picked.name} — ${picked.sku ?? ''}`,
+                            }));
                             updateLine(idx, {
-                              itemId: v,
-                              unitCost: picked?.unit_cost ?? line.unitCost,
+                              itemId: picked.id,
+                              unitCost: picked.unit_cost ?? line.unitCost,
                             });
                           }}
+                          placeholder="Pick an item"
                           disabled={submitting}
-                        >
-                          <SelectTrigger id={`rpt-line-${idx}-item`}>
-                            <SelectValue placeholder="Pick an item" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__pick" disabled>
-                              Pick an item
-                            </SelectItem>
-                            {/* A saved line whose item the picker does not
-                                list (deleted, a kit, archived) still shows
-                                what it is, so it can be found and removed. */}
-                            {line.itemId && !listedIds.has(line.itemId) ? (
-                              <SelectItem value={line.itemId} disabled>
-                                {unlistedLineLabel(lineLabelById.get(line.itemId))}
-                              </SelectItem>
-                            ) : null}
-                            {items.map((i) => (
-                              <SelectItem key={i.id} value={i.id}>
-                                {i.name} — <span className="font-mono text-xs">{i.sku}</span>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        />
                       </div>
                       <div className="space-y-1 sm:col-span-2">
                         <Label

@@ -501,6 +501,16 @@ export type AuditEvent =
   | 'mfa.enrolled'
   | 'mfa.unenrolled'
   | 'mfa.policy.changed'
+  // The authenticator change mails (server/security/authenticator-change-mails.ts),
+  // written by the notifier with the service role under made ids (one each per
+  // recorded row). added_unrecorded: the database recorded an added
+  // authenticator and the app had no record of its own set-up for it, in the
+  // account's organization (metadata target_user_id, recorded_audit_id,
+  // factor_type; never the factor id or a secret). change_handled: the marker
+  // that a part (person or admin) of a recorded row is done (no organization;
+  // metadata recorded_audit_id, part, outcome).
+  | 'auth_factor.added_unrecorded'
+  | 'auth_factor.change_handled'
   // An authenticator code GoTrue judged wrong, on the web's sign-in code, the
   // step-up or the reset's code step (lib/auth/mfa-code-attempts.ts). No
   // organization: not shown to the organization's admins, and never counted
@@ -516,6 +526,9 @@ export type AuditEvent =
   | 'mfa.recovery.generated'
   | 'mfa.recovery.consumed'
   | 'mfa.recovery.failed'
+  // A platform administrator cleared the account's authenticators because the
+  // person could no longer pass the code step (platform console).
+  | 'mfa.recovery.platform_cleared'
   // Passkeys (server/security/passkeys.ts, plan 2.8), in the default
   // organization: added (metadata passkey_id, backed_up, transports, fmt,
   // session_id), removed (passkey_id, reason), used (passkey_id, purpose,
@@ -562,6 +575,13 @@ export type AuditEvent =
   // Returns / RMA (Phase A). Each lifecycle transition is audited so the
   // restock/scrap disposition that moves inventory is fully traceable.
   | 'return.created'
+  /**
+   * A requester asked for a new return link on the page that says theirs is
+   * not active (server/services/return-link-renewal.ts). No user. metadata
+   * {entity_type 'order', entity_id, replaced, emailed}: never the code, the
+   * address or a name.
+   */
+  | 'return.link_renewed'
   | 'return.approved'
   | 'return.denied'
   | 'return.received'
@@ -636,7 +656,16 @@ export type AuditEvent =
    * tool and the result, never args. No migration: audit_logs.event is
    * un-CHECKed text.
    */
-  | 'ai.write_tool_invoked';
+  | 'ai.write_tool_invoked'
+  /**
+   * An items export (Items and Books, CSV, Excel or PDF, and the legacy CSV
+   * link) was handed to the member. Written before the first byte. extra:
+   * format, scope, itemType, matched (the rows the view had when the export
+   * started), limitApplies (more matched than the format holds), fieldCount.
+   * Never a row's values or the search text. No migration: audit_logs.event
+   * is un-CHECKed text.
+   */
+  | 'inventory.exported';
 
 export interface AuditPayload {
   event: AuditEvent;

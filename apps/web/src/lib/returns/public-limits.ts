@@ -35,3 +35,26 @@ export function returnOptionsIpBucketKey(ip: string): string {
 
 export const RETURN_OPTIONS_PER_IP_PER_HOUR = 120;
 export const RETURN_OPTIONS_PER_TOKEN_PER_HOUR = 600;
+
+/**
+ * The new-link request (docket S24, POST /api/v1/public/returns/new-link):
+ * three fail-closed buckets, none holding a raw code or an order id. Per
+ * address 5 an hour, per code (sha256) 3 an hour, per order (sha256 of its id)
+ * 3 a day, so one order cannot be sent more than 3 emails a day whichever
+ * codes or addresses ask.
+ */
+export function returnLinkIpBucketKey(ip: string): string {
+  return `public-return-link:ip:${ip}`;
+}
+
+export function returnLinkTokenBucketKey(token: string): string {
+  return `public-return-link:token:${createHash('sha256').update(token.toLowerCase()).digest('hex')}`;
+}
+
+export function returnLinkOrderBucketKey(orderId: string): string {
+  return `public-return-link:order:${createHash('sha256').update(orderId.toLowerCase()).digest('hex')}`;
+}
+
+export const RETURN_LINK_PER_IP_PER_HOUR = 5;
+export const RETURN_LINK_PER_TOKEN_PER_HOUR = 3;
+export const RETURN_LINK_PER_ORDER_PER_DAY = 3;

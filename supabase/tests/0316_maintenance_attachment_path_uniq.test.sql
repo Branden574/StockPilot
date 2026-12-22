@@ -111,6 +111,8 @@ select throws_ok(
 --    already makes a real cross-org collision impossible in practice, but
 --    the index's own column order/scope is what this pins).
 -- ─────────────────────────────────────────────────────────────────────────
+-- Re-pinned by 0569 (a row's path must be its own request's folder): the path rule is dropped inside this rolled-back test so the index's own scope is still what is pinned.
+alter table public.maintenance_request_attachments drop constraint maintenance_request_attachments_path_in_request_folder;
 select lives_ok(
   $$ insert into public.maintenance_request_attachments
        (organization_id, maintenance_request_id, storage_path, original_filename, safe_filename,

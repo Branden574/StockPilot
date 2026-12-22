@@ -8,12 +8,13 @@ import { PublicOrdersV2 } from '@/components/orders/public-v2/public-orders-v2';
 import type { PublicCatalogItem } from '@/components/orders/public-v2/types';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
+import { publicCatalogCutCopy } from '@/lib/list-limit-copy';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { ServiceError } from '@/server/services/context';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from '@/server/services/lib/lookup-ceiling';
 import { fetchAllRows } from '@/server/services/lib/paginate';
 import {
-  getPublicCatalogForLink,
+  getPublicCatalogViewForLink,
   isLinkOpen,
   resolvePublicRequestToken,
 } from '@/server/services/public-catalog';
@@ -153,9 +154,10 @@ export default async function PublicOrderRequestPage({
   // link=null is the legacy fallback for a token that predates the 0261
   // backfill — it has no catalog config, so it resolves to an empty catalog
   // (fail closed) and the page shows the "no items available" message.
-  const items: PublicCatalogItem[] = link
-    ? await getPublicCatalogForLink(link, activeWarehouse.id)
-    : [];
+  const catalog: { items: PublicCatalogItem[]; total: number } = link
+    ? await getPublicCatalogViewForLink(link, activeWarehouse.id)
+    : { items: [], total: 0 };
+  const items = catalog.items;
 
   // Charters serviced by the active warehouse — restricted to status=
   // 'active' so the dropdown never shows archived/inactive sites. The
@@ -231,6 +233,7 @@ export default async function PublicOrderRequestPage({
         link={link}
         warehouseName={activeWarehouse.name}
         catalogCount={items.length}
+        catalogTotal={catalog.total}
       />
       <PublicOrdersV2
         token={token}
@@ -282,16 +285,19 @@ function Header({
   link,
   warehouseName,
   catalogCount,
+  catalogTotal,
 }: {
   org: { name: string; public_request_blurb: string | null };
   link?: { instructions: string | null } | null;
   warehouseName?: string;
   catalogCount?: number;
+  catalogTotal?: number;
 }) {
   // Per-link instructions beat the org-wide blurb when set. May contain
   // line breaks — rendered as plain text, breaks preserved (white-space:
   // pre-line on .sf-sub).
   const blurb = link?.instructions?.trim() || org.public_request_blurb;
+  const cutCopy = typeof catalogTotal === 'number' ? publicCatalogCutCopy(catalogTotal) : null;
   return (
     <div className="sf-head">
       <div style={{ minWidth: 0 }}>
@@ -323,6 +329,11 @@ function Header({
             <dd>Reviewed within 1 business day</dd>
           </div>
         </dl>
+      ) : null}
+      {cutCopy ? (
+        <p className="sf-sub" role="status">
+          {cutCopy}
+        </p>
       ) : null}
     </div>
   );

@@ -43,6 +43,11 @@ insert into public.user_warehouse_assignments (organization_id, user_id, warehou
 select has_table('public', 'size_count_sessions', 'size_count_sessions exists');
 select has_table('public', 'size_count_events', 'size_count_events exists');
 select has_table('public', 'size_count_adjustments', 'size_count_adjustments exists');
+-- Re-pinned by 0574: the rules ask the Instant size count module for the writes below.
+insert into public.organization_modules (organization_id, module_id, tier, enabled)
+select o, 'instant_size_count', 'premium', true from unnest(array[:orgA, :orgB]::uuid[]) o
+on conflict (organization_id, module_id) do update set enabled = true;
+
 
 -- ── As staff A (org A) ──────────────────────────────────────────────────────
 set local "request.jwt.claim.sub" to '5c028300-0000-0000-0000-000000000003';
@@ -93,11 +98,13 @@ select is(
   1, 'the L tally is 1');
 
 -- 9. Staff A records a manual adjustment (audit row).
-select lives_ok(
+-- Re-pinned by 0575 (docket S11-G): the API roles hold no INSERT on size_count_adjustments (no app writes it), so a staff member's insert is refused.
+select throws_ok(
   $$ insert into public.size_count_adjustments
        (session_id, organization_id, size, previous_quantity, new_quantity, delta, reason, operator_id)
      values ('5c028300-0000-0000-0000-0000000000e0','5c028300-0000-0000-0000-000000000001','M',2,3,1,'miscount','5c028300-0000-0000-0000-000000000003') $$,
-  'staff can record a size-tally adjustment');
+  '42501', 'permission denied for table size_count_adjustments',
+  'staff cannot record a size-tally adjustment directly');
 
 -- 10. Staff A can read their own org's session.
 select is(

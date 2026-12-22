@@ -2,6 +2,7 @@ import * as SQLite from 'expo-sqlite';
 
 import {
   orphanedQueuedAdjustMessage,
+  KEYED_WAITING_SQL,
   ORPHANED_ADJUST_SELECT_SQL,
   PARK_ORPHANED_ADJUST_SQL,
 } from './adjust-outbox';
@@ -157,7 +158,11 @@ export async function initDb(): Promise<void> {
       await db.runAsync(
         "update pending_actions set sends_open = 1 where status = 'sending' and sends_open = 0",
       );
-      await db.runAsync("update pending_actions set status = 'pending' where status = 'sending'");
+      // Not a keyed adjustment (adjust-operation.ts): its outcome is unknown, it
+      // keeps 'sending', and the drain asks the server before it sends it again.
+      await db.runAsync(
+        `update pending_actions set status = 'pending' where status = 'sending' and not ${KEYED_WAITING_SQL}`,
+      );
     });
   } catch {
     /* best-effort reclaim — never block app startup */
@@ -228,7 +233,9 @@ export async function ensureSchema(db: SchemaDb): Promise<void> {
 
   if (current < SCHEMA_VERSION) {
     // Drop and rebuild the CACHE tables only. pending_actions is deliberately
-    // absent from this list: see the outbox block below.
+    // absent from this list: see the outbox block below. The record of a paged
+    // pull goes with the rows it was filling: continued, its last page would
+    // sweep and write a cursor over a cache that holds only the pages after.
     await db.execAsync(`
       drop table if exists bundle_components;
       drop table if exists bundles;
@@ -238,6 +245,8 @@ export async function ensureSchema(db: SchemaDb): Promise<void> {
       drop table if exists purchase_orders;
       drop table if exists items;
       drop table if exists warehouses;
+      delete from meta where key = 'pull_progress';
+      delete from meta where key = 'full_pull_owed';
     `);
 
     await db.execAsync(`
@@ -402,6 +411,9 @@ export async function ensureSchema(db: SchemaDb): Promise<void> {
   // bundles drop the outbox on one): existing rows read NULL, shown as "Reference
   // unavailable" until the next snapshot pull or online open fills them.
   await addDisplayColumn(db, 'cycle_counts', 'count_number', 'integer');
+  // The count's exact line total when its snapshot list was cut (lines-cut.ts);
+  // NULL for a whole list. Display only, added in place like the number.
+  await addDisplayColumn(db, 'cycle_counts', 'lines_total', 'integer');
 }
 
 /**
@@ -492,7 +504,11 @@ export async function setMeta(key: string, value: string): Promise<void> {
  * cycle counts + lines, bundles + components) and every org-scoped `meta`
  * key sync.ts persists on a pull: the sync cursor (`last_synced_at`), the
  * `enabled_modules` set, the `effective_permissions` set and the
- * `warehouse_scope`. Shared by `deleteOrgData` (a workspace switch, the
+ * `warehouse_scope`, and the two keys of the paged pull (snapshot-paging.ts):
+ * `pull_progress`, the record of a pull of several pages that stopped part way,
+ * and `full_pull_owed`, the next pull being a full one. A wipe that left the
+ * record would let the next pull continue pages of a cache that is gone.
+ * Shared by `deleteOrgData` (a workspace switch, the
  * workspace repair, Settings > Offline cache > Clear, a pull for another
  * account), `wipeForSignOut` (sign-out) and `wipeForEviction`.
  *
@@ -548,6 +564,8 @@ async function clearOrgScopedTables(db: SQLite.SQLiteDatabase): Promise<void> {
     delete from meta where key = 'effective_permissions';
     delete from meta where key = 'warehouse_scope';
     delete from meta where key = 'bundles_refill';
+    delete from meta where key = 'pull_progress';
+    delete from meta where key = 'full_pull_owed';
   `);
 }
 
@@ -662,6 +680,8 @@ export async function markCacheUnconfirmed(): Promise<void> {
       delete from meta where key = 'effective_permissions';
       delete from meta where key = 'warehouse_scope';
       delete from meta where key = 'bundles_refill';
+      delete from meta where key = 'pull_progress';
+      delete from meta where key = 'full_pull_owed';
       update items set last_synced_at = ${UNCONFIRMED_ROW_STAMP};
       update purchase_orders set last_synced_at = ${UNCONFIRMED_ROW_STAMP};
       update cycle_counts set last_synced_at = ${UNCONFIRMED_ROW_STAMP};

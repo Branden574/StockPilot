@@ -47,6 +47,11 @@ vi.mock('./context', async (importOriginal) => {
   return { ...actual, assertPermission: vi.fn(), assertModuleEnabled: vi.fn() };
 });
 vi.mock('./audit', () => ({ audit: vi.fn(async () => {}) }));
+// Re-pinned by 0576: an attachment is added or removed by a member who may write in the order's warehouse, so the check is stubbed.
+vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/warehouse')>()),
+  assertWarehouseAccess: vi.fn(async () => undefined),
+}));
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
   revalidateTag: vi.fn(),
@@ -116,11 +121,15 @@ function armStorageLarge(full: Uint8Array, whole: Uint8Array | null) {
   createAdminClientMock.mockReturnValue({ storage: { from: vi.fn(() => api) } } as never);
 }
 
+// Re-pinned by fix/attachment-rows-are-written-by-the-server: the row is written with the service-role client after the caller is asked again, so the stub answers both.
 function poSvc() {
   const stub = makeSupabaseStub({
     'purchase_orders.select': { data: { id: ENTITY }, error: null },
     'po_attachments.insert': { data: { id: 'poa-1' }, error: null },
+    'rpc:has_permission': { data: true, error: null },
+    'rpc:user_can_access_warehouse': { data: true, error: null },
   });
+  createAdminClientMock.mockReturnValue({ ...(createAdminClientMock() as object), from: stub.client.from } as never);
   return {
     stub,
     svc: new PoAttachmentsService(
@@ -133,7 +142,10 @@ function orderSvc() {
   const stub = makeSupabaseStub({
     'order_requests.select': { data: [{ id: ENTITY, status: 'completed' }], error: null },
     'order_request_attachments.insert': { data: [{ id: 'att-1' }], error: null },
+    'rpc:has_permission': { data: true, error: null },
+    'rpc:user_can_access_warehouse': { data: true, error: null },
   });
+  createAdminClientMock.mockReturnValue({ ...(createAdminClientMock() as object), from: stub.client.from } as never);
   return {
     stub,
     svc: new OrderAttachmentsService(

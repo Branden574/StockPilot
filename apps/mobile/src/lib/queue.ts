@@ -2,6 +2,7 @@ import {
   countUnconfirmedAdjustSql,
   discardedInFlightAdjustMessage,
   inFlightAdjustForUserSql,
+  KEYED_WAITING_SQL,
   PARK_ORPHANED_ADJUST_SQL,
   pendingAdjustForItemSql,
   UNCONFIRMED_ADJUST_PREFIX,
@@ -24,7 +25,8 @@ import { liveOutboxScope, outboxWriteScope } from './session-scope';
  *
  * EXCEPT `adjust_stock`: its route (POST /api/v1/items/<id>/adjust) takes no
  * key and cannot recognise a replay, so its rows are sent AT MOST ONCE and a
- * send with no provable outcome is parked, not retried (adjust-outbox.ts).
+ * send with no provable outcome is parked, not retried (adjust-outbox.ts),
+ * unless it was sent with an operation id the server honours (adjust-operation.ts).
  */
 
 export type PendingActionKind =
@@ -134,7 +136,7 @@ export async function enqueue(
 export async function listPending(): Promise<PendingActionRow[]> {
   const db = await getDb();
   const rows =
-    await db.getAllAsync<PendingActionDbRow>(`select * from pending_actions where status in ('pending','failed')
+    await db.getAllAsync<PendingActionDbRow>(`select * from pending_actions where status in ('pending','failed') or ${KEYED_WAITING_SQL}
       order by created_at asc`);
   return rows.map(rowFromDb);
 }
@@ -153,7 +155,8 @@ export async function pendingCount(): Promise<number> {
   const db = await getDb();
   const { userId } = await liveOutboxScope();
   const row = await db.getFirstAsync<{ n: number }>(
-    `select count(*) as n from pending_actions where status in ('pending','failed')
+    `select count(*) as n from pending_actions
+      where (status in ('pending','failed') or ${KEYED_WAITING_SQL})
         and ${OWNED_BY_USER_SQL}`,
     [userId],
   );
@@ -171,8 +174,21 @@ export async function pendingCount(): Promise<number> {
  */
 export async function markSending(
   id: number,
-  owner?: { orgId: string | null; userId: string },
+  owner?: {
+    orgId: string | null;
+    userId: string;
+    /**
+     * An adjust_stock row's operation id (adjust-operation.ts), written in this
+     * same statement so the id and the hand-off are one write: `keyed` assigns
+     * it (with the request it stands for); `strip` removes one the send will
+     * not use, so a row sent without it is never read later as keyed.
+     */
+    mark?: { keyed: { operationId: string; request: string } } | { strip: true };
+  },
 ): Promise<void> {
+  const mark = owner?.mark;
+  const keyed = mark && 'keyed' in mark ? mark.keyed : null;
+  const strip = mark !== undefined && 'strip' in mark;
   await queuedWrite((db) =>
     db.runAsync(
       `update pending_actions
@@ -182,8 +198,21 @@ export async function markSending(
             sends_open = sends_open + 1,
             organization_id = coalesce(organization_id, ?),
             user_id = coalesce(user_id, ?)
+            ${
+              keyed
+                ? ", payload_json = json_set(payload_json, '$.operationId', ?, '$.operationRequest', ?)"
+                : strip
+                  ? ", payload_json = json_remove(payload_json, '$.operationId', '$.operationRequest')"
+                  : ''
+            }
       where id = ?`,
-      [Date.now(), owner?.orgId ?? null, owner?.userId ?? null, id],
+      [
+        Date.now(),
+        owner?.orgId ?? null,
+        owner?.userId ?? null,
+        ...(keyed ? [keyed.operationId, keyed.request] : []),
+        id,
+      ],
     ),
   );
 }
@@ -470,7 +499,8 @@ export async function countHeld(): Promise<number> {
   // person's own: count nothing.
   if (!userId) return 0;
   const row = await db.getFirstAsync<{ n: number }>(
-    `select count(*) as n from pending_actions where status in ('pending','failed')
+    `select count(*) as n from pending_actions
+      where (status in ('pending','failed') or ${KEYED_WAITING_SQL})
         and ${HELD_FOR_OTHER_SQL}`,
     [userId],
   );

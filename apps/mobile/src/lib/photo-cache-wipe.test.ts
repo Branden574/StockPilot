@@ -14,7 +14,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * as done (executed in cache-owner.sqlite.test.ts).
  */
 
-const { image, createSignedUrl } = vi.hoisted(() => ({
+const { image, createSignedUrl, fs } = vi.hoisted(() => ({
+  fs: {
+    cacheDirectory: 'file:///cache/' as string | null,
+    deleteAsync: vi.fn(async (_uri: string, _opts?: unknown) => undefined),
+  },
   image: {
     clearMemoryCache: vi.fn(async () => true),
     clearDiskCache: vi.fn(async () => true),
@@ -23,6 +27,7 @@ const { image, createSignedUrl } = vi.hoisted(() => ({
 }));
 
 vi.mock('expo-image', () => ({ Image: image }));
+vi.mock('expo-file-system/legacy', () => fs);
 vi.mock('./supabase', () => ({
   supabase: { storage: { from: () => ({ createSignedUrl, createSignedUrls: vi.fn() }) } },
 }));
@@ -32,11 +37,66 @@ beforeEach(() => {
   image.clearMemoryCache.mockReset().mockResolvedValue(true);
   image.clearDiskCache.mockReset().mockResolvedValue(true);
   createSignedUrl.mockReset();
+  fs.cacheDirectory = 'file:///cache/';
+  fs.deleteAsync.mockReset().mockResolvedValue(undefined);
   let n = 0;
   createSignedUrl.mockImplementation(async () => ({
     data: { signedUrl: `https://files.example/photo?link=${++n}` },
     error: null,
   }));
+});
+
+// S154: a report export and a scan's print file are the account's own files
+// in the phone's cache; they leave with the photos, in the same step.
+describe('clearPhotoCaches empties the export folder and the print cache', () => {
+  it('removes both folders in the cache directory', async () => {
+    const { clearPhotoCaches } = await import('./photo-cache-wipe');
+    await expect(clearPhotoCaches(vi.fn())).resolves.toBe(true);
+    const removed = fs.deleteAsync.mock.calls.map((c) => c[0]).sort();
+    expect(removed).toEqual(['file:///cache/Print/', 'file:///cache/report-exports/']);
+    for (const call of fs.deleteAsync.mock.calls) expect(call[1]).toEqual({ idempotent: true });
+  });
+
+  it('a file that cannot be deleted is warned about and never fails the photo answer or throws', async () => {
+    const { clearPhotoCaches } = await import('./photo-cache-wipe');
+    fs.deleteAsync.mockRejectedValue(new Error('locked'));
+    const warn = vi.fn();
+    await expect(clearPhotoCaches(warn)).resolves.toBe(true);
+    expect(warn).toHaveBeenCalledWith('[auth] could not remove the report export files', expect.any(Error));
+    expect(warn).toHaveBeenCalledWith('[auth] could not remove the scan print files', expect.any(Error));
+    expect(image.clearDiskCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no cache directory there is nothing to remove, and nothing throws', async () => {
+    const { clearPhotoCaches } = await import('./photo-cache-wipe');
+    fs.cacheDirectory = null;
+    await expect(clearPhotoCaches(vi.fn())).resolves.toBe(true);
+    expect(fs.deleteAsync).not.toHaveBeenCalled();
+  });
+
+  it('runs inside wipeWithPhotoCaches before the SQLite wipe, and a failed photo clear does not skip it', async () => {
+    const { wipeWithPhotoCaches } = await import('./photo-cache-wipe');
+    const order: string[] = [];
+    fs.deleteAsync.mockImplementation(async (uri: string) => {
+      order.push(`delete ${uri}`);
+    });
+    image.clearDiskCache.mockRejectedValueOnce(new Error('disk busy'));
+    await wipeWithPhotoCaches(async () => {
+      order.push('sqlite');
+    });
+    expect(order.at(-1)).toBe('sqlite');
+    expect(order.filter((o) => o.startsWith('delete'))).toHaveLength(2);
+  });
+});
+
+describe('the workspace repair empties the files too', () => {
+  it('use-workspace.ts calls clearSessionFiles in the repair that wipes the org cache', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(`${__dirname}/use-workspace.ts`, 'utf8');
+    const exportsSrc = readFileSync(`${__dirname}/report-export-download.ts`, 'utf8');
+    expect(exportsSrc).toContain("export const REPORT_EXPORT_DIR_NAME = 'report-exports/';");
+    expect(src).toMatch(/await deleteOrgData\(\);\s*wiped = true;[\s\S]*?await clearSessionFiles\(\);/);
+  });
 });
 
 describe('clearPhotoCaches', () => {

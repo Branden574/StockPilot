@@ -4,7 +4,7 @@ import type { SessionRevokedReason } from '@stockpilot/core';
 
 import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
-import { broadcastToChannel } from '@/lib/realtime/broadcast';
+import { broadcastSessionsRevoked } from '@/lib/realtime/broadcast';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 /**
@@ -106,16 +106,16 @@ export async function revokeAllSessionsForUser(
   // the revoke above: its own getUser() can only answer `session_not_found`
   // from here on, so without this a platform disable and a plain
   // sign-out-everywhere are indistinguishable on the device and the disabled
-  // screen can never appear. It names the KIND of event and nothing else — the
-  // channel is public (`private: false`), so the operator's reason text, the
-  // category and the actor stay strictly server-side.
+  // screen can never appear. It names the KIND of event and nothing else: the
+  // operator's reason text, the category and the actor stay strictly
+  // server-side. It travels only on the private channel (lib/realtime/broadcast.ts).
   //
-  // broadcastToChannel swallows its own errors, but it is awaited inside a
+  // broadcastSessionsRevoked swallows its own errors, but it is awaited inside a
   // try/catch anyway so this function's contract does not depend on that.
   try {
     const payload: { keepId: null; reason?: SessionRevokedReason } = { keepId: null };
     if (options.reason) payload.reason = options.reason;
-    await broadcastToChannel(`user:${userId}:sessions`, 'revoked', payload);
+    await broadcastSessionsRevoked(userId, payload);
   } catch (e) {
     console.error('[platform.revoke-sessions] eviction broadcast failed (non-fatal):', e);
   }

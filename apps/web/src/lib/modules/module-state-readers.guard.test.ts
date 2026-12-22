@@ -1,3 +1,4 @@
+// Re-pinned by 0552 (S24): the new-link route and service are listed.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -131,6 +132,10 @@ const READERS: Record<string, { unread: Unread; note: string }> = {
   'server/services/portal.ts': {
     unread: 'error',
     note: 'throws for the portal gate and for the returns button',
+  },
+  'server/services/return-link-renewal.ts': {
+    unread: 'closed',
+    note: 'an unread row sends nothing and renews nothing; the requester sees the same answer',
   },
   'server/email/return-prompt.ts': { unread: 'error', note: 'reported as a failed read; no email' },
   'server/services/rentals.ts': {
